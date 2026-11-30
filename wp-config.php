@@ -20,7 +20,7 @@
 
 // ** Database settings - You can get this info from your web host ** //
 /** The name of the database for WordPress */
-define( 'DB_NAME', 'giftharbour_local_20261130_080249' );
+define( 'DB_NAME', 'giftharbour' );
 
 /** Database username */
 define( 'DB_USER', 'root' );
