@@ -18,3 +18,9 @@ RewriteRule . /Giftharbour/index.php [L]
 <FilesMatch "(?i)\.sql(?:\.(?:gz|zip))?$">
 Require all denied
 </FilesMatch>
+
+# BEGIN GiftHarbour local PHP timeout
+<IfModule php_module>
+    php_value max_execution_time 600
+</IfModule>
+# END GiftHarbour local PHP timeout

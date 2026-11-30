@@ -182,7 +182,7 @@ function has_shortcode( $content, $tag ) {
  * @return string[] An array of registered shortcode names found in the content.
  */
 function get_shortcode_tags_in_content( $content ) {
-	if ( false === strpos( $content, '[' ) ) {
+	if ( ! str_contains( $content, '[' ) ) {
 		return array();
 	}
 
@@ -319,7 +319,7 @@ function _filter_do_shortcode_context() {
  * @global array $shortcode_tags
  *
  * @param array $tagnames Optional. List of shortcodes to find. Defaults to all registered shortcodes.
- * @return string The shortcode search regular expression
+ * @return string The shortcode search regular expression.
  */
 function get_shortcode_regex( $tagnames = null ) {
 	global $shortcode_tags;
@@ -362,7 +362,7 @@ function get_shortcode_regex( $tagnames = null ) {
 		.         '\\[\\/\\2\\]'             // Closing shortcode tag.
 		.     ')?'
 		. ')'
-		. '(\\]?)';                          // 6: Optional second closing brocket for escaping shortcodes: [[tag]].
+		. '(\\]?)';                          // 6: Optional second closing bracket for escaping shortcodes: [[tag]].
 	// phpcs:enable
 }
 
@@ -385,7 +385,7 @@ function get_shortcode_regex( $tagnames = null ) {
  *     @type string $3 Shortcode arguments list.
  *     @type string $4 Optional self closing slash.
  *     @type string $5 Content of a shortcode when it wraps some content.
- *     @type string $6 Optional second closing brocket for escaping shortcodes.
+ *     @type string $6 Optional second closing bracket for escaping shortcodes.
  * }
  * @return string Shortcode output.
  */
@@ -417,10 +417,11 @@ function do_shortcode_tag( $m ) {
 	 * shortcode generation process, returning that value instead.
 	 *
 	 * @since 4.7.0
+	 * @since 6.5.0 The `$attr` parameter is always an array.
 	 *
 	 * @param false|string $output Short-circuit return value. Either false or the value to replace the shortcode with.
 	 * @param string       $tag    Shortcode name.
-	 * @param array|string $attr   Shortcode attributes array or the original arguments string if it cannot be parsed.
+	 * @param array        $attr   Shortcode attributes array, can be empty if the original arguments string cannot be parsed.
 	 * @param array        $m      Regular expression match array.
 	 */
 	$return = apply_filters( 'pre_do_shortcode_tag', false, $tag, $attr, $m );
@@ -428,7 +429,7 @@ function do_shortcode_tag( $m ) {
 		return $return;
 	}
 
-	$content = isset( $m[5] ) ? $m[5] : null;
+	$content = $m[5] ?? null;
 
 	$output = $m[1] . call_user_func( $shortcode_tags[ $tag ], $attr, $content, $tag ) . $m[6];
 
@@ -436,11 +437,12 @@ function do_shortcode_tag( $m ) {
 	 * Filters the output created by a shortcode callback.
 	 *
 	 * @since 4.7.0
+	 * @since 6.5.0 The `$attr` parameter is always an array.
 	 *
-	 * @param string       $output Shortcode output.
-	 * @param string       $tag    Shortcode name.
-	 * @param array|string $attr   Shortcode attributes array or the original arguments string if it cannot be parsed.
-	 * @param array        $m      Regular expression match array.
+	 * @param string $output Shortcode output.
+	 * @param string $tag    Shortcode name.
+	 * @param array  $attr   Shortcode attributes array, can be empty if the original arguments string cannot be parsed.
+	 * @param array  $m      Regular expression match array.
 	 */
 	return apply_filters( 'do_shortcode_tag', $output, $tag, $attr, $m );
 }
@@ -504,7 +506,7 @@ function do_shortcodes_in_html_tags( $content, $ignore_html, $tagnames ) {
 				$element = preg_replace_callback( "/$pattern/", 'do_shortcode_tag', $element );
 			}
 
-			// Looks like we found some crazy unfiltered HTML. Skipping it for sanity.
+			// Looks like we found some unexpected unfiltered HTML. Skipping it for confidence.
 			$element = strtr( $element, $trans );
 			continue;
 		}
@@ -600,31 +602,63 @@ function get_shortcode_atts_regex() {
  * retrieval of the attributes, since all attributes have to be known.
  *
  * @since 2.5.0
+ * @since 6.5.0 The function now always returns an array,
+ *              even if the original arguments string cannot be parsed or is empty.
  * @since 7.1.5 A hex or octal escape that decodes to <, >, " or ' produces a character reference.
  *
  * @param string $text Shortcode arguments list.
- * @return array|string Array of attribute values keyed by attribute name.
- *                      Returns empty array if there are no attributes.
- *                      Returns the original arguments string if it cannot be parsed.
+ * @return array Array of attribute values keyed by attribute name.
+ *               Returns empty array if there are no attributes
+ *               or if the original arguments string cannot be parsed.
  */
 function shortcode_parse_atts( $text ) {
+	// Decodes like stripcslashes(), except that a hex or octal escape that decodes
+	// to `<`, `>`, `"` or `'` produces `&lt;`, `&gt;`, `&quot;` or `&#039;`.
+	$decode = static function ( $value ) {
+		if ( ! str_contains( $value, '\\' ) ) {
+			return $value;
+		}
+
+		return preg_replace_callback(
+			'/\\\\(?:x[0-9A-Fa-f]{1,2}|[0-7]{1,3}|.)/s',
+			static function ( $matches ) {
+				$decoded = stripcslashes( $matches[0] );
+
+				// A two-byte escape cannot decode to a structural character that the raw value lacks.
+				if ( 2 === strlen( $matches[0] ) ) {
+					return $decoded;
+				}
+
+				$structural = array(
+					'<' => '&lt;',
+					'>' => '&gt;',
+					'"' => '&quot;',
+					"'" => '&#039;',
+				);
+
+				return $structural[ $decoded ] ?? $decoded;
+			},
+			$value
+		);
+	};
+
 	$atts    = array();
 	$pattern = get_shortcode_atts_regex();
 	$text    = preg_replace( "/[\x{00a0}\x{200b}]+/u", ' ', $text );
 	if ( preg_match_all( $pattern, $text, $match, PREG_SET_ORDER ) ) {
 		foreach ( $match as $m ) {
 			if ( ! empty( $m[1] ) ) {
-				$atts[ strtolower( $m[1] ) ] = _shortcode_decode_att_value( $m[2] );
+				$atts[ strtolower( $m[1] ) ] = $decode( $m[2] );
 			} elseif ( ! empty( $m[3] ) ) {
-				$atts[ strtolower( $m[3] ) ] = _shortcode_decode_att_value( $m[4] );
+				$atts[ strtolower( $m[3] ) ] = $decode( $m[4] );
 			} elseif ( ! empty( $m[5] ) ) {
-				$atts[ strtolower( $m[5] ) ] = _shortcode_decode_att_value( $m[6] );
+				$atts[ strtolower( $m[5] ) ] = $decode( $m[6] );
 			} elseif ( isset( $m[7] ) && strlen( $m[7] ) ) {
-				$atts[] = _shortcode_decode_att_value( $m[7] );
+				$atts[] = $decode( $m[7] );
 			} elseif ( isset( $m[8] ) && strlen( $m[8] ) ) {
-				$atts[] = _shortcode_decode_att_value( $m[8] );
+				$atts[] = $decode( $m[8] );
 			} elseif ( isset( $m[9] ) ) {
-				$atts[] = _shortcode_decode_att_value( $m[9] );
+				$atts[] = $decode( $m[9] );
 			}
 		}
 
@@ -636,61 +670,9 @@ function shortcode_parse_atts( $text ) {
 				}
 			}
 		}
-	} else {
-		$atts = ltrim( $text );
 	}
 
 	return $atts;
-}
-
-/**
- * Decodes a shortcode attribute value like stripcslashes(), except that a hex or
- * octal escape that decodes to `<`, `>`, `"` or `'` produces `&lt;`, `&gt;`,
- * `&quot;` or `&#039;`.
- *
- * @since 7.1.5
- * @access private
- *
- * @param string $value Raw attribute value.
- * @return string Decoded attribute value.
- */
-function _shortcode_decode_att_value( $value ) {
-	if ( false === strpos( $value, '\\' ) ) {
-		return $value;
-	}
-
-	return preg_replace_callback(
-		'/\\\\(?:x[0-9A-Fa-f]{1,2}|[0-7]{1,3}|.)/s',
-		'_shortcode_decode_att_escape',
-		$value
-	);
-}
-
-/**
- * Decodes one escape sequence for _shortcode_decode_att_value().
- *
- * @since 7.1.5
- * @access private
- *
- * @param array $matches Regular expression matches; the first is the escape sequence.
- * @return string Decoded escape sequence.
- */
-function _shortcode_decode_att_escape( $matches ) {
-	$decoded = stripcslashes( $matches[0] );
-
-	// A two-byte escape cannot decode to a structural character that the raw value lacks.
-	if ( 2 === strlen( $matches[0] ) ) {
-		return $decoded;
-	}
-
-	$structural = array(
-		'<' => '&lt;',
-		'>' => '&gt;',
-		'"' => '&quot;',
-		"'" => '&#039;',
-	);
-
-	return isset( $structural[ $decoded ] ) ? $structural[ $decoded ] : $decoded;
 }
 
 /**
