@@ -10,6 +10,6 @@
 </div>
 <div style="color: #999;padding: 20px 30px">
 <div>Thank you!</div>
-<div>The <a style="color: #3ba1da;text-decoration: none" href="http://localhost/wordpress/login-register/">{site_name}</a> Team</div>
+<div>The <a style="color: #3ba1da;text-decoration: none" href="{site_url}">{site_name}</a> Team</div>
 </div>
 </div>
