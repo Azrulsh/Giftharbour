@@ -1,4 +1,4 @@
-<div class="cr-badge badge-vs badge_size_wide<?php echo $badgeClass; ?>" style="<?php echo $badgeStyle; ?>">
+<div class="cr-badge badge-vs badge_size_wide<?php echo $badgeClass; ?>" style="<?php echo esc_attr( $badgeStyle ); ?>">
 
 	<div class="cr-badge-vs-flex">
 
@@ -52,7 +52,7 @@
 	</div>
 
 	<?php if( $verifiedPage ) : ?>
-		<a href="<?php echo $verifiedPage; ?>" rel="nofollow noopener noreferrer" target="_blank">
+		<a href="<?php echo $verifiedPage; ?>" rel="nofollow noopener noreferrer" target="_blank" aria-label="<?php echo esc_attr( $storeStats['storeName'] ); ?>">
 			<span class="badge__link"></span>
 		</a>
 	<?php else : ?>

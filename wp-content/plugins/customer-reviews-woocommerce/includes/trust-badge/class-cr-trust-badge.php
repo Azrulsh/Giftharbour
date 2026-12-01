@@ -37,7 +37,7 @@ if (! class_exists('CR_Trust_Badge')) :
 			if ( isset( $attributes['type'] ) ) {
 				$type = str_replace( ' ', '', $attributes['type'] );
 				$type = strtolower( $type );
-				$allowed_types = array( 'sl', 'slp', 'sd', 'sdp', 'wl', 'wlp', 'wd', 'wdp', 'vsl', 'vsd' );
+				$allowed_types = array( 'ol', 'olp', 'od', 'odp', 'sl', 'slp', 'sd', 'sdp', 'wl', 'wlp', 'wd', 'wdp', 'vsl', 'vsd' );
 				if( in_array( $type, $allowed_types ) ) {
 					$attributes['type'] = $type;
 				} else {
@@ -55,9 +55,9 @@ if (! class_exists('CR_Trust_Badge')) :
 				}
 			}
 			if ( isset( $attributes['color'] ) ) {
-				$color = str_replace( ' ', '', $attributes['color'] );
+				$color = trim( $attributes['color'] );
 				$color = strtolower( $color );
-				if( preg_match( '/#([a-f0-9]{3}){1,2}\b/i', $color ) ) {
+				if ( preg_match( '/^#([a-f0-9]{3}){1,2}$/i', $color ) ) {
 					$attributes['color'] = $color;
 				} else {
 					$attributes['color'] = '';
@@ -127,9 +127,9 @@ if (! class_exists('CR_Trust_Badge')) :
 			$badge_border = $block_attributes['badge_border'] ? 'yes': 'no';
 
 			$badge_color = $block_attributes['badge_color'];
-			$color = str_replace( ' ', '', $badge_color );
+			$color = trim( $badge_color );
 			$color = strtolower( $badge_color );
-			if( !preg_match( '/#([a-f0-9]{3}){1,2}\b/i', $color ) ) {
+			if ( !preg_match( '/^#([a-f0-9]{3}){1,2}$/i', $color ) ) {
 				$color = '';
 			}
 			$storeStats = self::get_store_stats( Ivole_Email::get_blogurl(), false );
@@ -198,6 +198,29 @@ if (! class_exists('CR_Trust_Badge')) :
 			$templateFile = '';
 
 			switch( $type ) {
+				case 'ol':
+				case 'olp':
+					$separateRatings = 'olp' === $type;
+					$templateFile = 'badge-one-line.php';
+					if( !$backgroundColor ) {
+						$backgroundColor = '#FFFFFF';
+					}
+					if( 'no' !== $borderStyle ) {
+						$badgeClass = ' cr-trustbadge-border';
+					}
+					break;
+				case 'od':
+				case 'odp':
+					$separateRatings = 'odp' === $type;
+					$templateFile = 'badge-one-line.php';
+					$badgeClass = ' badge_color_dark';
+					if( !$backgroundColor ) {
+						$backgroundColor = '#3D3D3D';
+					}
+					if( 'no' !== $borderStyle ) {
+						$badgeClass .= ' cr-trustbadge-border';
+					}
+					break;
 				case 'sl':
 					$separateRatings = false;
 					$templateFile = 'badge-small.php';
@@ -369,7 +392,7 @@ if (! class_exists('CR_Trust_Badge')) :
 			if( $refresh || !$cached_stats ) {
 				// if independent verification of reviews is enabled, try to get the stats from the API
 				if( 'yes' === get_option( 'ivole_verified_reviews', 'no' ) ) {
-					$response = wp_remote_get( 'https://api.cusrev.com/v1/production/store-stats?domain=' . $domain );
+					$response = wp_remote_get( CR_Utils::cr_api_url() . '/v1/production/store-stats?domain=' . $domain );
 					if( !is_wp_error( $response ) ) {
 						$response_body = wp_remote_retrieve_body( $response );
 						if( $response_body ) {
@@ -394,7 +417,7 @@ if (! class_exists('CR_Trust_Badge')) :
 						'status' => 'approve',
 						'parent' => 0,
 						'count' => true,
-						'type__not_in' => 'cr_qna'
+						'type__not_in' => array( 'cr_qna' )
 					);
 					if ( function_exists( 'pll_current_language' ) ) {
 						// Polylang compatibility - Trust Basdges should display count of reviews in all languages
@@ -428,7 +451,7 @@ if (! class_exists('CR_Trust_Badge')) :
 						'post__in'     => CR_Reviews_List_Table::get_shop_page(),
 						'meta_key'    => 'rating',
 						'count'       => true,
-						'type__not_in' => 'cr_qna'
+						'type__not_in' => array( 'cr_qna' )
 					);
 					$sto_revs = array();
 					for( $i = 1; $i < 6; $i++ ) {

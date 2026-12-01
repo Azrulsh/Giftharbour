@@ -9,14 +9,17 @@ if ( ! class_exists( 'CR_Qna_Admin_Menu' ) ):
 	class CR_Qna_Admin_Menu {
 
 		protected $menu_slug;
+		private $customer_avatars = 'standard';
 
 		public function __construct() {
 			$this->menu_slug = 'cr-qna';
+			$this->customer_avatars = get_option( 'ivole_avatars', 'standard' );
 			add_action( 'admin_menu', array( $this, 'register_qna_menu' ), 11 );
 			add_action( 'admin_enqueue_scripts', array( $this, 'include_scripts' ) );
 			add_filter( 'wp_editor_settings', array( $this, 'wp_editor_settings_filter' ), 10, 2 );
 			add_action( 'cr_admin_qna_reply_form', array( $this, 'qna_reply' ) );
 			add_action( 'wp_ajax_cr-replyto-qna', array( $this, 'wp_ajax_cr_replyto_qna' ) );
+			add_filter( 'set-screen-option', array( $this, 'save_screen_options' ), 10, 3 );
 		}
 
 		public function register_qna_menu() {
@@ -30,7 +33,7 @@ if ( ! class_exists( 'CR_Qna_Admin_Menu' ) ):
 				$capability = 'manage_woocommerce';
 			}
 
-			add_submenu_page(
+			$submenu = add_submenu_page(
 				'cr-reviews',
 				__( 'Q & A', 'customer-reviews-woocommerce' ),
 				__( 'Q & A', 'customer-reviews-woocommerce' ) . sprintf( ' <span class="awaiting-mod count-%1$d"><span class="pending-count-qna" aria-hidden="true">%2$d</span></span>', $notification_count, $notification_count ),
@@ -38,12 +41,41 @@ if ( ! class_exists( 'CR_Qna_Admin_Menu' ) ):
 				$this->menu_slug,
 				array( $this, 'display_qna_page' )
 			);
+
+			if ( $submenu ) {
+				add_action( "load-$submenu", array( $this, 'display_screen_options' ) );
+			}
+		}
+
+		public function display_screen_options() {
+			$args = array(
+				'label' => __( 'Questions and answers per page', 'customer-reviews-woocommerce' ),
+				'default' => 10,
+				'option' => 'qna_per_page'
+			);
+			add_screen_option( 'per_page', $args );
+		}
+
+		public function save_screen_options( $screen_option, $option, $value ) {
+			if ( 'qna_per_page' === $option ) {
+				if ( $value < 1 || $value > 999 ) {
+					return false;
+				}
+			}
+			return $value;
 		}
 
 		public function display_qna_page() {
 			global $post_id, $wpdb;
 
-			$list_table = new CR_Qna_List_Table( [ 'screen' => get_current_screen() ] );
+			if ( 'initials' === $this->customer_avatars ) {
+				add_filter( 'get_avatar', array( 'CR_Reviews_Grid', 'cr_get_avatar' ), 10, 5 );
+			}
+			add_filter( 'get_avatar_comment_types', array( $this, 'add_qna_comment_type_for_avatars' ) );
+
+			$list_table = new CR_Qna_List_Table(
+				[ 'screen' => get_current_screen(), 'avatars' => $this->customer_avatars ]
+			);
 
 			$pagenum  = $list_table->get_pagenum();
 			$doaction = $list_table->current_action();
@@ -172,11 +204,9 @@ if ( ! class_exists( 'CR_Qna_Admin_Menu' ) ):
 		}
 
 		public function include_scripts( $hook ) {
-			$assets_version = '4.42';
-
 			if ( isset( $_REQUEST['page'] ) && $_REQUEST['page'] === 'cr-qna' ) {
 				wp_enqueue_script( 'admin-comments' );
-				wp_register_script( 'cr-all-reviews', plugins_url( 'js/all-reviews.js', dirname( dirname( __FILE__ ) ) ), array( 'jquery' ), $assets_version );
+				wp_register_script( 'cr-all-reviews', plugins_url( 'js/all-reviews.js', dirname( dirname( __FILE__ ) ) ), array( 'jquery' ), Ivole::CR_VERSION );
 				wp_localize_script(
 					'cr-all-reviews',
 					'cr_ajax_object',
@@ -196,10 +226,11 @@ if ( ! class_exists( 'CR_Qna_Admin_Menu' ) ):
 				);
 				wp_enqueue_script( 'cr-all-reviews' );
 				wp_enqueue_script( 'cr_select2_admin_js', plugins_url( 'js/select2.min.js', dirname( dirname( __FILE__ ) ) ) );
-				wp_enqueue_style( 'ivole_trustbadges_admin_css', plugins_url( 'css/admin.css', dirname( dirname( __FILE__) ) ), array(), Ivole::CR_VERSION );
+				wp_enqueue_script( 'cr-tiptip', plugins_url( 'js/jquery.tipTip.minified.js' , dirname( dirname( __FILE__ ) ) ), array(), Ivole::CR_VERSION, false );
+				wp_enqueue_style( 'cr-admin-css', plugins_url( 'css/admin.css', dirname( dirname( __FILE__) ) ), array(), Ivole::CR_VERSION );
 			}
 			if( 'comment.php' === $hook ) {
-				wp_enqueue_style( 'ivole_trustbadges_admin_css', plugins_url('css/admin.css', dirname( dirname( __FILE__) ) ), array(), Ivole::CR_VERSION );
+				wp_enqueue_style( 'cr-admin-css', plugins_url('css/admin.css', dirname( dirname( __FILE__) ) ), array(), Ivole::CR_VERSION );
 			}
 		}
 
@@ -219,7 +250,9 @@ if ( ! class_exists( 'CR_Qna_Admin_Menu' ) ):
 			global $wp_list_table;
 
 			if ( ! $wp_list_table ) {
-				$wp_list_table = new CR_Qna_List_Table( [ 'screen' => 'cr-qna' ] );
+				$wp_list_table = new CR_Qna_List_Table(
+					[ 'screen' => 'cr-qna', 'avatars' => $this->customer_avatars ]
+				);
 			}
 
 			?>
@@ -343,6 +376,7 @@ if ( ! class_exists( 'CR_Qna_Admin_Menu' ) ):
 			wp_die( __( 'ERROR: please type a comment.' ) );
 
 			$comment_parent = 0;
+			$comment_tmp = null;
 			if ( isset( $_POST['comment_ID'] ) ) {
 				$comment_tmp = get_comment( absint( $_POST['comment_ID'] ) );
 				if( $comment_tmp && 0 < $comment_tmp->comment_parent ) {
@@ -354,9 +388,9 @@ if ( ! class_exists( 'CR_Qna_Admin_Menu' ) ):
 			$comment_auto_approved = false;
 			$commentdata = compact('comment_post_ID', 'comment_author', 'comment_author_email', 'comment_author_url', 'comment_content', 'comment_type', 'comment_parent', 'user_ID');
 
-			// Automatically approve parent comment.
+			// Approve the selected comment, which may be an answer rather than the reply's parent.
 			if ( !empty($_POST['approve_parent']) ) {
-				$parent = get_comment( $comment_parent );
+				$parent = $comment_tmp;
 
 				if ( $parent && $parent->comment_approved === '0' && $parent->comment_post_ID == $comment_post_ID ) {
 					if ( ! current_user_can( 'edit_comment', $parent->comment_ID ) ) {
@@ -380,7 +414,9 @@ if ( ! class_exists( 'CR_Qna_Admin_Menu' ) ):
 			$position = ( isset($_POST['position']) && (int) $_POST['position'] ) ? (int) $_POST['position'] : '-1';
 
 			ob_start();
-			$wp_list_table = new CR_Qna_List_Table( [ 'screen' => 'cr-qna' ] );
+			$wp_list_table = new CR_Qna_List_Table(
+				[ 'screen' => 'cr-qna', 'avatars' => $this->customer_avatars ]
+			);
 			$wp_list_table->single_row( $comment );
 			$comment_list_item = ob_get_clean();
 
@@ -428,6 +464,13 @@ if ( ! class_exists( 'CR_Qna_Admin_Menu' ) ):
 			}
 
 			return $count;
+		}
+
+		public function add_qna_comment_type_for_avatars( $types ) {
+			if ( ! in_array( 'cr_qna', $types ) ) {
+				$types[] = 'cr_qna';
+			}
+			return $types;
 		}
 
 	}

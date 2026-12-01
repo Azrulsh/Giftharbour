@@ -14,10 +14,7 @@ if ( ! class_exists( 'CR_Checkout' ) ) :
 			if (
 				'yes' === get_option( 'ivole_customer_consent', 'yes' ) ||
 				(
-					(
-						'yes' === get_option( 'ivole_verified_reviews', 'no' ) ||
-						'cr' === get_option( 'ivole_mailer_review_reminder', 'cr' )
-					) &&
+					'cr' === get_option( 'ivole_mailer_review_reminder', 'wp' ) &&
 					CR_Review_Reminder_Settings::get_auto_show_consent()
 				)
 			) {
@@ -28,8 +25,26 @@ if ( ! class_exists( 'CR_Checkout' ) ) :
 					$wpml_current_language = apply_filters( 'wpml_current_language', NULL );
 					$this->consent_text = apply_filters( 'wpml_translate_single_string', $this->consent_text, 'ivole', 'ivole_customer_consent_text', $wpml_current_language );
 				}
+				//
+				if ( class_exists( 'WC_Blocks_Utils' ) ) {
+					if ( WC_Blocks_Utils::has_block_in_page( wc_get_page_id( 'checkout' ), 'woocommerce/checkout' ) ) {
+						if ( function_exists( 'woocommerce_register_additional_checkout_field' ) ) {
+							woocommerce_register_additional_checkout_field(
+								array(
+									'id'            => 'cusrev/checkout-consent',
+									'label'         => $this->consent_text,
+									'optionalLabel' => $this->consent_text,
+									'location'      => 'order',
+									'type'          => 'checkbox',
+								)
+							);
+						}
+					}
+				}
+				//
 				add_action( 'woocommerce_checkout_terms_and_conditions', array( $this, 'display_cr_checkbox' ), 40 );
-				add_action('woocommerce_checkout_update_order_meta', array( $this, 'cr_checkbox_meta' ) );
+				add_action( 'woocommerce_checkout_update_order_meta', array( $this, 'cr_checkbox_meta' ) );
+				add_action( 'woocommerce_store_api_checkout_order_processed', array( $this, 'cr_api_checkbox_meta' ) );
 				add_action( 'wp_enqueue_scripts', array( $this, 'cr_checkout_style' ) );
 				add_filter( 'kco_additional_checkboxes', array( $this, 'klarna_cr_checkbox' ) );
 				add_action( 'kco_wc_payment_complete', array( $this, 'klarna_cr_payment_complete' ) );
@@ -62,8 +77,8 @@ if ( ! class_exists( 'CR_Checkout' ) ) :
 		public function cr_checkout_style() {
 			if( is_checkout() ) {
 				$assets_version = Ivole::CR_VERSION;
-				wp_register_style( 'ivole-frontend-css', plugins_url( '/css/frontend.css', dirname( dirname( __FILE__ ) ) ), array(), $assets_version, 'all' );
-				wp_enqueue_style( 'ivole-frontend-css' );
+				wp_register_style( 'cr-frontend-css', plugins_url( '/css/frontend.css', dirname( dirname( __FILE__ ) ) ), array(), $assets_version, 'all' );
+				wp_enqueue_style( 'cr-frontend-css' );
 			}
 		}
 
@@ -112,6 +127,26 @@ if ( ! class_exists( 'CR_Checkout' ) ) :
 						}
 					}
 				}
+			}
+		}
+
+		public function cr_api_checkbox_meta( $order ) {
+			if ( $order instanceof \WC_Order ) {
+				$consent = 'no';
+
+				if (
+					class_exists( 'Automattic\WooCommerce\Blocks\Package' ) &&
+					class_exists( 'Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields' )
+				) {
+					$checkout_fields = Automattic\WooCommerce\Blocks\Package::container()->get( Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields::class );
+					$cr_consent_field = $checkout_fields->get_field_from_object( 'cusrev/checkout-consent', $order );
+					if ( $cr_consent_field ) {
+						$consent = 'yes';
+					}
+				}
+
+				$order->update_meta_data( '_ivole_cr_consent', $consent );
+				$order->save();
 			}
 		}
 	}

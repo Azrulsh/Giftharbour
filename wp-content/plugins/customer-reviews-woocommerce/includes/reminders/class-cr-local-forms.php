@@ -8,6 +8,7 @@ if ( ! class_exists( 'CR_Local_Forms' ) ) :
 
 	class CR_Local_Forms {
 		private $form_id;
+		private $order_id;
 		private $items;
 		private $customer_email;
 		private $customer_name;
@@ -19,16 +20,20 @@ if ( ! class_exists( 'CR_Local_Forms' ) ) :
 		private $cr_form_color3;
 		private $language;
 		private $extra;
+		private $currency;
 
 		const HEADER_TEMPLATE = 'form-header.php';
 		const ITEM_BLOCK_TEMPLATE = 'form-block-item.php';
 		const CUSTOMER_TEMPLATE = 'form-customer.php';
+		const ERROR_TEMPLATE = 'form-error.php';
 		const FOOTER_TEMPLATE = 'form-footer.php';
 		const FORMS_TABLE = 'cr_local_forms';
 		const FORMS_SLUG = 'cusrev';
 		const TEST_FORM = 'test';
+		const PIXEL_SLUG = 'cusrev/pix';
+		const PIXEL_DIV = '<div style="line-height:0;"><img src="%s" style="padding:0;margin:0;height:1px;width:1px;line-height:0;"/></div>';
 
-		public function __construct( $id ) {
+		public function __construct( $id, $email_id ) {
 			$this->form_id = $id;
 
 			global $wpdb;
@@ -40,6 +45,7 @@ if ( ! class_exists( 'CR_Local_Forms' ) ) :
 				$this->display_name = $record->displayName;
 				$this->form_header = $record->formHeader;
 				$this->form_body = $record->formBody;
+				$this->order_id = $record->orderId;
 				$this->items = json_decode( $record->items );
 				$this->cr_form_color1 = get_option( 'ivole_form_color_bg', '#2C5E66' );
 				$this->cr_form_color2 = get_option( 'ivole_form_color_text', '#FFFFFF' );
@@ -54,8 +60,13 @@ if ( ! class_exists( 'CR_Local_Forms' ) ) :
 				} else {
 					$this->extra = '';
 				}
+				if ( property_exists( $record, 'currency' ) ) {
+					$this->currency = $record->currency;
+				} else {
+					$this->currency = '';
+				}
 				// delete media files uploaded with test reviews
-				if( self::TEST_FORM === $this->form_id ) {
+				if( self::TEST_FORM === $this->form_id && $this->items ) {
 					foreach( $this->items as $key => $item ) {
 						if( property_exists( $item, 'media' ) ) {
 							if( $item->media && is_array( $item->media ) ) {
@@ -74,6 +85,9 @@ if ( ! class_exists( 'CR_Local_Forms' ) ) :
 						'items' => $db_items
 					), array( 'formId' => $this->form_id ) );
 				}
+				// log a view of the form
+				$log = new CR_Reminders_Log();
+				$log->form_opened( $email_id );
 			} else {
 				$this->form_id = 0;
 			}
@@ -115,17 +129,20 @@ if ( ! class_exists( 'CR_Local_Forms' ) ) :
 				}
 				$this->customer_block();
 				$this->form_footer();
+			} else {
+				$this->form_error();
+				$this->form_footer();
 			}
 		}
 
 		private function form_header() {
-			$template = wc_locate_template(
+			$template = CR_Utils::cr_locate_template(
 				self::HEADER_TEMPLATE,
 				'customer-reviews-woocommerce',
 				__DIR__ . '/../../templates/'
 			);
 			$output = '';
-			$cr_form_css = plugins_url( '/css/form.css', dirname( dirname( __FILE__ ) ) ) . '?ver=' . Ivole::CR_VERSION;
+			$cr_form_css = self::get_form_css();
 			$cr_form_js = plugins_url( '/js/form.js', dirname( dirname( __FILE__ ) ) ) . '?ver=' . Ivole::CR_VERSION;
 			$cr_form_id = $this->form_id;
 			$cr_form_header = $this->form_header;
@@ -135,6 +152,7 @@ if ( ! class_exists( 'CR_Local_Forms' ) ) :
 			$cr_form_subm_header = __( 'Thank you for submitting a review!', 'customer-reviews-woocommerce' );
 			$cr_form_subm_desc = __( 'Your response has been recorded.', 'customer-reviews-woocommerce' );
 			$cr_form_edit_label = __( 'Edit your review', 'customer-reviews-woocommerce' );
+			$cr_form_edit_recom = __( 'Items You May Be Interested In', 'customer-reviews-woocommerce' );
 			$cr_form_edit = $this->display_name ? true : false;
 			$cr_form_color1 = $this->cr_form_color1;
 			$cr_form_color2 = $this->cr_form_color2;
@@ -151,7 +169,7 @@ if ( ! class_exists( 'CR_Local_Forms' ) ) :
 		}
 
 		private function form_block( $item ) {
-			$template = wc_locate_template(
+			$template = CR_Utils::cr_locate_template(
 				self::ITEM_BLOCK_TEMPLATE,
 				'customer-reviews-woocommerce',
 				__DIR__ . '/../../templates/'
@@ -173,7 +191,15 @@ if ( ! class_exists( 'CR_Local_Forms' ) ) :
 				// otherwise product item
 				$cr_form_item_rating_name = __( 'Rating', 'customer-reviews-woocommerce' );
 				$cr_form_item_image = $item->image;
-				$cr_form_item_price = CR_Email_Func::cr_price( $item->price );
+				// currency if available
+				$price_args = array(
+					'currency' => $this->currency
+				);
+				if ( isset( $item->pricePerItem ) ) {
+					$cr_form_item_price = CR_Email_Func::cr_price( $item->pricePerItem, $price_args );
+				} else {
+					$cr_form_item_price = CR_Email_Func::cr_price( $item->price, $price_args );
+				}
 				$cr_form_media_enabled = ( 'yes' === get_option( 'ivole_form_attach_media', 'no' ) ? true : false );
 				if( property_exists( $item, 'media' ) ) {
 					if( is_array(  $item->media ) ) {
@@ -202,7 +228,7 @@ if ( ! class_exists( 'CR_Local_Forms' ) ) :
 		}
 
 		private function customer_block() {
-			$template = wc_locate_template(
+			$template = CR_Utils::cr_locate_template(
 				self::CUSTOMER_TEMPLATE,
 				'customer-reviews-woocommerce',
 				__DIR__ . '/../../templates/'
@@ -224,13 +250,13 @@ if ( ! class_exists( 'CR_Local_Forms' ) ) :
 					$cr_form_cust_f_name = $firstname;
 				}
 			}
-			$wc_terms_page = wc_get_page_id( 'terms' );
-			if( $wc_terms_page ) {
-				$wc_terms_page = get_permalink( $wc_terms_page );
+			$cr_terms_page = get_option( 'ivole_form_terms_page', wc_get_page_id( 'terms' ) );
+			if ( $cr_terms_page ) {
+				$cr_terms_page = get_permalink( $cr_terms_page );
 			} else {
-				$wc_terms_page = '';
+				$cr_terms_page = '';
 			}
-			$cr_form_terms = sprintf( __( 'By submitting your review, you agree to the <a href="%s" target="_blank" rel="noopener noreferrer">terms and conditions</a>.', 'customer-reviews-woocommerce' ), esc_url( $wc_terms_page ) );
+			$cr_form_terms = sprintf( __( 'By submitting your review, you agree to the <a href="%s" target="_blank" rel="noopener noreferrer">terms and conditions</a>.', 'customer-reviews-woocommerce' ), esc_url( $cr_terms_page ) );
 			$cr_form_submit = __( 'Submit', 'customer-reviews-woocommerce' );
 			ob_start();
 			include( $template );
@@ -239,7 +265,7 @@ if ( ! class_exists( 'CR_Local_Forms' ) ) :
 		}
 
 		private function form_footer() {
-			$template = wc_locate_template(
+			$template = CR_Utils::cr_locate_template(
 				self::FOOTER_TEMPLATE,
 				'customer-reviews-woocommerce',
 				__DIR__ . '/../../templates/'
@@ -259,28 +285,40 @@ if ( ! class_exists( 'CR_Local_Forms' ) ) :
 			echo $output;
 		}
 
+		private function form_error() {
+			$template = CR_Utils::cr_locate_template(
+				self::ERROR_TEMPLATE,
+				'customer-reviews-woocommerce',
+				__DIR__ . '/../../templates/'
+			);
+			$output = '';
+			$cr_form_css = self::get_form_css();
+			$cr_form_js = plugins_url( '/js/form.js', dirname( dirname( __FILE__ ) ) ) . '?ver=' . Ivole::CR_VERSION;
+			$cr_form_id = $this->form_id;
+			$cr_form_header = __( 'Error', 'customer-reviews-woocommerce' );
+			$cr_form_desc = __( 'The order contains no items for review. Please reach out to the website administrator for assistance.', 'customer-reviews-woocommerce' );
+			if ( 0 < get_option( 'ivole_form_expiry_period', 0 ) ) {
+				$cr_form_desc = __( 'Oops! This review form isn’t available - it may have expired or the order has nothing to review.', 'customer-reviews-woocommerce' );
+			}
+			$cr_form_color1 = $this->cr_form_color1;
+			$cr_form_color2 = $this->cr_form_color2;
+			$cr_form_color3 = $this->cr_form_color3;
+			ob_start();
+			include( $template );
+			$output = ob_get_clean();
+			echo $output;
+		}
+
 		public static function save_form( $orderId, $customer, $header, $body, $items, $is_test, $language, $extra ) {
 			// check if the table exists
 			global $wpdb;
 			$table_name = $wpdb->prefix . self::FORMS_TABLE;
-			if( $wpdb->get_var( $wpdb->prepare( "SHOW TABLES LIKE %s", $table_name ) ) !== $table_name ) {
-				if( true !== $wpdb->query(
-						"CREATE TABLE `$table_name` (
-							`formId` varchar(190),
-							`orderId` varchar(190) DEFAULT NULL,
-							`customerEmail` varchar(1024) DEFAULT NULL,
-							`customerName` varchar(1024) DEFAULT NULL,
-							`displayName` varchar(1024) DEFAULT NULL,
-							`formHeader` varchar(1024) DEFAULT NULL,
-							`formBody` varchar(1024) DEFAULT NULL,
-							`items` json DEFAULT NULL,
-							`language` varchar(10) DEFAULT NULL,
-							`extra` text DEFAULT NULL,
-							PRIMARY KEY (`formId`),
-							KEY `orderId_index` (`orderId`)
-						) CHARACTER SET 'utf8mb4';" ) ) {
-					// it is possible that Maria DB is used that does not support JSON type
-					if( true !== $wpdb->query(
+			$name_check = $wpdb->get_var( $wpdb->prepare( "SHOW TABLES LIKE %s", $table_name ) );
+			if ( $name_check !== $table_name ) {
+				// check if the database converted the table name to lowercase
+				$table_name_l = strtolower( $table_name );
+				if ( $name_check !== $table_name_l ) {
+					if ( true !== $wpdb->query(
 							"CREATE TABLE `$table_name` (
 								`formId` varchar(190),
 								`orderId` varchar(190) DEFAULT NULL,
@@ -292,11 +330,15 @@ if ( ! class_exists( 'CR_Local_Forms' ) ) :
 								`items` text DEFAULT NULL,
 								`language` varchar(10) DEFAULT NULL,
 								`extra` text DEFAULT NULL,
+								`dateCreated` datetime DEFAULT NULL,
 								PRIMARY KEY (`formId`),
-								KEY `orderId_index` (`orderId`)
+								KEY `orderId_index` (`orderId`),
+								KEY `dateCreated_index` (`dateCreated`)
 							) CHARACTER SET 'utf8mb4';" ) ) {
 						return array( 'code' => 1, 'text' => 'Table ' . $table_name . ' could not be created' );
 					}
+				} else {
+					$table_name = $name_check;
 				}
 			}
 
@@ -306,6 +348,36 @@ if ( ! class_exists( 'CR_Local_Forms' ) ) :
 			}
 			if( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `$table_name` LIKE %s", 'extra' ) ) ) {
 				$wpdb->query( "ALTER TABLE `$table_name` ADD `extra` text DEFAULT NULL;" );
+			}
+			// add 'dateCreated' column if doesn't exist
+			if( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `$table_name` LIKE %s", 'dateCreated' ) ) ) {
+				$wpdb->query( "ALTER TABLE `$table_name` ADD `dateCreated` datetime DEFAULT NULL;" );
+				$wpdb->query( "ALTER TABLE `$table_name` ADD INDEX `dateCreated_index` (`dateCreated`);" );
+				$wpdb->update(
+					$table_name,
+					array(
+						'dateCreated' => gmdate( 'Y-m-d H:i:s' )
+					),
+					array(
+						'dateCreated' => null
+					)
+				);
+			}
+			// add 'currency' column if it doesn't exist
+			if( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `$table_name` LIKE %s", 'currency' ) ) ) {
+				$wpdb->query( "ALTER TABLE `$table_name` ADD `currency` varchar(10) DEFAULT NULL AFTER `formBody`;" );
+			}
+
+			// cleanup old review forms
+			$expiry_period = intval( get_option( 'ivole_form_expiry_period', 0 ) );
+			if ( 0 < $expiry_period ) {
+				$expiry_date = gmdate( 'Y-m-d H:i:s', time() - $expiry_period * DAY_IN_SECONDS );
+				$wpdb->query(
+					$wpdb->prepare(
+						"DELETE FROM `$table_name` WHERE `dateCreated` <= %s LIMIT 100",
+						$expiry_date
+					)
+				);
 			}
 
 			// if store reviews are enabed, add a special item to the items array
@@ -318,7 +390,14 @@ if ( ! class_exists( 'CR_Local_Forms' ) ) :
 				$formId = self::TEST_FORM;
 			} else {
 				// generate unique form id
-				$formId = strtolower( uniqid() );
+				$formId = strtolower( self::generate_unique_id() );
+			}
+
+			// get currency
+			$order_currency = '';
+			$order = wc_get_order( $orderId );
+			if ( $order ) {
+				$order_currency = $order->get_currency();
 			}
 
 			$insert_args = array(
@@ -328,8 +407,10 @@ if ( ! class_exists( 'CR_Local_Forms' ) ) :
 				'customerName' => trim( $customer[ 'firstname' ] . ' ' . $customer[ 'lastname' ] ),
 				'formHeader' => $header,
 				'formBody' => $body,
+				'currency' => $order_currency,
 				'items' => json_encode( $items ),
-				'language' => $language
+				'language' => $language,
+				'dateCreated' => gmdate('Y-m-d H:i:s')
 			);
 			$insert_args = apply_filters(
 				'cr_local_form_insert',
@@ -345,7 +426,9 @@ if ( ! class_exists( 'CR_Local_Forms' ) ) :
 			// insert data
 			$res = $wpdb->replace( $table_name, $insert_args );
 			if( false !== $res ) {
-				return array( 'code' => 0, 'text' => get_home_url() . '/' . self::FORMS_SLUG . '/' . $formId );
+				$formUrl = home_url( '/' . self::FORMS_SLUG . '/' . $formId . '/' );
+				do_action( 'cr_local_forms_created', $orderId, $formId, $formUrl );
+				return array( 'code' => 0, 'text' => $formUrl );
 			} else {
 				return array( 'code' => 2, 'text' => 'Form \'' . $formId . '\' could not be saved to the table \'' . $table_name . '\'. Error: ' . $wpdb->last_error );
 			}
@@ -378,6 +461,82 @@ if ( ! class_exists( 'CR_Local_Forms' ) ) :
 				$template // extra
 			);
 		}
+
+		public static function render_pixel( $pixel ) {
+			$log = new CR_Reminders_Log();
+			$log->email_opened( $pixel );
+			header("Content-type: image/png");
+			// needed to avoid cache time on browser side
+			header("Cache-Control: private, no-cache, no-cache=Set-Cookie, proxy-revalidate");
+			header("Pragma: no-cache");
+			echo base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAAtJREFUGFdjYAACAAAFAAGq1chRAAAAAElFTkSuQmCC');
+		}
+
+		private static function get_form_css() {
+			$template_name = 'customer-reviews-woocommerce/form.css';
+			$located = locate_template( $template_name );
+			if ( $located ) {
+				$located = get_theme_file_uri( $template_name );
+			} else {
+				$located = plugins_url( '/css/form.css', dirname( dirname( __FILE__ ) ) );
+			}
+			return $located . '?ver=' . Ivole::CR_VERSION;
+		}
+
+		public static function delete_old_forms() {
+			$expiry_period = intval( get_option( 'ivole_form_expiry_period', 0 ) );
+			if ( 0 < $expiry_period ) {
+				// check if the table exists
+				global $wpdb;
+				$table_name = $wpdb->prefix . self::FORMS_TABLE;
+				$name_check = $wpdb->get_var( $wpdb->prepare( "SHOW TABLES LIKE %s", $table_name ) );
+				if ( $name_check !== $table_name ) {
+					// check if the database converted the table name to lowercase
+					$table_name_l = strtolower( $table_name );
+					if ( $name_check !== $table_name_l ) {
+						// the table with forms does not exist, there is nothing to delete
+						return;
+					} else {
+						$table_name = $name_check;
+					}
+				}
+				// the table exists
+				// add 'dateCreated' column if doesn't exist
+				if( ! $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `$table_name` LIKE %s", 'dateCreated' ) ) ) {
+					$wpdb->query( "ALTER TABLE `$table_name` ADD `dateCreated` datetime DEFAULT NULL;" );
+					$wpdb->query( "ALTER TABLE `$table_name` ADD INDEX `dateCreated_index` (`dateCreated`);" );
+					$wpdb->update(
+						$table_name,
+						array(
+							'dateCreated' => gmdate( 'Y-m-d H:i:s' )
+						),
+						array(
+							'dateCreated' => null
+						)
+					);
+				}
+				// delete old forms
+				$expiry_date = gmdate( 'Y-m-d H:i:s', time() - $expiry_period * DAY_IN_SECONDS );
+				$wpdb->query(
+					$wpdb->prepare(
+						"DELETE FROM `$table_name` WHERE `dateCreated` <= %s LIMIT 100",
+						$expiry_date
+					)
+				);
+			}
+		}
+
+		public static function generate_unique_id() {
+			// 1. Generate 7 random bytes (which converts to 14 hex characters)
+			$randomBytes = random_bytes(7);
+			
+			// 2. Convert bytes to a hexadecimal string
+			$hexString = bin2hex($randomBytes);
+			
+			// 3. Trim to exactly 13 characters to match uniqid() length
+			return substr($hexString, 0, 13);
+		}
+
 
 	}
 

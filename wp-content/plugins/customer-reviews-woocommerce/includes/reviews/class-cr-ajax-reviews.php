@@ -13,6 +13,7 @@ if (! class_exists('CR_Ajax_Reviews')) :
 		private static $rating = 0;
 		private static $search = '';
 		private static $tags = array();
+		private static $media = 0;
 		const WPML_COOKIE = 'cr_wpml_is_filtered';
 
 		public function __construct()
@@ -38,7 +39,6 @@ if (! class_exists('CR_Ajax_Reviews')) :
 			$post_in = array();
 			if( function_exists( 'pll_current_language' ) && function_exists( 'PLL' )  && apply_filters( 'cr_reviews_polylang_merge', true ) ) {
 				// Polylang integration
-				global $polylang;
 				$translationIds = PLL()->model->post->get_translations( $product_id );
 				foreach ( $translationIds as $key => $translationID ) {
 					$post_in[] = $translationID;
@@ -70,6 +70,12 @@ if (! class_exists('CR_Ajax_Reviews')) :
 								remove_filter( 'comments_clauses', [ $sitepress, 'comments_clauses' ], 10 );
 							}
 						}
+					}
+				}
+				if ( class_exists( 'WCML_Comments' ) ) {
+					global $woocommerce_wpml;
+					if ( $woocommerce_wpml ) {
+						remove_action( 'the_comments', array( $woocommerce_wpml->comments, 'translate_product_ids' ) );
 					}
 				}
 			}
@@ -149,8 +155,8 @@ if (! class_exists('CR_Ajax_Reviews')) :
 					'type' => 'NUMERIC'
 				);
 			}
-			// search
-			$args['search'] = self::$search;
+			// search (restricted to public fields to prevent disclosure of emails and IP addresses)
+			$args = CR_Utils::add_comment_search( $args, self::$search );
 			// tags
 			if( 0 < count( self::$tags ) ) {
 				$reviews_by_tags = get_objects_in_term( self::$tags, 'cr_tag' );
@@ -158,8 +164,12 @@ if (! class_exists('CR_Ajax_Reviews')) :
 					$args['comment__in'] = $reviews_by_tags;
 				}
 			}
+			// filter by media (only reviews with at least one photo or video attached)
+			if( self::$media ) {
+				$args['meta_query'][] = self::get_media_meta_query();
+			}
 			// exclude qna
-			$args['type__not_in'] = 'cr_qna';
+			$args['type__not_in'] = array( 'cr_qna' );
 
 			// get the reviews based on the prepared query
 			$reviews_tmp = get_comments( $args );
@@ -213,7 +223,7 @@ if (! class_exists('CR_Ajax_Reviews')) :
 					'orderby' => 'comment_date_gmt',
 					'order' => 'DESC',
 					'parent__in' => $reviews_ids,
-					'type__not_in' => 'cr_qna'
+					'type__not_in' => array( 'cr_qna' )
 				);
 				// loop to check for nested comments (replies to replies)
 				$fetch_more_replies = true;
@@ -230,7 +240,7 @@ if (! class_exists('CR_Ajax_Reviews')) :
 
 			//highlight search results
 			if( !empty( self::$search ) ) {
-				$highlight = self::$search;
+				$highlight = preg_quote( self::$search, '/' );
 				$reviews = array_map( function( $item ) use( $highlight ) {
 					$item->comment_content = preg_replace( '/(' . $highlight . ')(?![^<>]*\/>)/iu', '<span class="cr-search-highlight">\0</span>', $item->comment_content );
 					return $item;
@@ -267,7 +277,6 @@ if (! class_exists('CR_Ajax_Reviews')) :
 						self::$sort = $_POST['sort'];
 					}
 					if( isset( $_POST['rating'] ) && ( 0 <= $_POST['rating'] && 6 > $_POST['rating'] ) ) {
-						$all = self::count_ratings( $_POST['productID'], 0 );
 						self::$rating = $_POST['rating'];
 					}
 					//search
@@ -278,17 +287,27 @@ if (! class_exists('CR_Ajax_Reviews')) :
 					if( isset( $_POST['tags'] ) && is_array( $_POST['tags'] ) && count( $_POST['tags'] ) > 0 ) {
 						self::$tags = array_map( 'intval', $_POST['tags'] );
 					}
+					//media
+					if( isset( $_POST['media'] ) ) {
+						self::$media = ! empty( $_POST['media'] ) ? 1 : 0;
+					}
+					if( isset( $_POST['rating'] ) && ( 0 <= $_POST['rating'] && 6 > $_POST['rating'] ) ) {
+						$all = self::count_ratings( $_POST['productID'], 0 );
+					}
 					$page = intval( $_POST['page'] ) + 1;
 					$get_reviews = self::get_reviews( $_POST['productID'] );
 					$initials_setting = get_option( 'ivole_avatars', 'standard' );
 					if( 'initials' === $initials_setting ) {
 						add_filter( 'get_avatar', array( 'CR_Reviews_Grid', 'cr_get_avatar' ), 10, 5 );
+					} else {
+						add_filter( 'get_avatar', array( 'CR_Reviews', 'change_avatar_class' ), 10, 6 );
 					}
 					$hide_avatars = 'hidden' === get_option( 'ivole_avatars', 'standard' ) ? true : false;
 					$more_reviews = wp_list_comments( apply_filters(
 						'woocommerce_product_review_list_args',
 						array(
 							'callback' => array( 'CR_Reviews', 'callback_comments' ),
+							'max_depth' => 5,
 							'reverse_top_level' => false,
 							'per_page' => self::$per_page,
 							'page' => $page,
@@ -334,6 +353,15 @@ if (! class_exists('CR_Ajax_Reviews')) :
 			return self::$per_page;
 		}
 
+		public static function get_media_meta_query() {
+			return array(
+				'key'     => 'ivole_media_count',
+				'value'   => 0,
+				'compare' => '>',
+				'type'    => 'NUMERIC'
+			);
+		}
+
 		public static function get_sort() {
 			return self::$sort;
 		}
@@ -354,9 +382,17 @@ if (! class_exists('CR_Ajax_Reviews')) :
 						'ratinglow' === $_POST['sort']
 					) {
 						self::$sort = $_POST['sort'];
+						//tags
+						if( isset( $_POST['tags'] ) && is_array( $_POST['tags'] ) && count( $_POST['tags'] ) > 0 ) {
+							self::$tags = array_map( 'intval', $_POST['tags'] );
+						}
+						//media
+						if( isset( $_POST['media'] ) ) {
+							self::$media = ! empty( $_POST['media'] ) ? 1 : 0;
+						}
 						if( isset( $_POST['rating'] ) && ( 0 <= $_POST['rating'] && 6 > $_POST['rating'] ) ) {
-							$all = self::count_ratings( $_POST['productID'], 0 );
 							self::$rating = $_POST['rating'];
+							$all = self::count_ratings( $_POST['productID'], 0 );
 						}
 						$get_reviews = self::get_reviews( $_POST['productID'] );
 						$initials_setting = get_option( 'ivole_avatars', 'standard' );
@@ -368,6 +404,7 @@ if (! class_exists('CR_Ajax_Reviews')) :
 							'woocommerce_product_review_list_args',
 							array(
 								'callback' => array( 'CR_Reviews', 'callback_comments' ),
+								'max_depth' => 5,
 								'reverse_top_level' => false,
 								'per_page' => self::$per_page,
 								'page' => 1,
@@ -427,6 +464,14 @@ if (! class_exists('CR_Ajax_Reviews')) :
 						if( isset( $_POST['sort'] ) && ( 'recent' === $_POST['sort'] || 'helpful' === $_POST['sort'] ) ) {
 							self::$sort = $_POST['sort'];
 						}
+						//tags
+						if( isset( $_POST['tags'] ) && is_array( $_POST['tags'] ) && count( $_POST['tags'] ) > 0 ) {
+							self::$tags = array_map( 'intval', $_POST['tags'] );
+						}
+						//media
+						if( isset( $_POST['media'] ) ) {
+							self::$media = ! empty( $_POST['media'] ) ? 1 : 0;
+						}
 						$get_reviews = self::get_reviews( $_POST['productID'] );
 						$initials_setting = get_option( 'ivole_avatars', 'standard' );
 						if( 'initials' === $initials_setting ) {
@@ -437,6 +482,7 @@ if (! class_exists('CR_Ajax_Reviews')) :
 							'woocommerce_product_review_list_args',
 							array(
 								'callback' => array( 'CR_Reviews', 'callback_comments' ),
+								'max_depth' => 5,
 								'reverse_top_level' => false,
 								'per_page' => self::$per_page,
 								'page' => 1,
@@ -486,8 +532,7 @@ if (! class_exists('CR_Ajax_Reviews')) :
 			$post_in = array();
 
 			if( function_exists( 'pll_current_language' ) && function_exists( 'PLL' ) && apply_filters( 'cr_reviews_polylang_merge', true ) ) {
-				//Polylang integration
-				global $polylang;
+				// Polylang integration
 				$translationIds = PLL()->model->post->get_translations( $product_id );
 				foreach ( $translationIds as $key => $translationID ) {
 					$post_in[] = $translationID;
@@ -549,6 +594,16 @@ if (! class_exists('CR_Ajax_Reviews')) :
 					'compare' => '=',
 					'type'    => 'numeric'
 				);
+			}
+			// the count has to respect the other active filters
+			if( 0 < count( self::$tags ) ) {
+				$reviews_by_tags = get_objects_in_term( self::$tags, 'cr_tag' );
+				if( $reviews_by_tags && !is_wp_error( $reviews_by_tags ) && is_array( $reviews_by_tags ) && 0 < count( $reviews_by_tags ) ) {
+					$args['comment__in'] = $reviews_by_tags;
+				}
+			}
+			if( self::$media ) {
+				$args['meta_query'][] = self::get_media_meta_query();
 			}
 			return get_comments( $args );
 		}
@@ -725,50 +780,31 @@ if (! class_exists('CR_Ajax_Reviews')) :
 				'cr-reviews-slider',
 				plugins_url( 'js/slick.min.js', dirname( dirname( __FILE__ ) ) ),
 				array( 'jquery' ),
-				'3.119',
+				Ivole::CR_VERSION,
 				true
 			);
 		}
 
 		public static function display_search_ui( $reviews ) {
 			if( apply_filters( 'cr_ajaxreviews_show_search', true ) ) {
-				echo CR_Ajax_Reviews::get_search_field();
+				echo self::get_search_field( false );
 			}
-			$all_reviews = array_map( function ( $r ) { return $r->comment_ID; }, $reviews[0] );
-			// get tags based on the list of comment ids
-			$all_tags = array();
-			if( $all_reviews && is_array( $all_reviews ) && 0 < count( $all_reviews ) ) {
-				$all_tags = wp_get_object_terms( $all_reviews, 'cr_tag' );
-			}
-			//
-			$output = '';
-			if( 0 < count( $all_tags ) ) {
-				$unique_tags = array();
-				foreach ($all_tags as $tag) {
-					$tag_exists = false;
-					foreach ($unique_tags as $utag) {
-						if( $utag->term_id === $tag->term_id ) {
-							$tag_exists = true;
-							break;
-						}
-					}
-					if( !$tag_exists ) {
-						$unique_tags[] = $tag;
-						$output .= '<span class="cr-tags-filter cr-tag cr-tag-' . $tag->term_id . '" data-crtagid="' . $tag->term_id . '">' . esc_html( $tag->name ) . '</span> ';
-					}
-				}
-			}
-			echo '<div class="cr-review-tags-filter">' . $output . '</div>';
+			$has_media = CR_Reviews::comments_have_media( $reviews[0] );
+			echo self::get_tags_field( $reviews[0], $has_media );
 		}
 
-		public static function get_search_field(  ) {
+		public static function get_search_field( $search_button ) {
 			$search_val = '';
 			$clear_class = 'cr-clear-input';
-			if( get_query_var( 'crsearch' ) ) {
+			if ( get_query_var( 'crsearch' ) ) {
 				$search_val = strval( get_query_var( 'crsearch' ) );
-				if( 0 < mb_strlen( $search_val ) ) {
+				if ( 0 < strlen( $search_val ) ) {
 					$clear_class = 'cr-clear-input cr-visible';
 				}
+			}
+			$button = '';
+			if ( $search_button ) {
+				$button = '<button type="button" class="cr-button-search">'.  __( 'Search', 'customer-reviews-woocommerce' ) .'</button>';
 			}
 			$html = '
 				<div class="cr-ajax-search">
@@ -777,21 +813,18 @@ if (! class_exists('CR_Ajax_Reviews')) :
 							<path fill-rule="evenodd" d="M10.442 10.442a1 1 0 0 1 1.415 0l3.85 3.85a1 1 0 0 1-1.414 1.415l-3.85-3.85a1 1 0 0 1 0-1.415z"/>
 							<path fill-rule="evenodd" d="M6.5 12a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM13 6.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0z"/>
 						</svg>
-						<input name="cr_input_text_search" class="cr-input-text" type="text" placeholder="'. __( 'Search customer reviews', 'customer-reviews-woocommerce' ) .'" value="' . $search_val . '">
+						<input name="cr_input_text_search" class="cr-input-text" type="text" placeholder="'. esc_attr__( 'Search customer reviews', 'customer-reviews-woocommerce' ) .'" value="' . esc_attr( $search_val ) . '" aria-label="' . esc_attr__( 'Search customer reviews', 'customer-reviews-woocommerce' ) . '">
 						<span class="' . $clear_class . '">
 							<svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-x-circle-fill" fill="#868686" xmlns="http://www.w3.org/2000/svg">
 								<path fill-rule="evenodd" d="M16 8A8 8 0 1 1 0 8a8 8 0 0 1 16 0zM5.354 4.646a.5.5 0 1 0-.708.708L7.293 8l-2.647 2.646a.5.5 0 0 0 .708.708L8 8.707l2.646 2.647a.5.5 0 0 0 .708-.708L8.707 8l2.647-2.646a.5.5 0 0 0-.708-.708L8 7.293 5.354 4.646z"/>
 							</svg>
 						</span>
-					</div>
-					<button type="button" class="cr-button-search">'.  __( 'Search', 'customer-reviews-woocommerce' ) .'</button>
-				</div>
-			';
+					</div>' . $button . '</div>';
 
 			return $html;
 		}
 
-		public function wpml_is_filtered( $name, $args ) {
+		public function wpml_is_filtered( $name, $args = array() ) {
 			if (
 				has_filter( 'wpml_is_comment_query_filtered' ) &&
 				! wp_doing_ajax() &&
@@ -807,6 +840,49 @@ if (! class_exists('CR_Ajax_Reviews')) :
 					'samesite' => 'Lax' )
 				);
 			}
+		}
+
+		public static function get_tags_field( $comments, $has_media = false ) {
+			$tags_field = '';
+			$all_tags = array();
+			if ( is_array( $comments ) && 0 < count( $comments ) ) {
+				$first_item = reset( $comments );
+				if ( $first_item instanceof WP_Term ) {
+					$all_tags = $comments;
+				} else {
+					$all_reviews = array_map( function ( $r ) { return $r->comment_ID; }, $comments );
+					// get tags based on the list of comment ids
+					if ( $all_reviews && is_array( $all_reviews ) && 0 < count( $all_reviews ) ) {
+						$all_tags = wp_get_object_terms( $all_reviews, 'cr_tag' );
+					}
+				}
+			}
+			$output = '';
+			if ( $has_media ) {
+				$output .= '<span class="cr-media-pill cr-tag" data-crmedia="1" title="' . esc_attr__( 'Filter to show only reviews with photos or videos', 'customer-reviews-woocommerce' ) . '" aria-label="' . esc_attr__( 'Filter to show only reviews with photos or videos', 'customer-reviews-woocommerce' ) . '">';
+				$output .= '<svg width="1em" height="1em" viewBox="0 0 16 16" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><path d="M6.002 5.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0z"/><path d="M2.002 1a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V3a2 2 0 0 0-2-2h-12zm12 1a1 1 0 0 1 1 1v6.5l-3.777-1.947a.5.5 0 0 0-.577.093l-3.71 3.71-2.66-1.772a.5.5 0 0 0-.63.062L1.002 12V3a1 1 0 0 1 1-1h12z"/></svg>';
+				$output .= '<span>' . esc_html__( 'With media', 'customer-reviews-woocommerce' ) . '</span></span> ';
+			}
+			if ( 0 < count( $all_tags ) ) {
+				$unique_tags = array();
+				foreach ($all_tags as $tag) {
+					$tag_exists = false;
+					foreach ($unique_tags as $utag) {
+						if ( $utag->term_id === $tag->term_id ) {
+							$tag_exists = true;
+							break;
+						}
+					}
+					if ( ! $tag_exists ) {
+						$unique_tags[] = $tag;
+						$output .= '<span class="cr-tags-filter cr-tag cr-tag-' . $tag->term_id . '" data-crtagid="' . $tag->term_id . '">' . esc_html( $tag->name ) . '</span> ';
+					}
+				}
+			}
+			if ( $output ) {
+				$tags_field = '<div class="cr-review-tags-filter">' . $output . '</div>';
+			}
+			return $tags_field;
 		}
 	}
 

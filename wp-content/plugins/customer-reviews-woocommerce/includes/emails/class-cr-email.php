@@ -15,7 +15,9 @@ class Ivole_Email {
 	public $to;
 	public $heading;
 	public $subject;
-	public $template_html;
+	public $form_header;
+	public $form_body;
+	public $email_body;
 	public $from;
 	public $from_name;
 	public $bcc;
@@ -30,34 +32,25 @@ class Ivole_Email {
 	/**
 	 * Constructor.
 	 */
-	public function __construct( $order_id = 0 ) {
-		$this->id               = 'ivole_reminder';
-		$this->heading          = strval( get_option( 'ivole_email_heading', __( 'How did we do?', 'customer-reviews-woocommerce' ) ) );
-		$this->subject          = strval( get_option( 'ivole_email_subject', '[{site_title}] ' . __( 'Review Your Experience with Us', 'customer-reviews-woocommerce' ) ) );
+	public function __construct( $order_id, $sequence ) {
+		$this->id               = apply_filters( 'cr_email_template_id', 'review_reminder', $sequence );
+		$template               = new CR_Email_Template( $this->id );
+		$this->heading          = strval( $template->get_heading() );
+		$this->subject          = strval( $template->get_subject() );
 		$this->form_header      = strval( get_option( 'ivole_form_header', __( 'How did we do?', 'customer-reviews-woocommerce' ) ) );
 		$this->form_body        = strval( get_option( 'ivole_form_body', __( 'Please review your experience with products and services that you purchased at {site_title}.', 'customer-reviews-woocommerce' ) ) );
-		$this->template_html    = Ivole_Email::plugin_path() . '/templates/email.php';
-		$this->from							= get_option( 'ivole_email_from', '' );
-		$this->from_name				= get_option( 'ivole_email_from_name', Ivole_Email::get_blogname() );
-		$this->replyto					= get_option( 'ivole_email_replyto', get_option( 'admin_email' ) );
-		$this->footer						= get_option( 'ivole_email_footer', '' );
-		$this->review_button		= __( 'Review', 'customer-reviews-woocommerce' );
+		$this->email_body       = $template->get_body();
+		$this->from             = get_option( 'ivole_email_from', '' );
+		$this->from_name        = get_option( 'ivole_email_from_name', self::get_blogname() );
+		$this->replyto          = get_option( 'ivole_email_replyto', get_option( 'admin_email' ) );
+		$this->footer           = get_option( 'ivole_email_footer', '' );
+		$this->review_button    = __( 'Review', 'customer-reviews-woocommerce' );
 
 		// fetch language - either from the plugin's option or from WordPress standard locale
-		if ( 'yes' !== get_option( 'ivole_verified_reviews', 'no' ) ) {
-			$wp_locale = get_locale();
-			$wp_lang = explode( '_', $wp_locale );
-			if( is_array( $wp_lang ) && 0 < count( $wp_lang ) ) {
-				$this->language = strtoupper( $wp_lang[0] );
-			} else {
-				$this->language = 'EN';
-			}
-		} else {
-			$this->language = get_option( 'ivole_language', 'EN' );
-		}
+		$this->language = self::fetch_language();
 
 		$this->find['site-title'] = '{site_title}';
-		$this->replace['site-title'] = Ivole_Email::get_blogname();
+		$this->replace['site-title'] = self::get_blogname();
 
 		//qTranslate integration
 		if( function_exists( 'qtranxf_useCurrentLanguageIfNotFoundUseDefaultLanguage' ) ) {
@@ -160,12 +153,18 @@ class Ivole_Email {
 	/**
 	 * Trigger version 2.
 	 */
-	public function trigger2( $order_id, $to = null, $schedule = false ) {
+	public function trigger2( $order_id, $to, $schedule ) {
 		if ( ! Ivole::is_curl_installed() ) {
-			return array( 100, __( 'Error: cURL library is missing on the server.', 'customer-reviews-woocommerce' ) );
+			return array(
+				100,
+				__( 'Error: cURL library is missing on the server.', 'customer-reviews-woocommerce' ),
+				array()
+			);
 		}
 		$this->find['customer-first-name']  = '{customer_first_name}';
 		$this->find['customer-last-name']  = '{customer_last_name}';
+		$this->find['shipping-first-name']  = '{shipping_first_name}';
+		$this->find['shipping-last-name']  = '{shipping_last_name}';
 		$this->find['customer-name'] = '{customer_name}';
 		$this->find['order-id'] = '{order_id}';
 		$this->find['order-date'] = '{order_date}';
@@ -195,7 +194,11 @@ class Ivole_Email {
 			$order = wc_get_order( $order_id );
 			if ( ! $order  ) {
 				// if no order exists with the provided $order_id, then we cannot send an email
-				return array( 15, sprintf( __( 'Error: the order %s does not exist anymore.', 'customer-reviews-woocommerce' ), $order_id ) );
+				return array(
+					15,
+					sprintf( __( 'Error: the order %s does not exist anymore.', 'customer-reviews-woocommerce' ), $order_id ),
+					array()
+				);
 			}
 
 			//check if Limit Number of Reviews option is used
@@ -204,7 +207,11 @@ class Ivole_Email {
 				$reviews = $order->get_meta( '_ivole_review_reminder', true );
 				if( $reviews >= 1 ) {
 					//if more than one, then we cannot send an email
-					return 3;
+					return array(
+						3,
+						__( 'Error: maximum number of reminders per order is limited to one.', 'customer-reviews-woocommerce' ),
+						array()
+					);
 				}
 			}
 			//check if registered customers option is used
@@ -217,15 +224,6 @@ class Ivole_Email {
 			$for_role = get_option( 'ivole_enable_for_role', 'all' );
 			$enabled_roles = get_option( 'ivole_enabled_roles', array() );
 			$for_guests = 'no' === get_option( 'ivole_enable_for_guests', 'yes' ) ? false : true;
-
-			// check if taxes should be included in list_products variable
-			$tax_displ = get_option( 'woocommerce_tax_display_cart' );
-			$incl_tax = false;
-			if ( 'excl' === $tax_displ ) {
-				$incl_tax = false;
-			} else {
-				$incl_tax = true;
-			}
 
 			//check if free products should be excluded from list_products variable
 			$excl_free = false;
@@ -240,24 +238,27 @@ class Ivole_Email {
 			$order_currency = '';
 			$order_items = array();
 			$user = NULL;
-			$shipping_country = apply_filters( 'woocommerce_get_base_location', get_option( 'woocommerce_default_country' ) );
+			$default_country = self::get_country_only(
+				apply_filters(
+					'woocommerce_get_base_location',
+					get_option( 'woocommerce_default_country' )
+				)
+			);
+			$shipping_country = $default_country;
 			$temp_shipping_country = '';
 			if( method_exists( $order, 'get_billing_email' ) ) {
 				// Woocommerce version 3.0 or later
 				$user = $order->get_user();
-				if( $registered_customers ) {
-					if( $user ) {
-						$this->to = $user->user_email;
-					} else {
-						$this->to = $order->get_billing_email();
-					}
-				} else {
-					$this->to = $order->get_billing_email();
-				}
+				$this->to = self::get_customer_email( $order );
 				$customer_first_name = $order->get_billing_first_name();
 				$customer_last_name = $order->get_billing_last_name();
+				// shipping name with a fallback to the billing name (e.g., virtual orders without a shipping address)
+				$shipping_first_name = $order->get_shipping_first_name();
+				$shipping_last_name = $order->get_shipping_last_name();
 				$this->replace['customer-first-name'] = $customer_first_name;
 				$this->replace['customer-last-name'] = $customer_last_name;
+				$this->replace['shipping-first-name'] = $shipping_first_name ? $shipping_first_name : $customer_first_name;
+				$this->replace['shipping-last-name'] = $shipping_last_name ? $shipping_last_name : $customer_last_name;
 				$this->replace['customer-name'] = $customer_first_name . ' ' . $customer_last_name;
 				$this->replace['order-id'] = $order->get_order_number();
 				$this->replace['order-date']   = date_i18n( wc_date_format(), strtotime( $order->get_date_created() ) );
@@ -265,20 +266,36 @@ class Ivole_Email {
 				$order_currency = $order->get_currency();
 				$temp_shipping_country = $order->get_shipping_country();
 				if( strlen( $temp_shipping_country ) > 0 ) {
-					$shipping_country = $temp_shipping_country;
+					$shipping_country = self::get_country_only( $temp_shipping_country );
 				}
 
 				$price_args = array( 'currency' => $order_currency );
 				$list_products = '';
 				foreach ( $order->get_items() as $order_item ) {
-					if( $excl_free && 0 >= $order->get_line_total( $order_item, $incl_tax ) ) {
+					if( $excl_free && 0 >= $order->get_line_total( $order_item ) ) {
 						continue;
 					}
-					$list_products .= $order_item->get_name() . ' / ' . CR_Email_Func::cr_price( $order->get_line_total( $order_item, $incl_tax ), $price_args ) . '<br/>';
+					if ( method_exists( $order_item, 'get_product_id' ) ) {
+						// check if a variable product
+						$variation_id = $order_item->get_variation_id();
+						if ( $variation_id ) {
+							$product = wc_get_product( $variation_id );
+						} else {
+							$product = wc_get_product( $order_item->get_product_id() );
+						}
+						if ( $product ) {
+							$product_price = wc_get_price_to_display( $product );
+							$list_products .= $order_item->get_name() . ' / ' . CR_Email_Func::cr_price( $product_price, $price_args ) . '<br/>';
+						}
+					}
 				}
 				$this->replace['list-products'] = $list_products;
 			} else {
-				return array( 17, 'Error: old WooCommerce version, please update WooCommerce to the latest version' );
+				return array(
+					17,
+					'Error: old WooCommerce version, please update WooCommerce to the latest version',
+					array()
+				);
 			}
 			if( isset( $user ) && !empty( $user ) ) {
 				// check customer roles if there is a restriction to which roles reminders should be sent
@@ -287,13 +304,21 @@ class Ivole_Email {
 					$intersection = array_intersect( $enabled_roles, $roles );
 					if( count( $intersection ) < 1 ){
 							//customer has no allowed roles
-							return 5;
+							return array(
+								5,
+								__( 'Error: the order was placed by a customer who doesn\'t have a role for which review reminders are enabled.', 'customer-reviews-woocommerce' ),
+								array()
+							);
 					}
 				}
 			} else {
 				// check if sending of review reminders is enabled for guests
 				if( ! $for_guests ) {
-					return 11;
+					return array(
+						11,
+						__( 'Error: reminders are disabled for guests.', 'customer-reviews-woocommerce' ),
+						array()
+					);
 				}
 			}
 			// check if BCC address needs to be added to email
@@ -305,12 +330,20 @@ class Ivole_Email {
 			}
 			// check if customer email is valid
 			if( !filter_var( $this->to, FILTER_VALIDATE_EMAIL ) ) {
-				return 10;
+				return array(
+					10,
+					__( 'Error: the customer\'s email is invalid.', 'customer-reviews-woocommerce' ),
+					array()
+				);
 			}
 			// check if email subject is not empty
 			$email_subject = $this->replace_variables( $this->subject );
 			if( 0 >= strlen( $email_subject ) ) {
-				return 13;
+				return array(
+					13,
+					__( 'Error: "Email Subject" is empty. Please enter a string for the subject line of emails.', 'customer-reviews-woocommerce' ),
+					array()
+				);
 			}
 
 			$message = $this->get_content();
@@ -323,16 +356,20 @@ class Ivole_Email {
 				$order->update_meta_data( 'ivole_secret_key', $secret_key );
 				if ( ! $order->save() ) {
 					// could not save the secret key to DB, so a customer will not be able to submit the review form
-					return 6;
+					return array(
+						6,
+						__( 'Error: could not save the secret key to DB. Please try again.', 'customer-reviews-woocommerce' ),
+						array()
+					);
 				}
 			}
 
-			// WPML integration
-			$ivole_language = get_option( 'ivole_language' );
-			if ( has_filter( 'wpml_default_language' ) && $ivole_language === 'WPML' ) {
+			if ( has_filter( 'wpml_default_language' ) ) {
 				$site_default_lang = apply_filters('wpml_default_language', NULL );
 				$site_current_lang = apply_filters( 'wpml_current_language', NULL );
 				do_action( 'wpml_switch_language', $site_default_lang );
+				Ivole::remove_class_filter( 'rest_url', 'WPML_URL_Converter_Domain_Strategy', 'convertRestUrlToCurrentDomain', 10 );
+				Ivole::remove_class_filter( 'rest_url', 'WPML_URL_Converter_Subdir_Strategy', 'convertRestUrl', 10 );
 				$callback_url = get_rest_url( null, '/ivole/v1/review' );
 				do_action( 'wpml_switch_language', $site_current_lang );
 			} else {
@@ -363,10 +400,11 @@ class Ivole_Email {
 			}
 
 			$data = array(
-				'token' => '164592f60fbf658711d47b2f55a1bbba',
-				'shop' => array( "name" => Ivole_Email::get_blogname(),
-			 		'domain' => Ivole_Email::get_blogurl(),
-				 	'country' => apply_filters( 'woocommerce_get_base_location', get_option( 'woocommerce_default_country' ) ) ),
+				'shop' => array(
+					"name" => self::get_blogname(),
+					'domain' => self::get_blogurl(),
+					'country' => $default_country
+				),
 				'email' => array( 'to' => $this->to,
 					'from' => strval( $this->from ),
 					'fromText' => $this->from_name,
@@ -384,7 +422,7 @@ class Ivole_Email {
 					'currency' => $order_currency,
 					'country' => $shipping_country,
 				 	'items' => CR_Email_Func::get_order_items2( $order, $order_currency ) ),
-				'callback' => array( //'url' => get_option( 'home' ) . '/wp-json/ivole/v1/review',
+				'callback' => array(
 					'url' => $callback_url,
 					'key' => $secret_key ),
 				'form' => array('header' => $this->replace_variables( $this->form_header ),
@@ -401,23 +439,40 @@ class Ivole_Email {
 						'el' => get_option( 'ivole_form_color_el', '#1AB394' )
 					),
 					'email' => array(
-						'bg' => get_option( 'ivole_email_color_bg', '#0f9d58' ),
-						'text' => get_option( 'ivole_email_color_text', '#ffffff' )
+						'bg' => get_option(
+							apply_filters( 'cr_settings_email_color_1_id', 'ivole_email_color_bg', $this->id ),
+							'#0f9d58'
+						),
+						'text' => get_option(
+							apply_filters( 'cr_settings_email_color_2_id', 'ivole_email_color_text', $this->id ),
+							'#ffffff'
+						)
 					)
 				),
+				'trackOpens' => ( 'yes' === get_option( 'ivole_track_reminder_open', 'no' ) ? true : false ),
 				'language' => $this->language,
 				'schedule' => $schedule,
-				'liveMode' => $liveMode
+				'liveMode' => $liveMode,
+				'templateId' => $this->id
 			);
 			//check that array of items is not empty
 			if( 1 > count( $data['order']['items'] ) ) {
-				return array( 4, __( 'Error: the order does not contain any products for which review reminders are enabled in the settings.', 'customer-reviews-woocommerce' ) );
+				$order->add_order_note(
+					__( 'CR: A review invitation cannot be sent because the order does not contain any products for which review reminders are enabled in the settings.', 'customer-reviews-woocommerce' )
+				);
+				return array(
+					4,
+					__( 'Error: the order does not contain any products for which review reminders are enabled in the settings.', 'customer-reviews-woocommerce' ),
+					array()
+				);
 			}
 			$is_test = false;
 		} else {
 			// no order number means this is a test and we should provide some dummy information
 			$this->replace['customer-first-name'] = __( 'Jane', 'customer-reviews-woocommerce' );
 			$this->replace['customer-last-name'] = __( 'Doe', 'customer-reviews-woocommerce' );
+			$this->replace['shipping-first-name'] = __( 'Jane', 'customer-reviews-woocommerce' );
+			$this->replace['shipping-last-name'] = __( 'Doe', 'customer-reviews-woocommerce' );
 			$this->replace['customer-name'] = __( 'Jane Doe', 'customer-reviews-woocommerce' );
 			$this->replace['order-id'] = 12345;
 			$this->replace['order-date'] = date_i18n( wc_date_format(), time() );
@@ -435,16 +490,19 @@ class Ivole_Email {
 			// check if email subject is not empty
 			$email_subject = $this->replace_variables( $this->subject );
 			if( 0 >= strlen( $email_subject ) ) {
-				return 13;
+				return array(
+					13,
+					__( 'Error: "Email Subject" is empty. Please enter a string for the subject line of emails.', 'customer-reviews-woocommerce' ),
+					array()
+				);
 			}
 
 			$message = $this->get_content();
 			$message = $this->replace_variables( $message );
 
 			$data = array(
-				'token' => '164592f60fbf658711d47b2f55a1bbba',
-				'shop' => array( "name" => Ivole_Email::get_blogname(),
-			 	'domain' => Ivole_Email::get_blogurl() ),
+				'shop' => array( "name" => self::get_blogname(),
+			 	'domain' => self::get_blogurl() ),
 				'email' => array( 'to' => $to,
 					'from' => strval( $this->from ),
 					'fromText' => $this->from_name,
@@ -459,17 +517,7 @@ class Ivole_Email {
 				'order' => array( 'id' => '12345',
 					'date' => date_i18n( 'd.m.Y', time() ),
 					'currency' => get_woocommerce_currency(),
-					'items' => array( array( 'id' => 1,
-							'name' => __( 'Item 1 Test', 'customer-reviews-woocommerce' ),
-							'price' => 15,
-							'image' => plugin_dir_url( dirname( dirname( __FILE__ ) ) ) . 'img/test-product-1.jpeg'
-						),
-						array( 'id' => 2,
-							'name' => __( 'Item 2 Test', 'customer-reviews-woocommerce' ),
-							'price' => 150,
-							'image' => plugin_dir_url( dirname( dirname( __FILE__ ) ) ) . 'img/test-product-2.jpeg'
-						)
-					)
+					'items' => CR_Email_Func::get_test_items()
 				),
 				'form' => array( 'header' => $this->replace_variables( $this->form_header ),
 					'description' => $this->replace_variables( $this->form_body ),
@@ -485,11 +533,18 @@ class Ivole_Email {
 						'el' => get_option( 'ivole_form_color_el', '#1AB394' )
 					),
 					'email' => array(
-						'bg' => get_option( 'ivole_email_color_bg', '#0f9d58' ),
-						'text' => get_option( 'ivole_email_color_text', '#ffffff' )
+						'bg' => get_option(
+							apply_filters( 'cr_settings_email_color_1_id', 'ivole_email_color_bg', $this->id ),
+							'#0f9d58'
+						),
+						'text' => get_option(
+							apply_filters( 'cr_settings_email_color_2_id', 'ivole_email_color_text', $this->id ),
+							'#ffffff'
+						)
 					)
 				),
-				'language' => $this->language
+				'language' => $this->language,
+				'templateId' => $this->id
 			);
 			$is_test = true;
 		}
@@ -501,61 +556,97 @@ class Ivole_Email {
 			$data['licenseKey'] = $license;
 		}
 		$result = CR_Email_Func::send_email( $data, $is_test, $data_extra );
-		if( false === $result ) {
-			return array( 2, 'cURL error' );
-		}
-		//error_log( $result );
-		$result = json_decode( $result );
-		if( isset( $result->status ) && $result->status === 'OK' ) {
-			//update count of review reminders sent in order meta
-			if( $order_id ) {
-				$order = wc_get_order( $order_id );
-				if( $schedule ) {
-					// CR Cron
-					$order->update_meta_data( '_ivole_cr_cron', 1 );
-					$order->save();
-				} else {
-					// WP Cron
-					$count = $order->get_meta( '_ivole_review_reminder', true );
-					$new_count = 0;
-					if( '' === $count ) {
-						$new_count = 1;
-					} else {
-						$count = intval( $count );
-						$new_count = $count + 1;
-					}
-					$order->update_meta_data( '_ivole_review_reminder', $new_count );
-					$order->save();
+
+		if( isset( $result['status'] ) && $result['status'] === 'OK' ) {
+			self::update_reminders_meta( $order_id, $schedule );
+			if ( ! $is_test && ! $schedule ) {
+				$context = array(
+					'mailer' => $result['mailer'],
+					'template_id' => $this->id,
+					'email_id' => isset( $result['email_id'] ) ? $result['email_id'] : '',
+					'review_url' => '',
+				);
+				if (
+					'wp' === $result['mailer'] &&
+					isset( $result['message']['form_link'] )
+				) {
+					$context['review_url'] = $result['message']['form_link'];
 				}
+
+				/**
+				 * Fires after WordPress sends a review reminder email or CusRev accepts
+				 * an immediate-send request. This does not confirm delivery.
+				 *
+				 * Excludes test emails and future scheduling requests.
+				 *
+				 * @since 5.124.0
+				 *
+				 * @param int   $order_id Order ID.
+				 * @param array $context {
+				 *     @type string $mailer      Mailer used: wp or cr.
+				 *     @type string $template_id Email template ID.
+				 *     @type string $email_id    Email identifier, or empty when unavailable.
+				 *     @type string $review_url  Review form URL, or empty when unavailable.
+				 * }
+				 */
+				do_action( 'cr_review_reminder_sent', (int) $order_id, $context );
 			}
-			return 0;
-		} elseif( isset( $result->status ) && $result->status === 'Error' ) {
-			if( isset( $result->details ) && 0 === strcmp( 'Too many review invitations for a single order', $result->details ) ) {
-				//we shouldn't send one than more reminder per order because customers will be annoyed
-				return array( 7, __( 'Error: only one review invitation per order is allowed.', 'customer-reviews-woocommerce' ) . ' <a href="https://cusrev.freshdesk.com/support/solutions/articles/43000511299-error-only-one-review-invitation-per-order-is-allowed" target="_blank" rel="noopener noreferrer">' . __( 'View additional information', 'customer-reviews-woocommerce' ) . '</a>.' );
-			} elseif( isset( $result->details ) && 0 === strcmp( 'All products were reviewed by this customer', $result->details ) ) {
-				return array( 9, __( 'Error: the customer has already reviewed all products from this order.', 'customer-reviews-woocommerce' ) );
-			} elseif( isset( $result->details ) && ( 0 === strcmp( 'Unable to send reminder to specified email', $result->details ) || 0 === strcmp( 'Customer has unsubscribed from emails', $result->details ) ) ) {
-				return array( 12, __( 'Error: the customer has unsubscribed from emails.', 'customer-reviews-woocommerce' ) );
-			} elseif( isset( $result->details ) && 0 === strcmp( 'The customer already reviewed shop or products in the past', $result->details ) ) {
-				return array( 14, __( 'Error: the customer has already left a review for a different order in the past.', 'customer-reviews-woocommerce' ) );
-			} elseif( isset( $result->details ) ) {
-				return array( 16, $result->details );
+			return array(
+				0,
+				$result['status'],
+				$result
+			);
+		} elseif( isset( $result['status'] ) && $result['status'] === 'Error' ) {
+			if ( isset( $result['details'] ) ) {
+				$result['details'] = $this->map_error_desc( $result['details'] );
 			} else {
-				return 8;
+				$result['details'] = '';
 			}
+			return array(
+				16,
+				$result['details'],
+				$result
+			);
 		} else {
-			//error_log( print_r( $result, true) );
-			return 1;
+			return array(
+				1,
+				'',
+				$result
+			);
 		}
 	}
 
 	public function get_content() {
-		ob_start();
-		$def_body = Ivole_Email::$default_body;
-		$lang = $this->language;
-		include( $this->template_html );
-		return ob_get_clean();
+		$lang = strtolower( $this->language );
+		$content = $this->email_body;
+		//qTranslate integration
+		if ( function_exists( 'qtranxf_useCurrentLanguageIfNotFoundUseDefaultLanguage' ) ) {
+			$content = qtranxf_useCurrentLanguageIfNotFoundUseDefaultLanguage(
+				wpautop( wp_kses_post( $this->email_body ) )
+			);
+		} else {
+			//WPML and Polylang integration
+			if ( has_filter( 'wpml_translate_single_string' ) && ! function_exists( 'pll_current_language' ) ) {
+				$content = wpautop(
+					wp_kses_post(
+						apply_filters(
+							'wpml_translate_single_string',
+							$this->email_body,
+							'ivole',
+							apply_filters( 'cr_settings_email_body_id', 'ivole_email_body', $this->id ),
+							$lang
+						)
+					)
+				);
+			} elseif ( function_exists( 'pll_current_language' ) && function_exists( 'pll_translate_string' ) ) {
+				$content = wpautop(
+					wp_kses_post( pll_translate_string( $this->email_body, $lang ) )
+				);
+			} else {
+				$content = wpautop( wp_kses_post( $this->email_body ) );
+			}
+		}
+		return $content;
 	}
 
 	public static function plugin_path() {
@@ -571,7 +662,7 @@ class Ivole_Email {
 		if( !$blog_name ) {
 			$blog_name = get_option( 'blogname' );
 			if( !$blog_name ) {
-				$blog_name = Ivole_Email::get_blogurl();
+				$blog_name = self::get_blogurl();
 			}
 		}
 		return wp_specialchars_decode( $blog_name, ENT_QUOTES );
@@ -595,6 +686,166 @@ class Ivole_Email {
 			$temp = '';
 		}
 		return $temp;
+	}
+
+	public static function update_reminders_meta( $order_id, $schedule ) {
+		//update count of review reminders sent in order meta
+		if( $order_id ) {
+			$order = wc_get_order( $order_id );
+			if( $schedule ) {
+				// CR Cron
+				$order->update_meta_data( '_ivole_cr_cron', 1 );
+				$order->save();
+			} else {
+				// WP Cron
+				$count = $order->get_meta( '_ivole_review_reminder', true );
+				$new_count = 0;
+				if( '' === $count ) {
+					$new_count = 1;
+				} else {
+					$count = intval( $count );
+					$new_count = $count + 1;
+				}
+				$order->update_meta_data( '_ivole_review_reminder', $new_count );
+				$order->save();
+			}
+		}
+	}
+
+	private function map_error_desc( $desc ) {
+		if (
+			0 === strcmp( 'Too many review invitations for a single order', $desc )
+		) {
+			return __( 'Error: only one review invitation per order is allowed.', 'customer-reviews-woocommerce' ) . ' <a href="https://cusrev.freshdesk.com/support/solutions/articles/43000511299-error-only-one-review-invitation-per-order-is-allowed" target="_blank" rel="noopener noreferrer">' . __( 'View additional information', 'customer-reviews-woocommerce' ) . '</a>.';
+		} elseif (
+			0 === strcmp( 'All products were reviewed by this customer', $desc )
+		) {
+			return __( 'Error: the customer has already reviewed all products from this order.', 'customer-reviews-woocommerce' );
+		} elseif (
+			0 === strcmp( 'Unable to send reminder to specified email', $desc ) ||
+			0 === strcmp( 'Customer has unsubscribed from emails', $desc )
+		) {
+			return __( 'Error: the customer has unsubscribed from emails.', 'customer-reviews-woocommerce' );
+		} elseif (
+			0 === strcmp( 'The customer already reviewed shop or products in the past', $desc )
+		) {
+			return __( 'Error: the customer has already left a review for a different order in the past.', 'customer-reviews-woocommerce' );
+		} elseif (
+			0 === strcmp( 'A review reminder could not be sent because the shop does not exist.', $desc )
+		) {
+			return __(
+				'Error: a review reminder could not be sent using CusRev mailer. Please re-save options on the CusRev.com tab at the plugin\'s settings page.',
+				'customer-reviews-woocommerce'
+			);
+		} else {
+			return $desc;
+		}
+	}
+
+	public static function get_customer_email( $order ) {
+		$email = '';
+		//check if registered customers option is used
+		$registered_customers = false;
+		if( 'yes' === get_option( 'ivole_registered_customers', 'no' ) ) {
+			$registered_customers = true;
+		}
+		//
+		if( $registered_customers ) {
+			$user = $order->get_user();
+			if( $user ) {
+				$email = $user->user_email;
+			} else {
+				$email = $order->get_billing_email();
+			}
+		} else {
+			$email = $order->get_billing_email();
+		}
+		return $email;
+	}
+
+	public static function fetch_language() {
+		$language = 'EN';
+		if ( 'yes' !== get_option( 'ivole_verified_reviews', 'no' ) ) {
+			$wp_locale = get_locale();
+			$wp_lang = explode( '_', $wp_locale );
+			if (
+				'PT_BR' === strtoupper( $wp_locale )
+			) {
+				// a special case for historical reasons
+				$language = 'BR';
+			} elseif (
+				is_array( $wp_lang ) && 0 < count( $wp_lang )
+			) {
+				$language = strtoupper( $wp_lang[0] );
+			} else {
+				$language = 'EN';
+			}
+		} else {
+			$language = get_option( 'ivole_language', 'EN' );
+		}
+		return $language;
+	}
+
+	public static function fetch_language_trnsl( $order_id, $order ) {
+		$lang = self::fetch_language();
+
+		// qTranslate integration
+		if( function_exists( 'qtranxf_useCurrentLanguageIfNotFoundUseDefaultLanguage' ) ) {
+			if( 'QQ' === $lang ) {
+				global $q_config;
+				$lang = strtoupper( $q_config['language'] );
+			}
+		}
+
+		// WPML integration
+		if ( has_filter( 'wpml_translate_single_string' ) && defined( 'ICL_LANGUAGE_CODE' ) && ICL_LANGUAGE_CODE ) {
+			$wpml_current_language = apply_filters( 'wpml_current_language', NULL );
+			if ( $order ) {
+				$wpml_current_language = $order->get_meta( 'wpml_language', true );
+			}
+			if ( $wpml_current_language ) {
+				$lang = strtoupper( $wpml_current_language );
+			}
+		}
+
+		// Polylang integration
+		if( function_exists( 'pll_current_language' ) && function_exists( 'pll_get_post_language' ) && function_exists( 'pll_translate_string' ) ) {
+			$polylang_current_language = pll_current_language();
+			if( $order_id ) {
+				$polylang_current_language = pll_get_post_language( $order_id );
+			}
+			$lang = strtoupper( $polylang_current_language );
+		}
+
+		// TranslatePress integration
+		if( function_exists( 'trp_translate' ) ) {
+			$trp_order_language = '';
+			if ( $order ) {
+				$trp_order_language = $order->get_meta( 'trp_language', true );
+			}
+			if( $trp_order_language ) {
+				$lang = strtoupper( substr( $trp_order_language, 0, 2 ) );
+			}
+		}
+
+		// a safety check if some translation plugin removed language
+		if ( empty( $lang ) || 'WPML' === $lang ) {
+			$lang = 'EN';
+		}
+
+		// map language codes returned by translation plugins that include '-' like PT-PT
+		$lang = CR_Email_Func::cr_map_language( $lang );
+
+		return $lang;
+	}
+
+	public static function get_country_only( $country ) {
+		// check if the country code also includes a state code, return only the country code
+		$arr = explode( ':', $country );
+		if ( is_array( $arr ) && 0 < count( $arr ) ){
+			return $arr[0];
+		}
+		return $country;
 	}
 
 }

@@ -53,14 +53,22 @@ class CR_Reminders_List_Table extends WP_List_Table {
 		}
 
 		foreach ( $crons as $timestamp => $hooks ) {
-			// $timestamp > 1 is to exclude reminders the plugin is currently sending,
-			// these are rescheduled with a timestamp of 1
-			if ( isset( $hooks['ivole_send_reminder'] ) && $timestamp > 1 ) {
+			if ( isset( $hooks['ivole_send_reminder'] ) ) {
 				foreach ( $hooks['ivole_send_reminder'] as $hash => $event ) {
 					$order_id = $event['args'][0];
 
 					$order = wc_get_order( $order_id );
 					if( $order ) {
+						$reminder_type = apply_filters(
+							'cr_reminders_table_type',
+							1,
+							$event
+						);
+						$type_name = apply_filters(
+							'cr_reminders_table_type_name',
+							__( 'Automatic', 'customer-reviews-woocommerce' ),
+							$reminder_type
+						);
 						$customer_name = '';
 						$customer_email = '';
 						$order_number = $order_id;
@@ -91,7 +99,9 @@ class CR_Reminders_List_Table extends WP_List_Table {
 										'order_id'       => $order_id,
 										'order_number'   => $order_number,
 										'customer_name'  => $customer_name,
-										'customer_email' => $customer_email
+										'customer_email' => $customer_email,
+										'type'           => $reminder_type,
+										'type_name'      => $type_name
 									);
 							}
 						} else {
@@ -100,7 +110,9 @@ class CR_Reminders_List_Table extends WP_List_Table {
 								'order_id'       => $order_id,
 								'order_number'   => $order_number,
 								'customer_name'  => $customer_name,
-								'customer_email' => $customer_email
+								'customer_email' => $customer_email,
+								'type'           => $reminder_type,
+								'type_name'      => $type_name
 							);
 						}
 					}
@@ -141,14 +153,14 @@ class CR_Reminders_List_Table extends WP_List_Table {
 	}
 
 	/**
-	 * Returns the amount of reminders displayed per page. Default 30.
+	 * Returns the amount of reminders displayed per page. Default 20.
 	 *
 	 * @since 3.5
 	 *
 	 * @return int
 	 */
 	public function get_per_page() {
-		$reminders_per_page = $this->get_items_per_page( 'reminders_per_page', 30 );
+		$reminders_per_page = $this->get_items_per_page( 'reminders_per_page', 20 );
 
 		return $reminders_per_page;
 	}
@@ -197,6 +209,7 @@ class CR_Reminders_List_Table extends WP_List_Table {
 			'order'		=> __( 'Order Number', 'customer-reviews-woocommerce' ),
 			'customer'	=> __( 'Customer', 'customer-reviews-woocommerce' ),
 			'scheduled'	=> __( 'Scheduled', 'customer-reviews-woocommerce' ),
+			'type' => __( 'Type', 'customer-reviews-woocommerce' ),
 			'actions'	=> __( 'Actions', 'customer-reviews-woocommerce' )
 		);
 	}
@@ -326,6 +339,26 @@ class CR_Reminders_List_Table extends WP_List_Table {
 	public function column_scheduled( $reminder ) {
 		$local_timestamp = get_date_from_gmt( date( 'Y-m-d H:i:s', $reminder['timestamp'] ), 'Y-M-d H:i:s (T)' );
 		echo esc_html( $local_timestamp );
+		// check if the reminder is overdue and display a message
+		$gmt_time_now = microtime( true );
+		if ( $reminder['timestamp'] < $gmt_time_now ) {
+			echo '<div class="cr-reminder-scheduled-col"><span class="dashicons dashicons-warning"></span>';
+			_e( 'The reminder is overdue', 'customer-reviews-woocommerce' );
+			echo CR_Admin::cr_help_tip(
+				__(
+					'The reminder was not sent as scheduled, which may indicate an issue with WP Cron on this website. Try refreshing the page 2-3 times to see if the issue resolves. If the problem persists, contact your web hosting provider and request that WP Cron be enabled on your website.',
+					'customer-reviews-woocommerce'
+					)
+			);
+			echo '</div>';
+		}
+	}
+
+	public function column_type( $reminder ) {
+		echo esc_html( $reminder['type_name'] );
+		?>
+			<input type="hidden" name="types[]" value="<?php echo esc_attr( $reminder['type'] ); ?>" />
+		<?php
 	}
 
 	/**
@@ -337,13 +370,14 @@ class CR_Reminders_List_Table extends WP_List_Table {
 	 */
 	public function column_actions( $reminder ) {
 		$out = '';
-		$url = admin_url( 'admin.php?page=ivole-reviews-reminders' );
+		$url = admin_url( 'admin.php?page=cr-reviews-reminders' );
 
 		$cancel_url = wp_nonce_url(
 			add_query_arg(
 				array(
 					'action'   => 'cancelreminder',
-					'order_id' => $reminder['order_id']
+					'order_id' => $reminder['order_id'],
+					'type'     => $reminder['type']
 				),
 				$url
 			),
@@ -354,7 +388,8 @@ class CR_Reminders_List_Table extends WP_List_Table {
 			add_query_arg(
 				array(
 					'action'   => 'sendreminder',
-					'order_id' => $reminder['order_id']
+					'order_id' => $reminder['order_id'],
+					'type'     => $reminder['type']
 				),
 				$url
 			),

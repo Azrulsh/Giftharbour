@@ -14,6 +14,7 @@ if ( ! class_exists( 'CR_Reviews_Slider' ) ) {
 		private static $sort_order_by;
 		private static $sort_order;
 		private $min_chars;
+		private $custom_ratings;
 
 		/**
 		* Constructor.
@@ -35,137 +36,32 @@ if ( ! class_exists( 'CR_Reviews_Slider' ) ) {
 		*/
 		public function register_block() {
 			if ( function_exists( 'register_block_type' ) ) {
-				register_block_type( 'ivole/cusrev-reviews-slider', array(
-					'editor_script' => 'ivole-wc-components',
-
-					'editor_style'  => 'ivole-wc-components',
-
-					'attributes' => array(
-						'count' => array(
-							'type' => 'number',
-							'default' => 3,
-							'minimum' => 1,
-							'maximum' => 6
-						),
-						'slides_to_show' => array(
-							'type' => 'number',
-							'default' => 3,
-							'minimum' => 1,
-							'maximum' => 10
-						),
-						'show_products' => array(
-							'type' => 'boolean',
-							'default' => true
-						),
-						'product_links' => array(
-							'type' => 'boolean',
-							'default' => true
-						),
-						'sort_by' => array(
-							'type' => 'string',
-							'enum' => array( 'date', 'rating' ),
-							'default' => 'date'
-						),
-						'sort' => array(
-							'type' => 'string',
-							'enum' => array( 'ASC', 'DESC', 'RAND' ),
-							'default' => 'DESC'
-						),
-						'categories' => array(
-							'type' => 'array',
-							'default' => array(),
-							'items' => array(
-								'type' => 'integer',
-								'minimum' => 1
-							)
-						),
-						'products' => array(
-							'type' => 'array',
-							'default' => array(),
-							'items' => array(
-								'type' => 'integer',
-								'minimum' => 1
-							)
-						),
-						'product_tags' => array(
-							'type' => 'array',
-							'default' => array(),
-							'items' => array(
-								'type' => 'string',
-								'minimum' => 1
-							)
-						),
-						'color_ex_brdr' => array(
-							'type' => 'string',
-							'default' => '#ebebeb'
-						),
-						'color_brdr' => array(
-							'type' => 'string',
-							'default' => '#ebebeb'
-						),
-						'color_bcrd' => array(
-							'type' => 'string',
-							'default' => '#fbfbfb'
-						),
-						'color_pr_bcrd' => array(
-							'type' => 'string',
-							'default' => '#f2f2f2'
-						),
-						'color_stars' => array(
-							'type' => 'string',
-							'default' => '#6bba70'
-						),
-						'shop_reviews' => array(
-							'type' => 'boolean',
-							'default' => false
-						),
-						'count_shop_reviews' => array(
-							'type' => 'number',
-							'default' => 1,
-							'minimum' => 0,
-							'maximum' => 3
-						),
-						'inactive_products' => array(
-							'type' => 'boolean',
-							'default' => false
-						),
-						'autoplay' => array(
-							'type' => 'boolean',
-							'default' => false
-						),
-						'avatars' => array(
-							'type' => 'string',
-							'enum' => array( 'initials', 'standard', 'false' ),
-							'default' => 'initials'
-						),
-						'show_dots' => array(
-							'type' => 'boolean',
-							'default' => true
-						),
-						'max_chars' => array(
-							'type' => 'number',
-							'default' => 0,
-							'minimum' => 0,
-							'maximum' => 9999
-						),
-						'min_chars' => array(
-							'type' => 'number',
-							'default' => 0,
-							'minimum' => 0,
-							'maximum' => 9999
-						),
-					),
-
-					'render_callback' => array( $this, 'render_reviews_slider' )
-				));
+				register_block_type(
+					dirname( dirname( dirname( __FILE__ ) ) ) . '/blocks/build/reviews-slider',
+					array(
+						'render_callback' => array( $this, 'render_reviews_slider' )
+					)
+				);
 			}
 		}
 
 		public function render_reviews_slider( $attributes ) {
+			$attributes = CR_Reviews::sanitize_review_display_attributes( $attributes, array(
+				'color_ex_brdr' => '#ebebeb',
+				'color_brdr' => '#ebebeb',
+				'color_ex_bcrd' => '',
+				'color_bcrd' => '#ffffff',
+				'color_pr_bcrd' => '#f4f4f4',
+				'color_stars' => '#FFD707',
+			) );
 			wp_enqueue_script( 'cr-reviews-slider' );
 			$max_reviews = $attributes['count'];
+			$this->custom_ratings = isset( $attributes['custom_ratings'] ) ? $attributes['custom_ratings'] : true;
 			$order_by = $attributes['sort_by'] === 'date' ? 'comment_date_gmt' : 'rating';
-			$order = $attributes['sort'];
+			if ( 'media' === $attributes['sort_by'] ) {
+				$order_by = 'media';
+			}
+			$order = strtoupper( $attributes['sort'] );
 			$inactive_products = $attributes['inactive_products'];
 			$avatars = 'initials';
 			if( isset( $attributes['avatars'] ) ) {
@@ -174,6 +70,9 @@ if ( ! class_exists( 'CR_Reviews_Slider' ) ) {
 				} elseif( 'standard' === $attributes['avatars'] ) {
 					$avatars = 'standard';
 				}
+			}
+			if ( 'RAND' === $order ) {
+				$order_by = $order;
 			}
 
 			$post_ids = $attributes['products'];
@@ -207,13 +106,73 @@ if ( ! class_exists( 'CR_Reviews_Slider' ) ) {
 				$post_ids = array(-1);
 			}
 
+			$comment_in = array();
+			// tag names in the shortcode scenario
+			if ( isset( $attributes['tags'] ) && $attributes['tags'] ) {
+				$tags = array();
+				foreach ( $attributes['tags'] as $tag_name ) {
+					if ( $tag_name ) {
+						$tag = get_term_by( 'name', $tag_name, 'cr_tag' );
+						if ( $tag && $tag instanceof WP_Term ) {
+							$tags[] = $tag->term_id;
+						}
+					}
+				}
+				if ( $tags ) {
+					$tags = self::get_wpml_translated_tag_ids( $tags );
+					$comment_in = get_objects_in_term( $tags, 'cr_tag' );
+					if ( ! is_wp_error( $comment_in ) && $comment_in ) {
+						$comment_in = array_map( 'intval', $comment_in );
+					} else {
+						$comment_in = array();
+					}
+				}
+			}
+			// tag ids in the block scenario
+			if (
+				! $comment_in &&
+				isset( $attributes['tag_ids'] ) &&
+				$attributes['tag_ids']
+			) {
+				$tag_ids = self::get_wpml_translated_tag_ids( $attributes['tag_ids'] );
+				$comment_in = get_objects_in_term( $tag_ids, 'cr_tag' );
+				if ( ! is_wp_error( $comment_in ) && $comment_in ) {
+					$comment_in = array_map( 'intval', $comment_in );
+				} else {
+					$comment_in = array();
+				}
+			}
+
 			$args = array(
 				'status'      => 'approve',
 				'post_type'   => 'product',
 				'meta_key'    => 'rating',
 				'orderby'     => $order_by,
-				'post__in'    => $post_ids
+				'post__in'    => $post_ids,
+				'comment__in' => $comment_in
 			);
+
+			if ( 'media' === $order_by ) {
+				$args['meta_query'] = array(
+					array(
+						'relation' => 'OR',
+						'cr_order_by_media_ne' => array(
+							'key' => 'ivole_media_count',
+							'type' => 'NUMERIC',
+							'compare' => 'NOT EXISTS'
+						),
+						'cr_order_by_media_e' => array(
+							'key' => 'ivole_media_count',
+							'type' => 'NUMERIC',
+							'compare' => 'EXISTS'
+						)
+					)
+				);
+				$args['orderby'] = array(
+					'cr_order_by_media_ne',
+					'comment_date_gmt'
+				);
+			}
 
 			if( !$inactive_products ) {
 				$args['post_status'] = 'publish';
@@ -221,9 +180,41 @@ if ( ! class_exists( 'CR_Reviews_Slider' ) ) {
 
 			if ( function_exists( 'pll_current_language' ) ) {
 				// Polylang compatibility
+				if ( apply_filters( 'cr_reviews_polylang_merge', true ) ) {
+					foreach ( $post_ids as $product_id ) {
+						$translationIds = PLL()->model->post->get_translations( $product_id );
+						foreach ( $translationIds as $key => $translationID ) {
+							$post_ids[] = intval( $translationID );
+						}
+					}
+					$args['post__in'] = $post_ids;
+				}
 				$args['lang'] = '';
 			} elseif ( has_filter( 'wpml_current_language' ) ) {
-				// WPML compatibility
+				// Check for the 'show reviews in all languages' setting of WPML
+				$is_filtered = apply_filters(
+					'wpml_is_comment_query_filtered',
+					true,
+					null,
+					(object) array( 'query_vars' => array( 'post_type' => 'product' ) )
+				);
+				if ( false === $is_filtered ) {
+					foreach ( $post_ids as $product_id ) {
+						$trid = apply_filters( 'wpml_element_trid', NULL, $product_id, 'post_product' );
+						if ( $trid ) {
+							$translations = apply_filters( 'wpml_get_element_translations', NULL, $trid, 'post_product' );
+							if ( $translations && is_array( $translations ) ) {
+								foreach ( $translations as $translation ) {
+									if ( isset( $translation->element_id ) ) {
+										$post_ids[] = intval( $translation->element_id );
+									}
+								}
+							}
+						}
+					}
+					$args['post__in'] = $post_ids;
+				}
+				//
 				global $sitepress;
 				if ( $sitepress ) {
 					remove_filter( 'comments_clauses', array( $sitepress, 'comments_clauses' ), 10, 2 );
@@ -232,33 +223,18 @@ if ( ! class_exists( 'CR_Reviews_Slider' ) ) {
 
 			$reviews = [];
 			// Query needs to be modified if min_chars constraints are set
-			if ( ! empty( $attributes['min_chars'] ) ) {
-				$this->min_chars = $attributes['min_chars'];
+			$this->min_chars = empty( $attributes['min_chars'] ) ? 0 : intval( $attributes['min_chars'] );
+			if ( ! empty( $this->min_chars ) ) {
 				add_filter( 'comments_clauses', array( $this, 'min_chars_comments_clauses' ) );
 			}
-			if( 'RAND' === $order ) {
-				$all_product_reviews = get_comments( $args );
-				$count_all_product_reviews = count( $all_product_reviews );
-				if (
-					0 < $count_all_product_reviews &&
-					0 < $max_reviews
-				) {
-					$max_reviews = ( $count_all_product_reviews < $max_reviews ) ? $count_all_product_reviews : $max_reviews;
-					$random_keys = array_rand( $all_product_reviews, $max_reviews );
-					if( is_array( $random_keys ) ) {
-						for( $i = 0; $i < $max_reviews; $i++ ) {
-							$reviews[] = $all_product_reviews[$random_keys[$i]];
-						}
-					} else {
-						$reviews[] = $all_product_reviews[$random_keys];
-					}
-				}
-			} else {
-				if( 0 < $max_reviews ) {
-					$args['order'] = $order;
-					$args['number'] = $max_reviews;
-					$reviews = get_comments( $args );
-				}
+			// Query needs to be modified if random sorting is required
+			if ( 'RAND' === $order ) {
+				add_filter( 'comments_clauses', array( $this, 'random_order_comments_clauses' ), 10, 2 );
+			}
+			if ( 0 < $max_reviews ) {
+				$args['order'] = $order;
+				$args['number'] = $max_reviews;
+				$reviews = get_comments( $args );
 			}
 
 			$shop_page_id = wc_get_page_id( 'shop' );
@@ -270,36 +246,25 @@ if ( ! class_exists( 'CR_Reviews_Slider' ) ) {
 						'post_status' => 'publish',
 						'post__in'    => CR_Reviews_List_Table::get_shop_page(),
 						'meta_key'    => 'rating',
-						'orderby'     => $order_by
+						'orderby'     => $order_by,
+						'comment__in' => $comment_in
 					);
+					if ( 'media' === $order_by ) {
+						$args_s['meta_query'] = $args['meta_query'];
+						$args_s['orderby'] = $args['orderby'];
+					}
 					if ( function_exists( 'pll_current_language' ) ) {
 						// Polylang compatibility
 						$args_s['lang'] = '';
 					}
 					$shop_reviews = [];
-					if( 'RAND' === $order ) {
-						$all_shop_reviews = get_comments( $args_s );
-						$count_all_shop_reviews = count( $all_shop_reviews );
-						if( 0 < $count_all_shop_reviews ) {
-							$max_shop_reviews = ( $count_all_shop_reviews < $max_shop_reviews ) ? $count_all_shop_reviews : $max_shop_reviews;
-							$random_keys = array_rand( $all_shop_reviews, $max_shop_reviews );
-							if( is_array( $random_keys ) ) {
-								for( $i = 0; $i < $max_shop_reviews; $i++ ) {
-									$shop_reviews[] = $all_shop_reviews[$random_keys[$i]];
-								}
-							} else {
-								$shop_reviews[] = $all_shop_reviews[$random_keys];
-							}
-						}
-					} else {
-						if( 0 < $max_shop_reviews ) {
-							$args_s['order'] = $order;
-							$args_s['number'] = $max_shop_reviews;
-							$shop_reviews = get_comments( $args_s );
-						}
+					if ( 0 < $max_shop_reviews ) {
+						$args_s['order'] = $order;
+						$args_s['number'] = $max_shop_reviews;
+						$shop_reviews = get_comments( $args_s );
 					}
 
-					if( is_array( $reviews ) && is_array( $shop_reviews ) ) {
+					if ( is_array( $reviews ) && is_array( $shop_reviews ) ) {
 						$reviews = array_merge( $reviews, $shop_reviews );
 						CR_Reviews_Slider::$sort_order_by = $order_by;
 						CR_Reviews_Slider::$sort_order = $order;
@@ -308,6 +273,19 @@ if ( ! class_exists( 'CR_Reviews_Slider' ) ) {
 				}
 			}
 			remove_filter( 'comments_clauses', array( $this, 'min_chars_comments_clauses' ) );
+			remove_filter( 'comments_clauses', array( $this, 'random_order_comments_clauses' ), 10 );
+
+			// add structured data
+			$schema_markup_html = '';
+			if (
+				! empty( $attributes['schema_markup'] ) &&
+				! $attributes['shop_reviews'] &&
+				$attributes['products'] &&
+				is_array( $attributes['products'] ) &&
+				1 === count( $attributes['products'] )
+			) {
+				$schema_markup_html = $this->get_schema_markup( $attributes['products'][0], $args );
+			}
 
 			// WPML compatibility
 			if( has_filter( 'wpml_current_language' ) && ! function_exists( 'pll_current_language' ) ) {
@@ -320,7 +298,7 @@ if ( ! class_exists( 'CR_Reviews_Slider' ) ) {
 			$num_reviews = count( $reviews );
 
 			if ( $num_reviews < 1 ) {
-				return __( 'No reviews to show', 'customer-reviews-woocommerce' );
+				return '<div class="cr-no-reviews">' . esc_html__( 'No reviews to show', 'customer-reviews-woocommerce' ) . '</div>';
 			}
 
 			$show_products = $attributes['show_products'];
@@ -356,9 +334,10 @@ if ( ! class_exists( 'CR_Reviews_Slider' ) ) {
 				$section_style .= "background-color:" . $attributes['color_ex_bcrd'] . ";";
 			}
 			$card_style = "border-color:" . $attributes['color_brdr'] . ";";
+			$card_style .= "--cr-slider-border-color:" . $attributes['color_brdr'] . ";";
 			$card_style .= "background-color:" . $attributes['color_bcrd'] . ";";
 			$product_style = "background-color:" . $attributes['color_pr_bcrd'] . ";";
-			$stars_style = "color:" . $attributes['color_stars'] . ";";
+			$stars_style = $attributes['color_stars'];
 			$max_chars = $attributes['max_chars'];
 			$responsive_slides_to_show = $attributes['slides_to_show'] > 1 ? 2 : 1;
 
@@ -393,12 +372,30 @@ if ( ! class_exists( 'CR_Reviews_Slider' ) ) {
 				)
 			);
 
+			if ( is_rtl() ) {
+				$slider_settings['rtl'] = true;
+			}
+
 			$id = uniqid( 'cr-reviews-slider-' );
 
+			// display incentivized badges
+			$incentivized_setting = CR_Review_Discount_Settings::get_incentivized_badge_setting();
+			$incentivized_label = '';
+			if (
+				$incentivized_setting &&
+				is_array( $incentivized_setting ) &&
+				isset( $incentivized_setting['bdg'] ) &&
+				isset( $incentivized_setting['lbl'] ) &&
+				'yes' === $incentivized_setting['bdg']
+			) {
+				$incentivized_label = $incentivized_setting['lbl'];
+			}
+
+			$templates_path = dirname( dirname( dirname( __FILE__ ) ) ) . '/templates/';
 			$template = wc_locate_template(
 				'reviews-slider.php',
 				'customer-reviews-woocommerce',
-				dirname( dirname( dirname( __FILE__ ) ) ) . '/templates/'
+				$templates_path
 			);
 
 			if( 'initials' === $attributes['avatars'] ) {
@@ -412,96 +409,95 @@ if ( ! class_exists( 'CR_Reviews_Slider' ) ) {
 				remove_filter( 'get_avatar', array( 'CR_Reviews_Grid', 'cr_get_avatar' ) );
 			}
 
-			return ob_get_clean();
+			return ob_get_clean() . $schema_markup_html;
 		}
 
 		public function render_reviews_slider_shortcode( $attributes ) {
-			$shortcode_enabled = get_option( 'ivole_reviews_shortcode', 'no' );
-			if( $shortcode_enabled === 'no' ) {
-				return;
-			} else {
-				// Convert shortcode attributes
-				$attributes = shortcode_atts( array(
-					'slides_to_show' => 3,
-					'count' => 5,
-					'show_products' => true,
-					'product_links' => true,
-					'sort_by' => 'date',
-					'sort' => 'DESC',
-					'categories' => array(),
-					'products' => 'current',
-					'color_ex_brdr' => '#ebebeb',
-					'color_brdr' => '#ebebeb',
-					'color_ex_bcrd' => '',
-					'color_bcrd' => '#fbfbfb',
-					'color_pr_bcrd' => '#f2f2f2',
-					'color_stars' => '#6bba70',
-					'shop_reviews' => 'false',
-					'count_shop_reviews' => 1,
-					'inactive_products' => false,
-					'autoplay' => false,
-					'avatars' => 'initials',
-					'max_chars' => 0,
-					'product_tags' => array(),
-					'min_chars' => 0,
-					'show_dots' => true,
-				), $attributes, 'cusrev_reviews_slider' );
+			// Convert shortcode attributes
+			$defaults = array(
+				'slides_to_show' => 3,
+				'count' => 5,
+				'show_products' => true,
+				'product_links' => true,
+				'sort_by' => 'date',
+				'sort' => 'DESC',
+				'categories' => array(),
+				'products' => 'current',
+				'color_ex_brdr' => '#ebebeb',
+				'color_brdr' => '#ebebeb',
+				'color_ex_bcrd' => '',
+				'color_bcrd' => '#fbfbfb',
+				'color_pr_bcrd' => '#f2f2f2',
+				'color_stars' => '#FFBC00',
+				'shop_reviews' => 'false',
+				'count_shop_reviews' => 1,
+				'inactive_products' => 'true',
+				'autoplay' => false,
+				'avatars' => 'initials',
+				'max_chars' => 0,
+				'product_tags' => array(),
+				'tags' => array(),
+				'min_chars' => 0,
+				'show_dots' => true,
+				'custom_ratings' => 'true',
+				'schema_markup' => 'false',
+			);
+			$attributes = shortcode_atts( $defaults, $attributes, 'cusrev_reviews_slider' );
+			$attributes = CR_Reviews::sanitize_review_display_attributes( $attributes, $defaults );
 
-				$attributes['slides_to_shows'] = absint( $attributes['slides_to_show'] ) >= absint( $attributes['count'] ) ? absint( $attributes['count'] ) : absint( $attributes['slides_to_show'] );
-				$attributes['count'] = absint( $attributes['count'] );
-				$attributes['show_products'] = ( $attributes['show_products'] !== 'false' && boolval( $attributes['count'] ) );
-				$attributes['product_links'] = ( $attributes['product_links'] !== 'false' );
-				$attributes['shop_reviews'] = ( $attributes['shop_reviews'] !== 'false' && boolval( $attributes['count_shop_reviews'] ) );
-				$attributes['count_shop_reviews'] = absint( $attributes['count_shop_reviews'] );
-				$attributes['inactive_products'] = ( $attributes['inactive_products'] === 'true' );
-				$attributes['autoplay'] = ( $attributes['autoplay'] === 'true' );
-				$attributes['max_chars'] = absint( $attributes['max_chars'] );
-				$attributes['min_chars'] = intval( $attributes['min_chars'] );
-				$attributes['show_dots'] = ( $attributes['show_dots'] !== 'false' );
-				if( $attributes['min_chars'] < 0 ) {
-					$attributes['min_chars'] = 0;
-				}
+			$attributes['count'] = absint( $attributes['count'] );
+			$attributes['show_products'] = ( $attributes['show_products'] !== 'false' && boolval( $attributes['count'] ) );
+			$attributes['product_links'] = ( $attributes['product_links'] !== 'false' );
+			$attributes['shop_reviews'] = ( $attributes['shop_reviews'] !== 'false' && boolval( $attributes['count_shop_reviews'] ) );
+			$attributes['count_shop_reviews'] = absint( $attributes['count_shop_reviews'] );
+			$max_slides = $attributes['count'] + ( $attributes['shop_reviews'] ? $attributes['count_shop_reviews'] : 0 );
+			$attributes['slides_to_show'] = min( absint( $attributes['slides_to_show'] ), $max_slides );
+			$attributes['inactive_products'] = ( $attributes['inactive_products'] === 'true' );
+			$attributes['autoplay'] = ( $attributes['autoplay'] === 'true' );
+			$attributes['max_chars'] = absint( $attributes['max_chars'] );
+			$attributes['min_chars'] = intval( $attributes['min_chars'] );
+			$attributes['show_dots'] = ( $attributes['show_dots'] !== 'false' );
+			$attributes['custom_ratings'] = ( $attributes['custom_ratings'] !== 'false' );
+			$attributes['schema_markup'] = ( $attributes['schema_markup'] === 'true' );
+			if( $attributes['min_chars'] < 0 ) {
+				$attributes['min_chars'] = 0;
+			}
 
-				if ( ! is_array( $attributes['categories'] ) ) {
-					$attributes['categories'] = array_filter( array_map( 'trim', explode( ',', $attributes['categories'] ) ) );
-				}
+			if ( ! is_array( $attributes['categories'] ) ) {
+				$attributes['categories'] = array_filter( array_map( 'trim', explode( ',', $attributes['categories'] ) ) );
+			}
 
-				if (
-					is_string( $attributes['products'] ) &&
-					'current' === trim( strtolower( $attributes['products'] ) )
-				) {
-					if ( is_product() ) {
-						$product = wc_get_product();
-						if ( is_object( $product ) ) {
-							$id = $product->get_id();
-							$attributes['products'] = array( $id );
-						} else {
-							$attributes['products'] = array();
-						}
+			if (
+				is_string( $attributes['products'] ) &&
+				'current' === trim( strtolower( $attributes['products'] ) )
+			) {
+				if ( is_product() ) {
+					$product = wc_get_product();
+					if ( is_object( $product ) ) {
+						$id = $product->get_id();
+						$attributes['products'] = array( $id );
 					} else {
 						$attributes['products'] = array();
 					}
-				} elseif ( ! is_array( $attributes['products'] ) ) {
-					$products = str_replace( ' ', '', $attributes['products'] );
-					$products = explode( ',', $products );
-					$products = array_filter( $products, 'is_numeric' );
-					$products = array_map( 'intval', $products );
-
-					$attributes['products'] = $products;
 				} else {
 					$attributes['products'] = array();
 				}
+			} elseif ( ! is_array( $attributes['products'] ) ) {
+				$products = str_replace( ' ', '', $attributes['products'] );
+				$products = explode( ',', $products );
+				$products = array_filter( $products, 'is_numeric' );
+				$products = array_map( 'intval', $products );
 
-				if( $attributes['slides_to_shows'] <= 0 ) {
-					$attributes['slides_to_shows'] = 1;
-				}
-
-				if( ! empty( $attributes['product_tags'] ) ) {
-					$attributes['product_tags'] = array_filter( array_map( 'trim', explode( ',', $attributes['product_tags'] ) ) );
-				}
-
-				return $this->render_reviews_slider( $attributes );
+				$attributes['products'] = $products;
+			} else {
+				$attributes['products'] = array();
 			}
+
+			if( $attributes['slides_to_show'] <= 0 ) {
+				$attributes['slides_to_show'] = 1;
+			}
+
+			return $this->render_reviews_slider( $attributes );
 		}
 
 		public function register_slider_script() {
@@ -509,7 +505,7 @@ if ( ! class_exists( 'CR_Reviews_Slider' ) ) {
 				'cr-reviews-slider',
 				plugins_url( 'js/slick.min.js', dirname( dirname( __FILE__ ) ) ),
 				array( 'jquery' ),
-				'3.119',
+				Ivole::CR_VERSION,
 				true
 			);
 		}
@@ -519,6 +515,15 @@ if ( ! class_exists( 'CR_Reviews_Slider' ) ) {
 		}
 
 		private static function compare_dates_sort( $a, $b ) {
+			if ( 'media' === CR_Reviews_Slider::$sort_order_by ) {
+				$media1 = intval( get_comment_meta( $a->comment_ID, 'ivole_media_count', true ) );
+				$media2 = intval( get_comment_meta( $b->comment_ID, 'ivole_media_count', true ) );
+				$difference = $media1 - $media2;
+				if ( 0 === $difference ) {
+					$difference = strtotime( $a->comment_date_gmt ) - strtotime( $b->comment_date_gmt );
+				}
+				return 'ASC' === CR_Reviews_Slider::$sort_order ? $difference : -$difference;
+			}
 			if( 'rating' === CR_Reviews_Slider::$sort_order_by ) {
 				$rating1 = intval( get_comment_meta( $a->comment_ID, 'rating', true ) );
 				$rating2 = intval( get_comment_meta( $b->comment_ID, 'rating', true ) );
@@ -558,14 +563,77 @@ if ( ! class_exists( 'CR_Reviews_Slider' ) ) {
 
 		public function min_chars_comments_clauses( $clauses ) {
 			global $wpdb;
-
 			$clauses['where'] .= " AND CHAR_LENGTH({$wpdb->comments}.comment_content) >= " . $this->min_chars;
+			return $clauses;
+		}
 
+		private function get_schema_markup( $product_id, $args ) {
+			$output = '';
+			$prod_temp = wc_get_product( $product_id );
+			if ( $prod_temp ) {
+				if ( ! empty( $this->min_chars ) ) {
+					add_filter( 'comments_clauses', array( $this, 'min_chars_comments_clauses' ) );
+				}
+				$all = $this->count_ratings( 0, $args );
+				if ( $all > 0 ) {
+					$five = (float) $this->count_ratings( 5, $args );
+					$four = (float) $this->count_ratings( 4, $args );
+					$three = (float) $this->count_ratings( 3, $args );
+					$two = (float) $this->count_ratings( 2, $args );
+					$one = (float) $this->count_ratings( 1, $args );
+					$average = ( 5 * $five + 4 * $four + 3 * $three + 2 * $two + 1 * $one ) / $all;
+					$prod_name = esc_html( strip_tags( $prod_temp->get_title() ) );
+					$schema = array(
+						'@context' => 'https://schema.org/',
+						'@type' => 'Product',
+						'name' => $prod_name,
+						'aggregateRating' => array(
+							'@type' => 'aggregateRating',
+							'ratingValue' => round( $average, 1 ),
+							'bestRating' => 5,
+							'ratingCount' => $all
+						)
+					);
+					$output .= '<script type="application/ld+json">';
+					$output .= wp_json_encode( $schema );
+					$output .= '</script>';
+				}
+				remove_filter( 'comments_clauses', array( $this, 'min_chars_comments_clauses' ) );
+			}
+			return $output;
+		}
+
+		private function count_ratings( $rating, $args ) {
+			$args['count'] = true;
+			$args['type__not_in'] = array( 'cr_qna' );
+			$args['parent'] = 0;
+			unset( $args['meta_query'] );
+			unset( $args['number'] );
+			unset( $args['orderby'] );
+			unset( $args['order'] );
+
+			if ( $rating > 0 ) {
+				$args['meta_query'][] = array(
+					'key' => 'rating',
+					'value' => $rating,
+					'compare' => '=',
+					'type' => 'numeric'
+				);
+			}
+
+			return get_comments( $args );
+		}
+
+		public function random_order_comments_clauses( $clauses, $comment_query ) {
+			global $wpdb;
+			if ( ! empty( $comment_query->query_vars['orderby'] ) && 'RAND' === $comment_query->query_vars['orderby'] ) {
+				$clauses['orderby'] = 'RAND()';
+			}
 			return $clauses;
 		}
 
 		public function display_custom_questions( $review ) {
-			if( 0 === intval( $review->comment_parent ) ) {
+			if ( $this->custom_ratings && 0 === intval( $review->comment_parent ) ) {
 				$custom_questions = new CR_Custom_Questions();
 				$custom_questions->read_questions( $review->comment_ID );
 				$questions = $custom_questions->get_questions( 2, false );
@@ -574,9 +642,52 @@ if ( ! class_exists( 'CR_Reviews_Slider' ) ) {
 					$output  = '<div class="cr-sldr-custom-questions">';
 					$output .= $questions;
 					$output .= '</div>';
-					echo $output;
+					echo CR_Utils::cr_encode_shortcode_brackets( $output );
 				}
 			}
+		}
+
+		public static function get_wpml_translated_tag_ids( $term_ids ) {
+			$term_ids = array_values( array_unique( array_map( 'intval', (array) $term_ids ) ) );
+
+			// Fast exit for sites without WPML
+			if ( ! has_filter( 'wpml_current_language' ) ) {
+				return $term_ids;
+			}
+
+			$all_ids = $term_ids;
+
+			foreach ( $term_ids as $term_id ) {
+				$trid = apply_filters(
+					'wpml_element_trid',
+					null,
+					$term_id,
+					'tax_cr_tag'
+				);
+
+				if ( ! $trid ) {
+					continue;
+				}
+
+				$translations = apply_filters(
+					'wpml_get_element_translations',
+					null,
+					$trid,
+					'tax_cr_tag'
+				);
+
+				if ( ! is_array( $translations ) ) {
+					continue;
+				}
+
+				foreach ( $translations as $translation ) {
+					if ( isset( $translation->element_id ) ) {
+						$all_ids[] = (int) $translation->element_id;
+					}
+				}
+			}
+
+			return array_values( array_unique( $all_ids ) );
 		}
 
 	}

@@ -17,25 +17,54 @@ class CR_Google_Shopping_Prod_Feed {
 	private $include_variable;
 	private $cron_options;
 	private $default_limit;
+	private $language;
 
-	public function __construct( ) {
-		$this->default_limit = apply_filters( 'cr_gs_product_feed_cron_limit', 200 );
+	public function __construct( $language = '' ) {
+		$this->language = $language;
+		if ( $this->language ) {
+			// WPML compatibility for creation of XML feeds in multiple languages
+			$this->default_limit = apply_filters( 'cr_gs_product_feed_cron_reduced_limit', 100 );
+		} else {
+			$this->default_limit = apply_filters( 'cr_gs_product_feed_cron_limit', 200 );
+		}
 		$prod_feed = get_option( 'ivole_product_feed_file_url', '' );
+		$prod_feed_file_name = get_option( 'ivole_product_feed_file_name', '' );
 		$this->include_variable = get_option( 'ivole_product_feed_variations', 'no' );
-		$this->cron_options = get_option( 'ivole_product_feed_cron', array(
+		$cron_options = get_option( 'ivole_product_feed_cron', array(
 			'started' => false,
 			'offset' => 0,
 			'limit'  => $this->default_limit,
 			'total' => 0,
 			'current' => 0
 		));
+		// WPML compatibility for creation of XML feeds in multiple languages
+		if (
+			$this->language &&
+			isset( $cron_options['langs'] ) &&
+			isset( $cron_options['langs'][$this->language] ) &&
+			is_array( $cron_options['langs'][$this->language] )
+		) {
+			$this->cron_options = $cron_options['langs'][$this->language];
+			$this->cron_options['langs'] = $cron_options['langs'];
+		} else {
+			$this->cron_options = $cron_options;
+		}
 
 		$upload_url = wp_upload_dir();
-		if( !$prod_feed ) {
-			$prod_feed = '/cr/' . apply_filters( 'cr_gs_product_feed_file', 'product_feed_' . uniqid() . '.xml' );
+		$cr_folder = '/cr/';
+		// WPML compatibility
+		if ( $this->language ) {
+			$cr_folder .= $this->language . '/';
+		}
+		if ( $prod_feed_file_name ) {
+			$prod_feed = $cr_folder . $prod_feed_file_name;
+		} else {
+			if ( ! $prod_feed ) {
+				$prod_feed = $cr_folder . apply_filters( 'cr_gs_product_feed_file', 'product_feed_' . uniqid() . '.xml' );
+			}
 		}
 		$this->file_path = $upload_url['basedir'] . $prod_feed;
-		$this->chunks_file_path = $upload_url['basedir'] . '/cr/product_feed_temp.xml';
+		$this->chunks_file_path = $upload_url['basedir'] . $cr_folder . 'product_feed_temp.xml';
 	}
 
 	public function start_cron() {
@@ -44,8 +73,12 @@ class CR_Google_Shopping_Prod_Feed {
 		$this->cron_options['limit'] = $this->default_limit;
 		$this->cron_options['current'] = 0;
 		$this->cron_options['total'] = 0;
-
-		update_option('ivole_product_feed_cron', $this->cron_options);
+		$cron_options_to_save = $this->cron_options;
+		// WPML compatibility for creation of XML feeds in multiple languages
+		if ( $this->language ) {
+			$cron_options_to_save = $this->lang_cron_options( $this->cron_options );
+		}
+		update_option( 'ivole_product_feed_cron', $cron_options_to_save );
 
 		if ( file_exists( $this->chunks_file_path ) ) {
 			@unlink( $this->chunks_file_path );
@@ -57,24 +90,39 @@ class CR_Google_Shopping_Prod_Feed {
 		$this->cron_options['offset'] = 0;
 		$this->cron_options['current'] = 0;
 		$this->cron_options['total'] = 0;
-		update_option( 'ivole_product_feed_cron', $this->cron_options );
+		$cron_options_to_save = $this->cron_options;
+		// WPML compatibility for creation of XML feeds in multiple languages
+		if ( $this->language ) {
+			$cron_options_to_save = $this->lang_cron_options( $this->cron_options );
+		}
+		update_option( 'ivole_product_feed_cron', $cron_options_to_save );
 
-		if( $w_file ) {
+		if ( $w_file ) {
 			file_put_contents( $this->chunks_file_path, "</feed>", FILE_APPEND );
 			rename( $this->chunks_file_path, $this->file_path );
 		}
 
-		wp_clear_scheduled_hook( 'cr_generate_prod_feed_chunk' );
+		// WPML compatibility for creation of XML feeds in multiple languages
+		if ( $this->language ) {
+			wp_clear_scheduled_hook( 'cr_generate_prod_feed_chunk', array( $this->language ) );
+		} else {
+			wp_clear_scheduled_hook( 'cr_generate_prod_feed_chunk', array( '' ) );
+		}
 	}
 
 	public function generate() {
-		if( !$this->is_enabled() ) {
+		if ( ! $this->is_enabled() ) {
 			$this->deactivate();
 			return;
 		}
 
+		// exit if creation of the feed hasn't been started
+		if ( ! $this->cron_options['started'] ) {
+			return;
+		}
+
 		// Exit if XML library is not available
-		if( ! class_exists( 'XMLWriter' ) ) {
+		if ( ! class_exists( 'XMLWriter' ) ) {
 			$this->finish_cron( false );
 			WC_Admin_Settings::add_error( __( 'Error: XMLWriter PHP extension could not be found. Please reach out to the hosting support to enable it.', 'customer-reviews-woocommerce' ) );
 			return;
@@ -89,17 +137,47 @@ class CR_Google_Shopping_Prod_Feed {
 			return;
 		}
 
+		// WPML compatibility for creation of XML feeds in multiple languages
+		if ( $this->language ) {
+			$current_language = apply_filters( 'wpml_current_language', null );
+			do_action( 'wpml_switch_language', $this->language );
+		}
+
 		$products = $this->get_product_data();
+
+		// WPML compatibility for creation of XML feeds in multiple languages
+		if ( $this->language ) {
+			do_action( 'wpml_switch_language', $current_language );
+		}
 
 		// Exit if there are no products
 		if ( count( $products ) < 1 ) {
 			unset( $xml_writer );
-			if( $this->cron_options['offset'] > 0 ) {
-				$this->finish_cron( true );
-			} else {
+			if (
+				0 === $this->cron_options['current'] &&
+				0 === $this->cron_options['total']
+			) {
 				$this->finish_cron( false );
+				// WPML compatibility for creation of XML feeds in multiple languages
+				if ( $this->language ) {
+					WC_Admin_Settings::add_error(
+						'[' . $this->language . '] ' .
+						__(
+							'Error: no products found for the XML Product Feed. Please check exclusion settings for products and product categories.',
+						'customer-reviews-woocommerce'
+						)
+					);
+				} else {
+					WC_Admin_Settings::add_error(
+						__(
+							'Error: no products found for the XML Product Feed. Please check exclusion settings for products and product categories.',
+						'customer-reviews-woocommerce'
+						)
+					);
+				}
+			} else {
+				$this->finish_cron( true );
 			}
-			WC_Admin_Settings::add_error( __( 'Error: no products found for the XML Product Feed. Please check exclusion settings for products and product categories.', 'customer-reviews-woocommerce' ) );
 			return;
 		}
 
@@ -351,6 +429,15 @@ class CR_Google_Shopping_Prod_Feed {
 				$xml_writer->endElement();
 			}
 
+			// <condition>
+			if ( $review->condition ) {
+				$xml_writer->startElement( 'g:condition' );
+				$xml_writer->text( $review->condition );
+				$xml_writer->endElement();
+			}
+
+			do_action( 'cr_gs_product_feed_xml_elements', $xml_writer, $review );
+
 			$xml_writer->endElement(); // </entry>
 		}
 
@@ -365,9 +452,15 @@ class CR_Google_Shopping_Prod_Feed {
 		$this->reschedule_cron();
 	}
 
-	protected function reschedule_cron(){
-		wp_clear_scheduled_hook( 'cr_generate_prod_feed_chunk' );
-		wp_schedule_single_event( time(), 'cr_generate_prod_feed_chunk' );
+	protected function reschedule_cron() {
+		// WPML compatibility for creation of XML feeds in multiple languages
+		if ( $this->language ) {
+			wp_clear_scheduled_hook( 'cr_generate_prod_feed_chunk', array( $this->language ) );
+			wp_schedule_single_event( time() + 1, 'cr_generate_prod_feed_chunk', array( $this->language ) );
+		} else {
+			wp_clear_scheduled_hook( 'cr_generate_prod_feed_chunk', array( '' ) );
+			wp_schedule_single_event( time() + 1, 'cr_generate_prod_feed_chunk', array( '' ) );
+		}
 	}
 
 	/**
@@ -392,7 +485,8 @@ class CR_Google_Shopping_Prod_Feed {
 			'material' => '',
 			'multipack' => '',
 			'size' => '',
-			'bundle' => ''
+			'bundle' => '',
+			'condition' => ''
 		) );
 
 		$exclude = get_option( 'ivole_excl_product_ids', array() );
@@ -472,7 +566,7 @@ class CR_Google_Shopping_Prod_Feed {
 
 			$_product->woo_id = $product->get_id();
 			if( is_array( $identifiers ) && isset( $identifiers['pid'] ) ) {
-				$_product->id = CR_Google_Shopping_Prod_Feed::get_field( $identifiers['pid'], $product );
+				$_product->id = self::get_field( $identifiers['pid'], $product );
 				if( ! $_product->id ) {
 					$_product->id = $product->get_id();
 				}
@@ -512,7 +606,20 @@ class CR_Google_Shopping_Prod_Feed {
 					break;
 				}
 			}
-			$_product->availability = $product->is_in_stock() ? 'in stock' : 'out of stock';
+			if ( $product->is_in_stock() ) {
+				if ( $product->is_on_backorder() ) {
+					$_product->availability = 'backorder';
+				} else {
+					$_product->availability = 'in_stock';
+				}
+			} else {
+				$_product->availability = 'out_of_stock';
+			}
+			$_product->availability = apply_filters(
+				'cr_gs_product_feed_availability',
+				$_product->availability,
+				$product
+			);
 
 			if( 'incl' === get_option( 'woocommerce_tax_display_shop' ) ) {
 				$_product->price = wc_get_price_including_tax( $product ) . ' ' . get_woocommerce_currency();
@@ -556,35 +663,54 @@ class CR_Google_Shopping_Prod_Feed {
 				}
 			}
 
-			$_product->unit_pricing_measure = '';
-			$unit_product = CR_Google_Shopping_Prod_Feed::get_field( 'meta__unit_product', $product );
-			if( $_product->parent_variable && ! $unit_product ) {
-				$unit_product = CR_Google_Shopping_Prod_Feed::get_field( 'meta__unit_product', $_product->parent_variable );
+			// 'unit' field to be used for 'unit_pricing_measure' and 'unit_pricing_base_measure'
+			if ( is_array( $attributes ) && isset( $attributes['unit'] ) ) {
+				$meta__unit = $attributes['unit'];
+			} else {
+				$meta__unit = 'meta__unit';
 			}
-			$unit = CR_Google_Shopping_Prod_Feed::get_field( 'meta__unit', $product );
+			$unit = self::get_field( $meta__unit, $product );
 			if( $_product->parent_variable && ! $unit ) {
-				$unit = CR_Google_Shopping_Prod_Feed::get_field( 'meta__unit', $_product->parent_variable );
+				$unit = self::get_field( $meta__unit, $_product->parent_variable );
+			}
+
+			// unit_pricing_measure
+			if ( is_array( $attributes ) && isset( $attributes['unit_pricing_measure'] ) ) {
+				$meta__unit_product = $attributes['unit_pricing_measure'];
+			} else {
+				$meta__unit_product = 'meta__unit_product';
+			}
+			$_product->unit_pricing_measure = '';
+			$unit_product = self::get_field( $meta__unit_product, $product );
+			if( $_product->parent_variable && ! $unit_product ) {
+				$unit_product = self::get_field( $meta__unit_product, $_product->parent_variable );
 			}
 			if( !empty( $unit_product ) ) $_product->unit_pricing_measure = $unit_product . ' ' . $unit;
 
+			// unit_pricing_base_measure
+			if ( is_array( $attributes ) && isset( $attributes['unit_pricing_base_measure'] ) ) {
+				$meta__unit_base = $attributes['unit_pricing_base_measure'];
+			} else {
+				$meta__unit_base = 'meta__unit_base';
+			}
 			$_product->unit_pricing_base_measure = '';
-			$unit_base = CR_Google_Shopping_Prod_Feed::get_field( 'meta__unit_base', $product );
+			$unit_base = self::get_field( $meta__unit_base, $product );
 			if( $_product->parent_variable && ! $unit_base ) {
-				$unit_base = CR_Google_Shopping_Prod_Feed::get_field( 'meta__unit_base', $_product->parent_variable );
+				$unit_base = self::get_field( $meta__unit_base, $_product->parent_variable );
 			}
 			if( !empty( $unit_base ) ) $_product->unit_pricing_base_measure = $unit_base . ' ' . $unit;
 
 			$_product->gtin = '';
 			if( is_array( $identifiers ) && isset( $identifiers['gtin'] ) ) {
-				$_product->gtin = CR_Google_Shopping_Prod_Feed::get_field( $identifiers['gtin'], $product );
+				$_product->gtin = self::get_field( $identifiers['gtin'], $product );
 			}
 			$_product->mpn = '';
 			if( is_array( $identifiers ) && isset( $identifiers['mpn'] ) ) {
-				$_product->mpn = CR_Google_Shopping_Prod_Feed::get_field( $identifiers['mpn'], $product );
+				$_product->mpn = self::get_field( $identifiers['mpn'], $product );
 			}
 			$_product->brand = '';
 			if( is_array( $identifiers ) && isset( $identifiers['brand'] ) ) {
-				$_product->brand = CR_Google_Shopping_Prod_Feed::get_field( $identifiers['brand'], $product );
+				$_product->brand = self::get_field( $identifiers['brand'], $product );
 				if( !$_product->brand ) {
 					$_product->brand = trim( get_option( 'ivole_google_brand_static', '' ) );
 				}
@@ -592,19 +718,19 @@ class CR_Google_Shopping_Prod_Feed {
 			//attributes
 			$_product->age_group = '';
 			if( is_array( $attributes ) && isset( $attributes['age_group'] ) ) {
-				$_product->age_group = CR_Google_Shopping_Prod_Feed::get_field( $attributes['age_group'], $product );
+				$_product->age_group = self::get_field( $attributes['age_group'], $product );
 			}
 			$_product->color = '';
 			if( is_array( $attributes ) && isset( $attributes['color'] ) ) {
-				$_product->color = CR_Google_Shopping_Prod_Feed::get_field( $attributes['color'], $product );
+				$_product->color = self::get_field( $attributes['color'], $product );
 			}
 			$_product->gender = '';
 			if( is_array( $attributes ) && isset( $attributes['gender'] ) ) {
-				$_product->gender = CR_Google_Shopping_Prod_Feed::get_field( $attributes['gender'], $product );
+				$_product->gender = self::get_field( $attributes['gender'], $product );
 			}
 			$_product->size = '';
 			if( is_array( $attributes ) && isset( $attributes['size'] ) ) {
-				$_product->size = CR_Google_Shopping_Prod_Feed::get_field( $attributes['size'], $product );
+				$_product->size = self::get_field( $attributes['size'], $product );
 				// if there are multiple sizes and they are separated by ', ', replace it with '/' as Google requires
 				$_product->size = str_replace( ', ', '/', $_product->size );
 				// the maximum length of the field should be 100 chars
@@ -612,17 +738,21 @@ class CR_Google_Shopping_Prod_Feed {
 			}
 			$_product->material = '';
 			if( is_array( $attributes ) && isset( $attributes['material'] ) ) {
-				$_product->material = CR_Google_Shopping_Prod_Feed::get_field( $attributes['material'], $product );
+				$_product->material = self::get_field( $attributes['material'], $product );
 			}
 			$_product->multipack = '';
 			if( is_array( $attributes ) && isset( $attributes['multipack'] ) ) {
-				$_product->multipack = CR_Google_Shopping_Prod_Feed::get_field( $attributes['multipack'], $product );
+				$_product->multipack = self::get_field( $attributes['multipack'], $product );
 			}
 			$_product->bundle = '';
 			if( is_array( $attributes ) && isset( $attributes['bundle'] ) ) {
-				$_product->bundle = CR_Google_Shopping_Prod_Feed::get_field( $attributes['bundle'], $product );
+				$_product->bundle = self::get_field( $attributes['bundle'], $product );
 			}
-			$_product->identifier_exists = CR_Google_Shopping_Prod_Feed::get_field( 'meta__cr_identifier_exists', $product );
+			$_product->condition = '';
+			if( is_array( $attributes ) && isset( $attributes['condition'] ) ) {
+				$_product->condition = self::get_field( $attributes['condition'], $product );
+			}
+			$_product->identifier_exists = self::get_field( 'meta__cr_identifier_exists', $product );
 			$_product->product_type = '';
 			$_product->google_product_category = '';
 			$category_ids = $product->get_category_ids();
@@ -664,7 +794,7 @@ class CR_Google_Shopping_Prod_Feed {
 			$_product->item_group_id = '';
 			if( $_product->parent_variable ) {
 				if( is_array( $identifiers ) && isset( $identifiers['pid'] ) ) {
-					$_product->item_group_id = CR_Google_Shopping_Prod_Feed::get_field( $identifiers['pid'], $_product->parent_variable );
+					$_product->item_group_id = self::get_field( $identifiers['pid'], $_product->parent_variable );
 					if( ! $_product->item_group_id ) {
 						$_product->item_group_id = $_product->parent_variable->get_id();
 					}
@@ -710,7 +840,12 @@ class CR_Google_Shopping_Prod_Feed {
 		$this->cron_options['current'] = $this->cron_options['offset'];
 		$this->cron_options['offset'] = $this->cron_options['offset'] + $this->cron_options['limit'];
 		$this->cron_options['total'] = $total_products;
-		update_option( 'ivole_product_feed_cron', $this->cron_options );
+		$cron_options_to_save = $this->cron_options;
+		// WPML compatibility for creation of XML feeds in multiple languages
+		if ( $this->language ) {
+			$cron_options_to_save = $this->lang_cron_options( $this->cron_options );
+		}
+		update_option( 'ivole_product_feed_cron', $cron_options_to_save );
 
 		return $products;
 	}
@@ -734,26 +869,29 @@ class CR_Google_Shopping_Prod_Feed {
 		return array( 'length' => $length, 'path' => $path, 'google' => $google );
 	}
 
-	/**
-	* Returns true if Google Shopping Reviews XML feed is enabled
-	*
-	* @since 3.47
-	*
-	* @return bool
-	*/
 	public function is_enabled() {
 		return ( get_option( 'ivole_product_feed', 'no' ) === 'yes' );
 	}
 
-	/**
-	* Schedules the job to generate the feed
-	*
-	* @since 3.47
-	*/
 	public function activate() {
 		// Check to ensure that the wp-content/uploads/cr directory exists
 		if ( ! is_dir( IVOLE_CONTENT_DIR ) ) {
 			@mkdir( IVOLE_CONTENT_DIR, 0755 );
+		}
+		// WPML compatibility
+		if ( has_filter( 'wpml_active_languages' ) ) {
+			$languages = apply_filters( 'wpml_active_languages', null, array( 'skip_missing' => 1 ) );
+			if ( $languages && is_array( $languages ) ) {
+				foreach ( $languages as $lang ) {
+					if ( isset( $lang['language_code'] ) ) {
+						$language_specific_dir = IVOLE_CONTENT_DIR . '/' . $lang['language_code'];
+						if ( ! is_dir( $language_specific_dir ) ) {
+							// create folders for each language
+							@mkdir( $language_specific_dir, 0755 );
+						}
+					}
+				}
+			}
 		}
 
 		$this->deactivate();
@@ -769,19 +907,21 @@ class CR_Google_Shopping_Prod_Feed {
 		}
 	}
 
-	/**
-	* Stops the generation of the feed and deletes the feed file
-	*
-	* @since 3.47
-	*/
 	public function deactivate() {
-		if ( wp_next_scheduled( 'cr_generate_prod_feed_chunk' ) ) wp_clear_scheduled_hook( 'cr_generate_prod_feed_chunk' );
-		if ( wp_next_scheduled( 'cr_generate_prod_feed' ) ) wp_clear_scheduled_hook( 'cr_generate_prod_feed' );
+		if ( $this->language ) {
+			if ( wp_next_scheduled( 'cr_generate_prod_feed_chunk', array( $this->language ) ) ) {
+				wp_clear_scheduled_hook( 'cr_generate_prod_feed_chunk', array( $this->language ) );
+			}
+		} else {
+			if ( wp_next_scheduled( 'cr_generate_prod_feed_chunk', array( '' ) ) ) {
+				wp_clear_scheduled_hook( 'cr_generate_prod_feed_chunk', array( '' ) );
+			}
+		}
+		if ( wp_next_scheduled( 'cr_generate_prod_feed' ) ) {
+			wp_clear_scheduled_hook( 'cr_generate_prod_feed' );
+		}
 
-		$this->cron_options['offset'] = 0;
-		$this->cron_options['started'] = false;
-		$this->cron_options['total'] = 0;
-		update_option('ivole_product_feed_cron', $this->cron_options);
+		delete_option( 'ivole_product_feed_cron' );
 
 		if ( file_exists( $this->file_path ) ) {
 			@unlink( $this->file_path );
@@ -802,41 +942,47 @@ class CR_Google_Shopping_Prod_Feed {
 		$value = '';
 		switch ( $field_type ) {
 			case 'product':
-			$func = 'get_' . $field_key;
-			$temp = $product->$func();
-			if( $temp ) {
-				$value = $temp;
-			}
-			break;
+				$func = 'get_' . $field_key;
+				$temp = $product->$func();
+				if ( $temp ) {
+					$value = $temp;
+				}
+				break;
 			case 'attribute':
-			$temp = $product->get_attribute( $field_key );
-			if( $temp ) {
-				$value = $temp;
-			}
-			break;
+				$temp = $product->get_attribute( $field_key );
+				if ( $temp ) {
+					$value = $temp;
+				}
+				break;
 			case 'meta':
-			$temp = $product->get_meta( $field_key, true );
-			if( $temp ) {
-				$value = $temp;
-			}
-			break;
+				if ( '_global_unique_id' === $field_key ) {
+					$temp = $product->get_global_unique_id();
+				} else {
+					$temp = $product->get_meta( $field_key, true );
+				}
+				if ( $temp ) {
+					$value = $temp;
+				}
+				break;
 			case 'tags':
-			$temp = $product->get_tag_ids();
-			if( $temp && is_array( $temp ) && count( $temp ) > 0 ) {
-				$tag_name = get_term( $temp[0], 'product_tag' );
-				if( $tag_name && $tag_name->name ) {
-					$value = $tag_name->name;
+				$temp = $product->get_tag_ids();
+				if ( $temp && is_array( $temp ) && count( $temp ) > 0 ) {
+					$tag_name = get_term( $temp[0], 'product_tag' );
+					if ( $tag_name && $tag_name->name ) {
+						$value = $tag_name->name;
+					}
 				}
-			}
-			break;
+				break;
 			case 'terms':
-			$temp = get_the_terms( $product->get_id(), $field_key );
-			if( $temp && !is_wp_error( $temp ) && is_array( $temp ) ) {
-				if( 0 < count( $temp ) ) {
-					$value = $temp[0]->name;
+				$temp = get_the_terms( $product->get_id(), $field_key );
+				if ( $temp && !is_wp_error( $temp ) && is_array( $temp ) ) {
+					if ( 0 < count( $temp ) ) {
+						$value = $temp[0]->name;
+					}
 				}
-			}
-			break;
+				break;
+			default:
+				break;
 		}
 
 		return strval( $value );
@@ -906,6 +1052,23 @@ class CR_Google_Shopping_Prod_Feed {
 		}
 
 		return $location;
+	}
+
+	private function lang_cron_options( $cron_options ) {
+		$ret = array();
+		$ret['started'] = false;
+		$ret['offset'] = 0;
+		$ret['limit'] = $this->default_limit;
+		$ret['current'] = 0;
+		$ret['total'] = 0;
+		if ( isset( $cron_options['langs'] ) ) {
+			$ret['langs'] = $cron_options['langs'];
+		} else {
+			$ret['langs'] = array();
+		}
+		unset( $cron_options['langs'] );
+		$ret['langs'][$this->language] = $cron_options;
+		return $ret;
 	}
 
 }

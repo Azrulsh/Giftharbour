@@ -26,11 +26,15 @@ class CR_Wtsap {
 		$this->replace['site-title'] = Ivole_Email::get_blogname();
 		$this->find['customer-first-name']  = '{customer_first_name}';
 		$this->find['customer-last-name'] = '{customer_last_name}';
+		$this->find['shipping-first-name'] = '{shipping_first_name}';
+		$this->find['shipping-last-name'] = '{shipping_last_name}';
 		$this->find['customer-name'] = '{customer_name}';
 		$this->find['order-id'] = '{order_id}';
 		$this->find['order-date'] = '{order_date}';
 		$this->find['list-products'] = '{list_products}';
 		$this->find['review-form'] = '{review_form}';
+		$this->find['coupon-code'] = '{coupon_code}';
+		$this->find['discount-amount'] = '{discount_amount}';
 
 		// fetch language - either from the plugin's option or from WordPress standard locale
 		if ( 'yes' !== get_option( 'ivole_verified_reviews', 'no' ) ) {
@@ -106,7 +110,49 @@ class CR_Wtsap {
 		$this->language = CR_Email_Func::cr_map_language( $this->language );
 	}
 
-	public function get_review_form( $order_id ) {
+	public function get_review_form( $order_id, $schedule ) {
+		$data_for_sending = $this->get_data_for_sending( $order_id, $schedule );
+
+		if ( 0 === $data_for_sending[0] ) {
+			$data = $data_for_sending[1];
+			$form_result = CR_Local_Forms::save_form(
+				$data['order']['id'],
+				array(
+					'firstname' => $data['customer']['firstname'],
+					'lastname' => $data['customer']['lastname'],
+					'email' => $data['email']['to'],
+				),
+				$data['form']['header'],
+				$data['form']['description'],
+				$data['order']['items'],
+				false,
+				$data['language'],
+				null
+			);
+
+			if ( 0 !== $form_result['code'] ) {
+				return array( 9, 'Error: ' . $form_result['text'] );
+			}
+
+			// create a message
+			$this->replace['review-form'] = esc_url( $form_result['text'] );
+			$message = $this->get_content();
+			$message = $this->replace_variables( $message );
+
+			// create a link
+			$link = self::$wame . $this->phone . '?text=' . urlencode( $message );
+
+			return array(
+				0,
+				$link,
+				$this->phone
+			);
+		} else {
+			return $data_for_sending;
+		}
+	}
+
+	public function get_data_for_sending( $order_id, $schedule ) {
 		$comment_required = get_option( 'ivole_form_comment_required', 'no' );
 		if( 'no' === $comment_required ) {
 			$comment_required = 0;
@@ -187,8 +233,13 @@ class CR_Wtsap {
 				}
 				$customer_first_name = $order->get_billing_first_name();
 				$customer_last_name = $order->get_billing_last_name();
+				// shipping name with a fallback to the billing name (e.g., virtual orders without a shipping address)
+				$shipping_first_name = $order->get_shipping_first_name();
+				$shipping_last_name = $order->get_shipping_last_name();
 				$this->replace['customer-first-name'] = $customer_first_name;
 				$this->replace['customer-last-name'] = $customer_last_name;
+				$this->replace['shipping-first-name'] = $shipping_first_name ? $shipping_first_name : $customer_first_name;
+				$this->replace['shipping-last-name'] = $shipping_last_name ? $shipping_last_name : $customer_last_name;
 				$this->replace['customer-name'] = $customer_first_name . ' ' . $customer_last_name;
 				$this->replace['order-id'] = $order->get_order_number();
 				$this->replace['order-date']   = date_i18n( wc_date_format(), strtotime( $order->get_date_created() ) );
@@ -204,7 +255,7 @@ class CR_Wtsap {
 				}
 				$this->phone = $order->get_billing_phone();
 				$this->phone_country = $billing_country;
-				if ( ! $this->phone ) {
+				if ( ! $this->phone && method_exists( $order, 'get_shipping_phone' ) ) {
 					$this->phone = $order->get_shipping_phone();
 					$this->phone_country = $shipping_country;
 				}
@@ -233,8 +284,8 @@ class CR_Wtsap {
 					$roles = $user->roles;
 					$intersection = array_intersect( $enabled_roles, $roles );
 					if( count( $intersection ) < 1 ){
-							//customer has no allowed roles
-							return array( 4, 'Error: customer does not have roles for which review reminders are enabled' );
+						//customer has no allowed roles
+						return array( 4, 'Error: customer does not have roles for which review reminders are enabled' );
 					}
 				}
 			} else {
@@ -251,9 +302,18 @@ class CR_Wtsap {
 
 			// check if customer phone number is valid
 			$vldtr = new CR_Phone_Vldtr();
+			$tmp_phone = $this->phone;
 			$this->phone = $vldtr->parse_phone_number( $this->phone, $this->phone_country );
 			if ( ! $this->phone ) {
-				return array( 6, 'Error: no valid phone numbers found in the order' );
+				return array(
+					6,
+					sprintf(
+						'Error: no valid phone numbers found in the order %1$s (%2$s, %3$s)',
+						$order_id,
+						$this->phone_country,
+						$tmp_phone
+					)
+				);
 			}
 
 			$secret_key = $order->get_meta( 'ivole_secret_key', true );
@@ -265,6 +325,18 @@ class CR_Wtsap {
 					// could not save the secret key to DB, so a customer will not be able to submit the review form
 					return array( 7, 'Error: could not update the order' );
 				}
+			}
+
+			// WPML integration
+			$ivole_language = get_option( 'ivole_language' );
+			if ( has_filter( 'wpml_default_language' ) ) {
+				$site_default_lang = apply_filters('wpml_default_language', NULL );
+				$site_current_lang = apply_filters( 'wpml_current_language', NULL );
+				do_action( 'wpml_switch_language', $site_default_lang );
+				$callback_url = get_rest_url( null, '/ivole/v1/review' );
+				do_action( 'wpml_switch_language', $site_current_lang );
+			} else {
+				$callback_url = get_rest_url( null, '/ivole/v1/review' );
 			}
 
 			$liveMode = get_option( 'ivole_verified_live_mode', false );
@@ -296,7 +368,10 @@ class CR_Wtsap {
 			 		'domain' => Ivole_Email::get_blogurl(),
 				 	'country' => apply_filters( 'woocommerce_get_base_location', get_option( 'woocommerce_default_country' ) ) ),
 				'email' => array(
-					'to' => $this->to
+					'to' => $this->to,
+					'subject' => 'WA',
+					'header' => 'WA',
+					'body' => 'WA'
 				),
 				'customer' => array(
 					'firstname' => $customer_first_name,
@@ -308,6 +383,10 @@ class CR_Wtsap {
 					'currency' => $order_currency,
 					'country' => $shipping_country,
 				 	'items' => CR_Email_Func::get_order_items2( $order, $order_currency )
+				),
+				'callback' => array(
+					'url' => $callback_url,
+					'key' => $secret_key
 				),
 				'form' => array(
 					'header' => $this->replace_variables( $this->form_header ),
@@ -326,59 +405,31 @@ class CR_Wtsap {
 					)
 				),
 				'language' => $this->language,
-				'liveMode' => $liveMode
+				'schedule' => $schedule,
+				'liveMode' => $liveMode,
+				'channel' => 'whatsapp',
+				'phone' => $this->phone,
+				'licenseKey' => strval( get_option( 'ivole_license_key', '' ) )
 			);
 			//check that array of items is not empty
 			if( 1 > count( $data['order']['items'] ) ) {
+				$order->add_order_note(
+					__( 'CR: A review invitation cannot be sent because the order does not contain any products for which review reminders are enabled in the settings.', 'customer-reviews-woocommerce' )
+				);
 				return array( 7, __( 'Error: the order does not contain any products for which review reminders are enabled in the settings.', 'customer-reviews-woocommerce' ) );
 			}
-			$is_test = false;
 		} else {
 			return array( 8, __( 'Error: invalid order ID', 'customer-reviews-woocommerce' ) );
 		}
 
-		$license = get_option( 'ivole_license_key', '' );
-		if( strlen( $license ) > 0 ) {
-			$data['licenseKey'] = $license;
-		}
-
-		$form_result = CR_Local_Forms::save_form(
-			$data['order']['id'],
-			array(
-				'firstname' => $data['customer']['firstname'],
-				'lastname' => $data['customer']['lastname'],
-				'email' => $data['email']['to'],
-			),
-			$data['form']['header'],
-			$data['form']['description'],
-			$data['order']['items'],
-			false,
-			$data['language'],
-			null
-		);
-
-		if ( 0 !== $form_result['code'] ) {
-			return array( 9, 'Error: ' . $form_result['text'] );
-		}
-
-		// create a message
-		$this->replace['review-form'] = esc_url( $form_result['text'] );
-		$message = $this->get_content();
-		$message = $this->replace_variables( $message );
-
-		// create a link
-		$link = self::$wame . $this->phone . '?text=' . urlencode( $message );
-
-		return array(
-			0,
-			$link,
-			$this->phone
-		);
+		return array( 0, $data );
 	}
 
 	public function get_test_form( $phone ) {
 		$this->replace['customer-first-name'] = __( 'Jane', 'customer-reviews-woocommerce' );
 		$this->replace['customer-last-name'] = __( 'Doe', 'customer-reviews-woocommerce' );
+		$this->replace['shipping-first-name'] = __( 'Jane', 'customer-reviews-woocommerce' );
+		$this->replace['shipping-last-name'] = __( 'Doe', 'customer-reviews-woocommerce' );
 		$this->replace['customer-name'] = $this->replace['customer-first-name'] . ' ' . $this->replace['customer-last-name'];
 		$this->replace['order-id'] = '12345';
 		$this->replace['order-date'] = date_i18n( wc_date_format(), strtotime( time() ) );
@@ -442,6 +493,343 @@ class CR_Wtsap {
 
 	public function replace_variables( $input ) {
 		return str_replace( $this->find, $this->replace, $input );
+	}
+
+	public function get_phone_number( $order_id ) {
+		if ( $order_id ) {
+
+			$order = wc_get_order( $order_id );
+			if ( ! $order  ) {
+				// if no order exists with the provided $order_id, then we cannot get the phone number
+				return array( 1, sprintf( __( 'Error: order %s does not exist', 'customer-reviews-woocommerce' ), $order_id ) );
+			}
+
+			$billing_country = apply_filters( 'woocommerce_get_base_location', get_option( 'woocommerce_default_country' ) );
+			$shipping_country = apply_filters( 'woocommerce_get_base_location', get_option( 'woocommerce_default_country' ) );
+
+			$temp_country = '';
+			if( method_exists( $order, 'get_billing_email' ) ) {
+				// Woocommerce version 3.0 or later
+				$temp_country = $order->get_billing_country();
+				if( strlen( $temp_country ) > 0 ) {
+					$billing_country = $temp_country;
+				}
+				$temp_country = $order->get_shipping_country();
+				if( strlen( $temp_country ) > 0 ) {
+					$shipping_country = $temp_country;
+				}
+				$this->phone = $order->get_billing_phone();
+				$this->phone_country = $billing_country;
+				if ( ! $this->phone && method_exists( $order, 'get_shipping_phone' ) ) {
+					$this->phone = $order->get_shipping_phone();
+					$this->phone_country = $shipping_country;
+				}
+			} else {
+				return array( 3, 'Error: old WooCommerce version, please update WooCommerce to the latest version' );
+			}
+
+			// check if customer phone number is valid
+			$vldtr = new CR_Phone_Vldtr();
+			$tmp_phone = $this->phone;
+			$this->phone = $vldtr->parse_phone_number( $this->phone, $this->phone_country );
+			if ( ! $this->phone ) {
+				return array(
+					6,
+					sprintf(
+						'Error: no valid phone numbers found in the order %1$s (%2$s, %3$s)',
+						$order_id,
+						$this->phone_country,
+						$tmp_phone
+					)
+				);
+			}
+
+			return array( 0, $this->phone );
+		}
+		return array( 7, 'Error: no order number provided' );
+	}
+
+	public function send_message( $order_id, $schedule ) {
+		$data_for_sending = $this->get_data_for_sending( $order_id, $schedule );
+
+		if ( 0 === $data_for_sending[0] ) {
+			$api_url = CR_Utils::cr_api_url() . '/v1/production/review-reminder';
+
+			$data_string = json_encode( $data_for_sending[1] );
+			$ch = curl_init();
+			curl_setopt( $ch, CURLOPT_URL, $api_url );
+			curl_setopt( $ch, CURLOPT_RETURNTRANSFER, true );
+			curl_setopt( $ch, CURLOPT_CUSTOMREQUEST, "POST" );
+			curl_setopt( $ch, CURLOPT_POSTFIELDS, $data_string );
+			curl_setopt( $ch, CURLOPT_HTTPHEADER, array(
+				'Content-Type: application/json',
+				'Content-Length: ' . strlen( $data_string ) )
+			);
+			$result = curl_exec( $ch );
+			$result = json_decode( $result );
+			// error_log( print_r($result, true) );
+			if ( isset( $result->status ) && $result->status === 'OK' ) {
+				Ivole_Email::update_reminders_meta( $order_id, $schedule );
+				return array( 0, $result->status );
+			} else {
+				if ( isset( $result->details ) ) {
+					return array( 1, $result->details );
+				} else {
+					return array( 2, 'Unknown error' );
+				}
+			}
+		} else {
+			return $data_for_sending;
+		}
+	}
+
+	public function send_coupon( $customer_first_name, $customer_last_name, $customer_name, $coupon_code, $discount_string, $customer_email, $order_id, $order_date, $order_currency, $order, $discount_type, $discount_amount ) {
+		$billing_country = apply_filters( 'woocommerce_get_base_location', get_option( 'woocommerce_default_country' ) );
+		$shipping_country = apply_filters( 'woocommerce_get_base_location', get_option( 'woocommerce_default_country' ) );
+
+		if ( $order && method_exists( $order, 'get_billing_phone' ) ) {
+			$temp_country = $order->get_billing_country();
+			if( strlen( $temp_country ) > 0 ) {
+				$billing_country = $temp_country;
+			}
+			$temp_country = $order->get_shipping_country();
+			if( strlen( $temp_country ) > 0 ) {
+				$shipping_country = $temp_country;
+			}
+			$this->phone = $order->get_billing_phone();
+			$this->phone_country = $billing_country;
+			if ( ! $this->phone && method_exists( $order, 'get_shipping_phone' ) ) {
+				$this->phone = $order->get_shipping_phone();
+				$this->phone_country = $shipping_country;
+			}
+			// check if customer phone number is valid
+			$vldtr = new CR_Phone_Vldtr();
+			$this->phone = $vldtr->parse_phone_number( $this->phone, $this->phone_country );
+			if ( ! $this->phone ) {
+				return array(
+					6,
+					'Error: no valid phone numbers found in the order'
+				);
+			}
+		} else {
+			return;
+		}
+
+		$data = array(
+			'token' => '164592f60fbf658711d47b2f55a1bbba',
+			'shop' => array(
+				"name" => Ivole_Email::get_blogname(),
+				'domain' => Ivole_Email::get_blogurl(),
+				'country' => apply_filters( 'woocommerce_get_base_location', get_option( 'woocommerce_default_country' ) )
+			),
+			'email' => array(
+				'to' => $customer_email,
+				'subject' => 'WA',
+				'header' => 'WA',
+				'body' => 'WA'
+			),
+			'customer' => array(
+				'firstname' => $customer_first_name,
+				'lastname' => $customer_last_name
+			),
+			'order' => array(
+				'id' => strval( $order_id ),
+				'date' => $order_date,
+				'currency' => $order_currency,
+				'country' => $shipping_country,
+				'items' => CR_Email_Func::get_order_items2( $order, $order_currency )
+			),
+			'discount' => array(
+				'type' => $discount_type,
+				'amount' => $discount_amount,
+				'code' => $coupon_code
+			),
+			'language' => $this->language,
+			'channel' => 'whatsapp',
+			'phone' => $this->phone,
+			'licenseKey' => strval( get_option( 'ivole_license_key', '' ) )
+		);
+
+		$api_url = CR_Utils::cr_api_url() . '/v1/production/review-discount';
+
+		$data_string = json_encode( $data );
+		// error_log( print_r($data_string, true) );
+		$ch = curl_init();
+		curl_setopt( $ch, CURLOPT_URL, $api_url );
+		curl_setopt( $ch, CURLOPT_RETURNTRANSFER, true );
+		curl_setopt( $ch, CURLOPT_CUSTOMREQUEST, "POST" );
+		curl_setopt( $ch, CURLOPT_POSTFIELDS, $data_string );
+		curl_setopt( $ch, CURLOPT_HTTPHEADER, array(
+			'Content-Type: application/json',
+			'Content-Length: ' . strlen( $data_string ) )
+		);
+		$result = curl_exec( $ch );
+		$result = json_decode( $result );
+		// error_log( print_r($result, true) );
+		if( isset( $result->status ) && $result->status === 'OK' ) {
+			return array(
+				0,
+				sprintf(
+					__( 'Discount coupon %s has been successfully sent to the customer by WhatsApp.', 'customer-reviews-woocommerce' ),
+					$coupon_code
+				)
+			);
+		} else {
+			if ( isset( $result->details ) ) {
+				return array(
+					1,
+					sprintf(
+						__( 'An error occurred when sending the discount coupon %1$s to the customer by WhatsApp. Error: %2$s.', 'customer-reviews-woocommerce' ),
+						$coupon_code,
+						$result->details
+					)
+				);
+			} else {
+				return array(
+					2,
+					sprintf(
+						__( 'An error occurred when sending the discount coupon %s to the customer by WhatsApp.', 'customer-reviews-woocommerce' ),
+						$coupon_code
+					)
+				);
+			}
+		}
+	}
+
+	public function send_test( $phone, $test_type, $media_count, $country ) {
+		// some dummy information for tests
+		$this->replace['customer-first-name'] = __( 'Jane', 'customer-reviews-woocommerce' );
+		$this->replace['customer-last-name'] = __( 'Doe', 'customer-reviews-woocommerce' );
+		$this->replace['shipping-first-name'] = __( 'Jane', 'customer-reviews-woocommerce' );
+		$this->replace['shipping-last-name'] = __( 'Doe', 'customer-reviews-woocommerce' );
+		$this->replace['customer-name'] = __( 'Jane Doe', 'customer-reviews-woocommerce' );
+		//
+		$data = array(
+			'token' => '164592f60fbf658711d47b2f55a1bbba',
+			'shop' => array(
+				"name" => Ivole_Email::get_blogname(),
+				'domain' => Ivole_Email::get_blogurl()
+			),
+			'email' => array(
+				'to' => 'watest@cusrev.com',
+				'subject' => 'WA',
+				'header' => 'WA',
+				'body' => 'WA'
+			),
+			'customer' => array(
+				'firstname' => __( 'Jane', 'customer-reviews-woocommerce' ),
+				'lastname' => __( 'Doe', 'customer-reviews-woocommerce' )
+			),
+			'order' => array(
+				'id' => '12345',
+				'date' => date_i18n( 'd.m.Y', time() ),
+				'currency' => get_woocommerce_currency(),
+				'country' => $country,
+				'items' => array(
+					array( 'id' => 1,
+						'name' => __( 'Item 1 Test', 'customer-reviews-woocommerce' ),
+						'price' => 15,
+						'image' => plugin_dir_url( dirname( dirname( __FILE__ ) ) ) . 'img/test-product-1.jpeg'
+					),
+					array( 'id' => 2,
+						'name' => __( 'Item 2 Test', 'customer-reviews-woocommerce' ),
+						'price' => 150,
+						'image' => plugin_dir_url( dirname( dirname( __FILE__ ) ) ) . 'img/test-product-2.jpeg'
+					)
+				)
+			),
+			'language' => $this->language,
+			'channel' => 'whatsapp',
+			'phone' => $phone,
+			'licenseKey' => strval( get_option( 'ivole_license_key', '' ) )
+		);
+
+		if ( 1 === $test_type ) {
+			// review for discount testing
+			$cpn = CR_Review_Discount_Settings::get_coupon_for_testing( $media_count, 'wa' );
+			if ( 0 !== $cpn['code'] ) {
+				return $cpn;
+			}
+			$this->replace['coupon-code'] = $cpn['coupon_code'];
+			$this->replace['discount-amount'] = ( $cpn['discount_string'] == "" ) ? '10' : $cpn['discount_string'];
+			//
+			$data['discount'] = array(
+				'type' => $cpn['discount_type'],
+				'amount' => $this->replace['discount-amount'],
+				'code' => $this->replace['coupon-code']
+			);
+		} else {
+			// review reminder testing
+			$comment_required = get_option( 'ivole_form_comment_required', 'no' );
+			if( 'no' === $comment_required ) {
+				$comment_required = 0;
+			} else {
+				$comment_required = 1;
+			}
+			$shop_rating = 'yes' === get_option( 'ivole_form_shop_rating', 'no' ) ? true : false;
+			$allowMedia = 'yes' === get_option( 'ivole_form_attach_media', 'no' ) ? true : false;
+			$ratingBar = 'star' === get_option( 'ivole_form_rating_bar', 'smiley' ) ? 'star' : 'smiley';
+			$geolocation = 'yes' === get_option( 'ivole_form_geolocation', 'no' ) ? true : false;
+			//
+			$data['form'] = array(
+				'header' => $this->replace_variables( $this->form_header ),
+				'description' => $this->replace_variables( $this->form_body ),
+				'commentRequired' => $comment_required,
+				'allowMedia' => $allowMedia,
+			 	'shopRating' => $shop_rating,
+			 	'ratingBar' => $ratingBar,
+			 	'geoLocation' => $geolocation
+			);
+		}
+
+		$api_url = CR_Utils::cr_api_url() . '/v1/production/test-email';
+
+		$data_string = json_encode( $data );
+		// error_log( print_r($data_string, true) );
+		$ch = curl_init();
+		curl_setopt( $ch, CURLOPT_URL, $api_url );
+		curl_setopt( $ch, CURLOPT_RETURNTRANSFER, true );
+		curl_setopt( $ch, CURLOPT_CUSTOMREQUEST, "POST" );
+		curl_setopt( $ch, CURLOPT_POSTFIELDS, $data_string );
+		curl_setopt( $ch, CURLOPT_HTTPHEADER, array(
+			'Content-Type: application/json',
+			'Content-Length: ' . strlen( $data_string ) )
+		);
+		$result = curl_exec( $ch );
+		$result = json_decode( $result );
+		// error_log( print_r($result, true) );
+		if ( isset( $result->status ) && $result->status === 'OK' ) {
+			return array(
+				0,
+				sprintf(
+					__( 'A test message has been successfully sent by WhatsApp to %s.', 'customer-reviews-woocommerce' ),
+					$phone
+				)
+			);
+		} else {
+			if ( isset( $result->error ) && $result->error ) {
+				if ( isset( $result->details ) ) {
+					$error_msg = sprintf(
+						__( 'An error occurred when sending a test message by WhatsApp: %1$s; %2$s', 'customer-reviews-woocommerce' ),
+						$result->error,
+						$result->details
+					);
+				} else {
+					$error_msg = sprintf(
+						__( 'An error occurred when sending a test message by WhatsApp: %s', 'customer-reviews-woocommerce' ),
+						$result->error
+					);
+				}
+				return array(
+					1,
+					$error_msg
+				);
+			}
+			return array(
+				2,
+				__( 'An error occurred when sending a test message by WhatsApp.', 'customer-reviews-woocommerce' )
+			);
+		}
 	}
 
 }

@@ -1,6 +1,6 @@
 {
 	"$schema": "https://schemas.wp.org/trunk/block.json",
-	"apiVersion": 2,
+	"apiVersion": 3,
 	"name": "cusrev/reviews-grid",
 	"version": "1.0.0",
 	"title": "Reviews Grid",
@@ -21,6 +21,10 @@
 			"default": 0
 		},
 		"min_chars": {
+			"type": "number",
+			"default": 0
+		},
+		"max_chars": {
 			"type": "number",
 			"default": 0
 		},
@@ -49,6 +53,14 @@
 			"type": "boolean",
 			"default": false
 		},
+		"add_review": {
+			"type": "boolean",
+			"default": false
+		},
+		"schema_markup": {
+			"type": "boolean",
+			"default": false
+		},
 		"sort_by": {
 			"type": "string",
 			"default": "date",
@@ -68,6 +80,10 @@
 			"default": []
 		},
 		"product_tags": {
+			"type": "array",
+			"default": []
+		},
+		"tag_ids": {
 			"type": "array",
 			"default": []
 		},
@@ -93,10 +109,10 @@
 		},
 		"color_stars": {
 			"type": "string",
-			"default": "#FFD707"
+			"default": "#FFBC00"
 		}
 	},
 	"textdomain": "customer-reviews-woocommerce",
 	"editorScript": "file:./index.js",
-	"editorStyle": "file:./index.css"
+	"editorStyle": "file:./style-index.css"
 }

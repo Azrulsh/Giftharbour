@@ -15,7 +15,11 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 
 		public function __construct( $template_name ) {
 			$this->name = $template_name;
-			$this->template_base = dirname( dirname( dirname( __FILE__ ) ) ) . '/templates/';
+			$this->template_base = apply_filters(
+				'cr_settings_email_template_base',
+				dirname( dirname( dirname( __FILE__ ) ) ) . '/templates/',
+				$this->name
+			);
 		}
 
 		public function get_title() {
@@ -33,7 +37,7 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 				default:
 					break;
 			}
-			return $title;
+			return apply_filters( 'cr_settings_email_template_title', $title, $this->name );
 		}
 
 		public function get_description() {
@@ -51,7 +55,7 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 				default:
 					break;
 			}
-			return $description;
+			return apply_filters( 'cr_settings_email_template_description', $description, $this->name );
 		}
 
 		public function is_enabled() {
@@ -61,7 +65,16 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 					$enabled = 'yes' === get_option( 'ivole_enable', 'no' ) ? true : false;
 					break;
 				case 'review_discount':
-					$enabled = 'yes' === get_option( 'ivole_coupon_enable', 'no' ) ? true : false;
+					$coupon_enable_option = CR_Review_Discount_Settings::get_review_discounts();
+					foreach( $coupon_enable_option as $coupon_enable ) {
+						if (
+							'email' === $coupon_enable['channel'] &&
+							$coupon_enable['enabled']
+						) {
+							$enabled = true;
+							break;
+						}
+					}
 					break;
 				case 'qna_reply':
 					$enabled = 'yes' === get_option( 'ivole_qna_email_reply', 'no' ) ? true : false;
@@ -69,7 +82,7 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 				default:
 					break;
 			}
-			return $enabled;
+			return apply_filters( 'cr_settings_email_template_enabled', $enabled, $this->name );
 		}
 
 		public function get_subject() {
@@ -84,11 +97,46 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 				case 'qna_reply':
 					$subject = get_option( 'ivole_email_subject_' . $this->name, 'New Response to Your Question about {product_name}' );
 					break;
-
 				default:
 					break;
 			}
-			return $subject;
+			return apply_filters( 'cr_settings_email_template_subject', $subject, $this->name );
+		}
+
+		public function get_heading() {
+			$heading = '';
+			switch( $this->name ) {
+				case 'review_reminder':
+					$heading = get_option( 'ivole_email_heading', __( 'How did we do?', 'customer-reviews-woocommerce' ) );
+					break;
+				case 'review_discount':
+					$heading = get_option( 'ivole_email_heading_coupon', __( 'Thank You for Leaving a Review', 'customer-reviews-woocommerce' ) );
+					break;
+				case 'qna_reply':
+					$heading = get_option( 'ivole_email_heading_' . $this->name, 'New Response to Your Question' );
+					break;
+				default:
+					break;
+			}
+			return apply_filters( 'cr_settings_email_template_heading', $heading, $this->name );
+		}
+
+		public function get_body() {
+			$body = '';
+			switch( $this->name ) {
+				case 'review_reminder':
+					$body = get_option( 'ivole_email_body', Ivole_Email::$default_body );
+					break;
+				case 'review_discount':
+					$body = get_option( 'ivole_email_body_coupon', Ivole_Email::$default_body_coupon );
+					break;
+				case 'qna_reply':
+					$body = get_option( 'ivole_email_body_' . $this->name, CR_Qna_Email::$qna_reply_def_body );
+					break;
+				default:
+					break;
+			}
+			return apply_filters( 'cr_settings_email_template_body', $body, $this->name );
 		}
 
 		public function get_from() {
@@ -97,18 +145,7 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 			switch( $this->name ) {
 				case 'review_reminder':
 				case 'review_discount':
-					$from = get_option( 'ivole_email_from', '' );
-					$from_name = get_option( 'ivole_email_from_name', Ivole_Email::get_blogname() );
-					if( 0 < strlen( $from_name ) && 0 < strlen( $from ) ) {
-						$from = $from_name . ' <' . $from . '>';
-					}
-					if( 0 === strlen( $from ) ) {
-						if( 'cr' === get_option( 'ivole_mailer_review_reminder', 'wp' ) ) {
-							$from = Ivole_Email::get_blogname() . ' via CR <feedback@cusrev.com>';
-						} else {
-							$from = Ivole_Email::get_blogname() . ' <' . apply_filters( 'wp_mail_from', get_option( 'admin_email' ) ) . '>';
-						}
-					}
+					$from = self::get_from_address();
 					break;
 				case 'qna_reply':
 					$from = get_option( 'ivole_email_from_' . $this->name, apply_filters( 'wp_mail_from', get_option( 'admin_email' ) ) );
@@ -123,12 +160,17 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 				default:
 					break;
 			}
-			return $from;
+			return apply_filters( 'cr_settings_email_template_from', $from, $this->name );
 		}
 
 		public function get_theme_template_file() {
-			$template = $this->get_template_file_name();
-			return get_stylesheet_directory() . '/' . apply_filters( 'cr_template_directory', 'customer-reviews-woocommerce', $template ) . '/' . $template;
+			$file_name = $this->get_template_file_name();
+			$template_file = get_stylesheet_directory() .
+				'/' .
+				apply_filters( 'cr_template_directory', 'customer-reviews-woocommerce', $file_name ) .
+				'/' .
+				$file_name;
+			return $template_file;
 		}
 
 		public function get_template_file_name() {
@@ -146,11 +188,19 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 				default:
 					break;
 			}
-			return $template;
+			return apply_filters( 'cr_settings_email_file_name', $template, $this->name );
 		}
 
 		private function init_fields() {
-			if( 'review_reminder' === $this->name || 'review_discount' === $this->name ) {
+			if (
+				in_array(
+					$this->name,
+					apply_filters(
+						'cr_settings_email_mailer_id',
+						array( 'review_reminder', 'review_discount' )
+					)
+				)
+			) {
 				$this->mailer = get_option( 'ivole_mailer_review_reminder', 'wp' );
 			} else {
 				$this->mailer = get_option( 'ivole_mailer_' . $this->name, 'wp' );
@@ -163,14 +213,11 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 			switch( $this->name ) {
 				case 'review_reminder':
 				case 'review_discount':
-					if( $verified ) {
-						$options = array(
-							'cr' => __( 'CusRev (AWS SES)', 'customer-reviews-woocommerce' )
-						);
-					} else {
-						$options = array(
-							'wp' => __( 'WordPress Default', 'customer-reviews-woocommerce' )
-						);
+					$options = array(
+						'wp' => __( 'WordPress Default', 'customer-reviews-woocommerce' )
+					);
+					if ( $verified ) {
+						$options['cr'] = __( 'CusRev (AWS SES)', 'customer-reviews-woocommerce' );
 					}
 					break;
 				case 'qna_reply':
@@ -179,8 +226,10 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 					);
 					break;
 				default:
+					$options = array();
 					break;
 			}
+			$options = apply_filters( 'cr_settings_email_mailer_options', $options, $this->name, $verified );
 			$this->fields[5] = array(
 				'title'    => __( 'Mailer', 'customer-reviews-woocommerce' ),
 				'type'     => 'select',
@@ -196,16 +245,15 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 
 			// From Name
 			switch( $this->name ) {
-				case 'review_reminder':
-				case 'review_discount':
-					$id = 'ivole_email_from_name';
-					$type = $verified ? 'email_from_name' : 'text';
-					break;
 				case 'qna_reply':
 					$id = 'ivole_email_from_name_' . $this->name;
 					$type = 'text';
 					break;
+				case 'review_reminder':
+				case 'review_discount':
 				default:
+					$id = 'ivole_email_from_name';
+					$type = ( 'cr' === $this->mailer ) ? 'email_from_name' : 'text';
 					break;
 			}
 			$this->fields[10] = array(
@@ -221,16 +269,15 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 
 			// From Email
 			switch( $this->name ) {
-				case 'review_reminder':
-				case 'review_discount':
-					$id = 'ivole_email_from';
-					$type = $verified ? 'email_from' : 'email';
-					break;
 				case 'qna_reply':
 					$id = 'ivole_email_from_' . $this->name;
 					$type = 'email';
 					break;
+				case 'review_reminder':
+				case 'review_discount':
 				default:
+					$id = 'ivole_email_from';
+					$type = ( 'cr' === $this->mailer ) ? 'email_from' : 'email';
 					break;
 			}
 			$this->fields[15] = array(
@@ -269,24 +316,31 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 			}
 
 			// Reply-To
-			if( 'review_reminder' === $this->name || 'review_discount' === $this->name ) {
+			if (
+				in_array(
+					$this->name,
+					apply_filters(
+						'cr_settings_email_reply_to',
+						array( 'review_reminder', 'review_discount' )
+					)
+				)
+			) {
 				switch( $this->name ) {
-					case 'review_reminder':
-						$id = 'ivole_email_replyto';
-						$desc = __( 'Add a Reply-To address for emails with reminders. If customers decide to reply to automatic emails, their replies will be sent to this address. It is recommended to use an email address associated with the domain of your site. If you use a free email address (e.g., Gmail or Hotmail), it will increase probability of emails being marked as SPAM.', 'customer-reviews-woocommerce' );
-						break;
 					case 'review_discount':
 						$id = 'ivole_coupon_email_replyto';
 						$desc = __( 'Add a Reply-To address for emails with discount coupons. If customers decide to reply to automatic emails, their replies will be sent to this address.', 'customer-reviews-woocommerce' );
 						break;
+					case 'review_reminder':
 					default:
+						$id = 'ivole_email_replyto';
+						$desc = __( 'Add a Reply-To address for emails with reminders. If customers decide to reply to automatic emails, their replies will be sent to this address. It is recommended to use an email address associated with the domain of your site. If you use a free email address (e.g., Gmail or Hotmail), it will increase probability of emails being marked as SPAM.', 'customer-reviews-woocommerce' );
 						break;
 				}
 				$this->fields[25] = array(
 					'title'    => __( '"Reply-To" address', 'customer-reviews-woocommerce' ),
 					'type'     => 'email',
 					'desc'     => $desc,
-					'default'  => get_option( 'admin_email' ),
+					'default'  => apply_filters( 'wp_mail_from', get_option( 'admin_email' ) ),
 					'id'       => $id,
 					'class' => 'cr-admin-settings-wide-text',
 					'desc_tip' => true,
@@ -295,12 +349,20 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 			}
 
 			// Email for notifications
-			if( 'review_reminder' === $this->name ) {
+			if (
+				in_array(
+					$this->name,
+					apply_filters(
+						'cr_settings_email_bcc',
+						array( 'review_reminder' )
+					)
+				)
+			) {
 				$this->fields[30] = array(
 					'title'    => __( 'Email for Notifications', 'customer-reviews-woocommerce' ),
 					'type'     => 'email',
 					'desc'     => __( 'Specify an email to receive notifications about new reviews and errors. It is recommended to provide an email address that you regularly check.', 'customer-reviews-woocommerce' ),
-					'default'  => get_option( 'admin_email' ),
+					'default'  => apply_filters( 'wp_mail_from', get_option( 'admin_email' ) ),
 					'id'       => 'ivole_email_bcc',
 					'desc_tip' => true,
 					'class' => 'cr-admin-settings-wide-text',
@@ -323,6 +385,8 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 					$default = 'New Response to Your Question about {product_name}';
 					break;
 				default:
+					$id = '';
+					$default = '';
 					break;
 			}
 			$this->fields[35] = array(
@@ -330,10 +394,10 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 				'type' => 'text',
 				'desc_tip' => true,
 				'desc' => __( 'Subject of the email that will be sent to customers.', 'customer-reviews-woocommerce' ),
-				'default' => $default,
+				'default' => apply_filters( 'cr_settings_email_subject_default', $default, $this->name ),
 				'autoload' => false,
 				'class' => 'cr-admin-settings-wide-text',
-				'id' => $id,
+				'id' => apply_filters( 'cr_settings_email_subject_id', $id, $this->name ),
 			);
 
 			// Email Heading
@@ -351,6 +415,8 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 					$default = 'New Response to Your Question';
 					break;
 				default:
+					$id = '';
+					$default = '';
 					break;
 			}
 			$this->fields[40] = array(
@@ -358,10 +424,10 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 				'type' => 'text',
 				'desc_tip' => true,
 				'desc' => __( 'Heading of the email that will be sent to customers.', 'customer-reviews-woocommerce' ),
-				'default' => $default,
+				'default' => apply_filters( 'cr_settings_email_heading_default', $default, $this->name ),
 				'autoload' => false,
 				'class' => 'cr-admin-settings-wide-text',
-				'id' => $id,
+				'id' => apply_filters( 'cr_settings_email_heading_id', $id, $this->name ),
 			);
 
 			// Email Body
@@ -373,6 +439,8 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 						'<code>{site_title}</code> - ' . __( 'The title of your WordPress website.', 'customer-reviews-woocommerce' ),
 						'<code>{customer_first_name}</code> - ' . __( 'The first name of the customer who purchased from your store.', 'customer-reviews-woocommerce' ),
 						'<code>{customer_last_name}</code> - ' . __( 'The last name of the customer who purchased from your store.', 'customer-reviews-woocommerce' ),
+						'<code>{shipping_first_name}</code> - ' . __( 'The first name from the shipping address of the order. If the order has no shipping address, the billing first name is used instead.', 'customer-reviews-woocommerce' ),
+						'<code>{shipping_last_name}</code> - ' . __( 'The last name from the shipping address of the order. If the order has no shipping address, the billing last name is used instead.', 'customer-reviews-woocommerce' ),
 						'<code>{customer_name}</code> - ' . __( 'The full name of the customer who purchased from your store.', 'customer-reviews-woocommerce' ),
 						'<code>{order_id}</code> - ' . __( 'The order number for the purchase.', 'customer-reviews-woocommerce' ),
 						'<code>{order_date}</code> - ' . __( 'The date that the order was made.', 'customer-reviews-woocommerce' ),
@@ -386,6 +454,8 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 						'<code>{site_title}</code> - ' . __( 'The title of your WordPress website.', 'customer-reviews-woocommerce' ),
 						'<code>{customer_first_name}</code> - ' . __( 'The first name of the customer who purchased from your store.', 'customer-reviews-woocommerce' ),
 						'<code>{customer_last_name}</code> - ' . __( 'The last name of the customer who purchased from your store.', 'customer-reviews-woocommerce' ),
+						'<code>{shipping_first_name}</code> - ' . __( 'The first name from the shipping address of the order. If the order has no shipping address, the billing first name is used instead.', 'customer-reviews-woocommerce' ),
+						'<code>{shipping_last_name}</code> - ' . __( 'The last name from the shipping address of the order. If the order has no shipping address, the billing last name is used instead.', 'customer-reviews-woocommerce' ),
 						'<code>{customer_name}</code> - ' . __( 'The full name of the customer who purchased from your store.', 'customer-reviews-woocommerce' ),
 						'<code>{coupon_code}</code> - ' . __( 'The code of coupon for discount.', 'customer-reviews-woocommerce' ),
 						'<code>{discount_amount}</code> - ' . __( 'Amount of the coupon (e.g., $10 or 11% depending on type of the coupon).', 'customer-reviews-woocommerce' )
@@ -393,7 +463,7 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 					break;
 				case 'qna_reply':
 					$id = 'ivole_email_body_' . $this->name;
-					$default = "Hi {customer_name},\n\n{user_name} responded to your question about <b>{product_name}</b>. Here is a copy of their response:\n\n<i>{answer}</i>\n\nYou can view <b>{product_name}</b> here:\n\n{product_button}\n\nBest wishes,\n{site_title} Team";
+					$default = CR_Qna_Email::$qna_reply_def_body;
 					$variables = array(
 						'<code>{site_title}</code> - ' . __( 'The title of your WordPress website.', 'customer-reviews-woocommerce' ),
 						'<code>{customer_name}</code> - ' . __( 'The full name of the customer who purchased from your store.', 'customer-reviews-woocommerce' ),
@@ -404,21 +474,32 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 					);
 					break;
 				default:
+					$id = '';
+					$default = '';
+					$variables = array();
 					break;
 			}
 			$this->fields[45] = array(
 				'title'    => __( 'Email Body', 'customer-reviews-woocommerce' ),
 				'type'     => 'htmltext',
 				'desc'     => __( 'Body of the email that will be sent to customers.', 'customer-reviews-woocommerce' ),
-				'id'       => $id,
+				'id'       => apply_filters( 'cr_settings_email_body_id', $id, $this->name ),
 				'desc_tip' => true,
-				'default' => $default,
+				'default' => apply_filters( 'cr_settings_email_body_default', $default, $this->name ),
 				'autoload' => false,
-				'variables' => $variables
+				'variables' => apply_filters( 'cr_settings_email_body_variables', $variables, $this->name ),
 			);
 
 			// Email Footer
-			if( 'review_reminder' === $this->name ) {
+			if (
+				in_array(
+					$this->name,
+					apply_filters(
+						'cr_settings_email_footer',
+						array( 'review_reminder' )
+					)
+				)
+			) {
 				if( 'wp' === $this->mailer ) {
 					$default = 'This email was sent by {site_title}.';
 					$type = 'textarea';
@@ -441,46 +522,78 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 			}
 
 			// Email Colors
-			if( 'review_reminder' === $this->name || 'review_discount' === $this->name ) {
+			if (
+				in_array(
+					$this->name,
+					apply_filters(
+						'cr_settings_email_colors',
+						array( 'review_reminder', 'review_discount', 'qna_reply' )
+					)
+				)
+			) {
 				switch( $this->name ) {
 					case 'review_reminder':
 						$id = 'ivole_email_color_bg';
 						$desc = __( 'Background color for heading of the email and review button.', 'customer-reviews-woocommerce' );
+						$class = 'cr_email_color_bg';
 						break;
 					case 'review_discount':
 						$id = 'ivole_email_coupon_color_bg';
 						$desc = __( 'Background color for heading of the email.', 'customer-reviews-woocommerce' );
+						$class = 'cr_email_coupon_color_bg';
+						break;
+					case 'qna_reply':
+						$id = 'ivole_email_qna_color_bg';
+						$desc = __( 'Background color for the Q&A reply email header and action button.', 'customer-reviews-woocommerce' );
+						$class = 'cr_email_qna_color_bg';
 						break;
 					default:
+						$id = '';
+						$desc = '';
+						$class = '';
 						break;
 				}
 				$this->fields[55] = array(
 					'title'    => __( 'Email Color 1', 'customer-reviews-woocommerce' ),
 					'type'     => 'text',
-					'id'       => $id,
+					'id'       => apply_filters( 'cr_settings_email_color_1_id', $id, $this->name ),
 					'default'  => '#0f9d58',
-					'desc'     => $desc,
-					'desc_tip' => true
+					'desc'     => apply_filters( 'cr_settings_email_color_1_desc', $desc, $this->name ),
+					'desc_tip' => true,
+					'autoload' => false,
+					'class'    => apply_filters( 'cr_settings_email_color_1_class', $class, $this->name )
 				);
 				switch( $this->name ) {
 					case 'review_reminder':
 						$id = 'ivole_email_color_text';
 						$desc = __( 'Text color for heading of the email and review button.', 'customer-reviews-woocommerce' );
+						$class = 'cr_email_color_text';
 						break;
 					case 'review_discount':
 						$id = 'ivole_email_coupon_color_text';
 						$desc = __( 'Text color for heading of the email.', 'customer-reviews-woocommerce' );
+						$class = 'cr_email_coupon_color_text';
+						break;
+					case 'qna_reply':
+						$id = 'ivole_email_qna_color_text';
+						$desc = __( 'Text color for the Q&A reply email header and action button.', 'customer-reviews-woocommerce' );
+						$class = 'cr_email_qna_color_text';
 						break;
 					default:
+						$id = '';
+						$desc = '';
+						$class = '';
 						break;
 				}
 				$this->fields[60] = array(
 					'title'    => __( 'Email Color 2', 'customer-reviews-woocommerce' ),
 					'type'     => 'text',
-					'id'       => $id,
+					'id'       => apply_filters( 'cr_settings_email_color_2_id', $id, $this->name ),
 					'default'  => '#ffffff',
-					'desc'     => $desc,
-					'desc_tip' => true
+					'desc'     => apply_filters( 'cr_settings_email_color_2_desc', $desc, $this->name ),
+					'desc_tip' => true,
+					'autoload' => false,
+					'class'    => apply_filters( 'cr_settings_email_color_2_class', $class, $this->name )
 				);
 			}
 
@@ -524,7 +637,7 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 				'class' => $class
 			);
 
-			$this->fields = apply_filters( 'cr_settings_email_template', $this->fields, $this->name );
+			$this->fields = apply_filters( 'cr_settings_email_template', $this->fields, $this->name, $this->mailer );
 			ksort( $this->fields );
 		}
 
@@ -617,80 +730,45 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 						</div>
 				</div>
 				<?php
-				wc_enqueue_js(
-					"jQuery( 'select.email_type' ).on( 'change', function() {
-
-						var val = jQuery( this ).val();
-
-						jQuery( '.template_plain, .template_html' ).show();
-
-						if ( val != 'multipart' && val != 'html' ) {
-							jQuery('.template_html').hide();
-						}
-
-						if ( val != 'multipart' && val != 'plain' ) {
-							jQuery('.template_plain').hide();
-						}
-
-					}).trigger( 'change' );
-
-					var view = '" . esc_js( __( 'View template', 'customer-reviews-woocommerce' ) ) . "';
-					var hide = '" . esc_js( __( 'Hide template', 'customer-reviews-woocommerce' ) ) . "';
-
-					jQuery( 'a.toggle_editor' ).text( view ).on( 'click', function() {
-						var label = hide;
-
-						if ( jQuery( this ).closest(' .template' ).find( '.editor' ).is(':visible') ) {
-							var label = view;
-						}
-
-						jQuery( this ).text( label ).closest(' .template' ).find( '.editor' ).slideToggle();
-						return false;
-					} );
-
-					jQuery( 'a.delete_template' ).on( 'click', function() {
-						if ( window.confirm('" . esc_js( __( 'Are you sure you want to delete this template file?', 'customer-reviews-woocommerce' ) ) . "') ) {
-							return true;
-						}
-
-						return false;
-					});
-
-					jQuery( '.editor textarea' ).on( 'change', function() {
-						var name = jQuery( this ).attr( 'data-name' );
-
-						if ( name ) {
-							jQuery( this ).attr( 'name', name );
-						}
-					});"
-				);
 			}
 		}
 
 		public function save_fields() {
-			if( ! empty( $_POST ) && isset( $_POST['ivole_email_body'] ) ) {
-				if( empty( preg_replace( '#\s#isUu', '', html_entity_decode( $_POST['ivole_email_body'] ) ) ) ) {
+			if ( ! empty( $_POST ) && isset( $_POST['ivole_email_body'] ) ) {
+				if ( empty( preg_replace( '#\s#isUu', '', html_entity_decode( $_POST['ivole_email_body'] ) ) ) ) {
 					WC_Admin_Settings::add_error( __( '\'Email Body\' field cannot be empty', 'customer-reviews-woocommerce' ) );
 					$_POST['ivole_email_body'] = get_option( 'ivole_email_body' );
 				}
 			}
-			if( ! empty( $_POST ) && isset( $_POST['ivole_email_body_coupon'] ) ) {
-				if( empty( preg_replace( '#\s#isUu', '', html_entity_decode( $_POST['ivole_email_body_coupon'] ) ) ) ) {
+			if ( ! empty( $_POST ) && isset( $_POST['ivole_email_body_coupon'] ) ) {
+				if ( empty( preg_replace( '#\s#isUu', '', html_entity_decode( $_POST['ivole_email_body_coupon'] ) ) ) ) {
 					WC_Admin_Settings::add_error( __( '\'Email Body\' field cannot be empty', 'customer-reviews-woocommerce' ) );
 					$_POST['ivole_email_body_coupon'] = get_option( 'ivole_email_body_coupon' );
 				}
 			}
 			// validate colors (users sometimes remove # or provide invalid hex color codes)
 			if ( ! empty( $_POST ) && isset( $_POST['ivole_email_color_bg'] ) ) {
-				if( ! preg_match_all( '/#([a-f0-9]{3}){1,2}\b/i', $_POST['ivole_email_color_bg'] ) ) {
+				if ( ! preg_match_all( '/#([a-f0-9]{3}){1,2}\b/i', $_POST['ivole_email_color_bg'] ) ) {
 					$_POST['ivole_email_color_bg'] = '#0f9d58';
 				}
 			}
 			if ( ! empty( $_POST ) && isset( $_POST['ivole_email_color_text'] ) ) {
-				if( ! preg_match_all( '/#([a-f0-9]{3}){1,2}\b/i', $_POST['ivole_email_color_text'] ) ) {
+				if ( ! preg_match_all( '/#([a-f0-9]{3}){1,2}\b/i', $_POST['ivole_email_color_text'] ) ) {
 					$_POST['ivole_email_color_text'] = '#ffffff';
 				}
 			}
+			if ( ! empty( $_POST ) && isset( $_POST['ivole_email_qna_color_bg'] ) ) {
+				if ( ! preg_match_all( '/#([a-f0-9]{3}){1,2}\b/i', $_POST['ivole_email_qna_color_bg'] ) ) {
+					$_POST['ivole_email_qna_color_bg'] = '#0f9d58';
+				}
+			}
+			if ( ! empty( $_POST ) && isset( $_POST['ivole_email_qna_color_text'] ) ) {
+				if ( ! preg_match_all( '/#([a-f0-9]{3}){1,2}\b/i', $_POST['ivole_email_qna_color_text'] ) ) {
+					$_POST['ivole_email_qna_color_text'] = '#ffffff';
+				}
+			}
+			//
+			do_action( 'cr_settings_email_save_fields', $_POST );
 			//
 			$this->init_fields();
 			WC_Admin_Settings::save_fields( $this->fields );
@@ -723,7 +801,7 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 			$theme_file = $this->get_theme_template_file();
 			if ( wp_mkdir_p( dirname( $theme_file ) ) && ! file_exists( $theme_file ) ) {
 				// Locate template file.
-				$core_file = $this->template_base . $this->get_template_file_name();;
+				$core_file = $this->template_base . $this->get_template_file_name();
 				// Copy template file.
 				copy( $core_file, $theme_file );
 				?>
@@ -744,6 +822,22 @@ if ( ! class_exists( 'CR_Email_Template' ) ):
 				</div>
 				<?php
 			}
+		}
+
+		public static function get_from_address() {
+			$from = get_option( 'ivole_email_from', '' );
+			$from_name = get_option( 'ivole_email_from_name', Ivole_Email::get_blogname() );
+			if ( 0 < strlen( $from_name ) && 0 < strlen( $from ) ) {
+				$from = $from_name . ' <' . $from . '>';
+			}
+			if ( 0 === strlen( $from ) ) {
+				if ( 'cr' === get_option( 'ivole_mailer_review_reminder', 'wp' ) ) {
+					$from = Ivole_Email::get_blogname() . ' via CR <feedback@cusrev.com>';
+				} else {
+					$from = Ivole_Email::get_blogname() . ' <' . apply_filters( 'wp_mail_from', get_option( 'admin_email' ) ) . '>';
+				}
+			}
+			return $from;
 		}
 
 	}

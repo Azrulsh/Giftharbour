@@ -20,7 +20,7 @@ if( $cr_current_user instanceof WP_User ) {
 }
 ?>
 
-<div class="cr-review-form-wrap">
+<div class="cr-review-form-wrap" tabindex="-1" data-nonce="<?php echo wp_create_nonce( 'cr-upload-images-frontend' ); ?>">
 
 	<div class="cr-review-form-nav">
 		<div class="cr-nav-left">
@@ -39,7 +39,7 @@ if( $cr_current_user instanceof WP_User ) {
 	</div>
 
 	<?php if (
-		get_option( 'woocommerce_review_rating_verification_required' ) === 'yes' &&
+		'verified' === $cr_form_permissions &&
 		0 < $cr_item_id &&
 		! wc_customer_bought_product( '', get_current_user_id(), $cr_item_id ) &&
 		is_user_logged_in()
@@ -51,30 +51,53 @@ if( $cr_current_user instanceof WP_User ) {
 			</span>
 		</div>
 
-	<?php elseif ( get_option( 'comment_registration' ) && ! is_user_logged_in() ) : ?>
+	<?php elseif (
+		( 'registered' === $cr_form_permissions && ! is_user_logged_in() ) ||
+		( 'verified' === $cr_form_permissions && 0 > $cr_item_id && ! is_user_logged_in() )
+	) : ?>
 
 		<div class="cr-review-form-not-logged-in">
 			<span>
 			<?php _e( 'You must be logged in to post a review', 'customer-reviews-woocommerce' ); ?>
 			</span>
-			<a class="cr-review-form-continue" href="<?php echo esc_url( wp_login_url( apply_filters( 'the_permalink', get_the_permalink(), $cr_item_id ) ) ); ?>"><?php _e( 'Log In', 'customer-reviews-woocommerce' ); ?></a>
+			<?php
+				$cr_login_url = get_option( 'ivole_review_login_url' );
+				if ( $cr_login_url ) {
+					$cr_login_url = add_query_arg( 'redirect_to', urlencode( apply_filters( 'the_permalink', get_the_permalink(), $cr_item_id ) ), $cr_login_url );
+				} else {
+					$cr_login_url = wp_login_url( apply_filters( 'the_permalink', get_the_permalink(), $cr_item_id ) );
+				}
+			?>
+			<a class="cr-review-form-continue" href="<?php echo esc_url( $cr_login_url ); ?>" rel="nofollow"><?php _e( 'Log In', 'customer-reviews-woocommerce' ); ?></a>
+		</div>
+
+	<?php elseif ( 'nobody' === $cr_form_permissions ) : ?>
+
+		<div class="cr-review-form-not-logged-in">
+			<span>
+			<?php _e( 'Currently, we are not accepting new reviews', 'customer-reviews-woocommerce' ); ?>
+			</span>
 		</div>
 
 	<?php else : ?>
 
 		<div class="cr-review-form-item">
-			<img src="<?php echo esc_url( $cr_item_pic ); ?>" alt="<?php echo esc_attr( $cr_item_name ); ?>"/>
+			<img src="<?php echo esc_url( $cr_item_pic ); ?>" alt="<?php echo esc_attr( $cr_item_name ); ?>" loading="lazy" />
 			<span><?php echo esc_html( $cr_item_name ); ?></span>
 			<input type="hidden" value="<?php echo esc_attr( $cr_item_id ); ?>" class="cr-review-form-item-id" />
 		</div>
 
-		<?php do_action( 'cr_review_form_rating', $cr_item_id ); ?>
+		<?php
+			$cr_hash = random_int( 0, 99 ) . '_';
+			do_action( 'cr_review_form_header', $cr_item_id, $cr_form_settings_array, $cr_hash );
+			do_action( 'cr_review_form_rating', $cr_item_id, $cr_hash );
+		?>
 
 		<div class="cr-review-form-comment">
 			<div class="cr-review-form-lbl">
 				<?php _e( 'Your review', 'customer-reviews-woocommerce' ); ?>
 			</div>
-			<textarea rows="5" name="cr_review_form_comment_txt" class="cr-review-form-comment-txt"></textarea>
+			<textarea rows="5" name="cr_review_form_comment_txt" class="cr-review-form-comment-txt" aria-label="<?php echo esc_attr__( 'Your review', 'customer-reviews-woocommerce' ); ?>"></textarea>
 			<div class="cr-review-form-field-error">
 				<?php _e( '* Review is required', 'customer-reviews-woocommerce' ); ?>
 			</div>
@@ -85,7 +108,7 @@ if( $cr_current_user instanceof WP_User ) {
 				<div class="cr-review-form-lbl">
 					<?php _e( 'Name', 'customer-reviews-woocommerce' ); ?>
 				</div>
-				<input type="text" name="cr_review_form_name" class="cr-review-form-txt" autocomplete="name" value="<?php echo $cr_user_name;?>"></input>
+				<input type="text" name="cr_review_form_name" class="cr-review-form-txt" autocomplete="name" value="<?php echo $cr_user_name;?>" aria-label="<?php echo esc_attr__( 'Name', 'customer-reviews-woocommerce' ); ?>"></input>
 				<div class="cr-review-form-field-error">
 					<?php _e( '* Name is required', 'customer-reviews-woocommerce' ); ?>
 				</div>
@@ -94,7 +117,7 @@ if( $cr_current_user instanceof WP_User ) {
 				<div class="cr-review-form-lbl">
 					<?php _e( 'Email', 'customer-reviews-woocommerce' ); ?>
 				</div>
-				<input type="email" name="cr_review_form_email" class="cr-review-form-txt" autocomplete="email" value="<?php echo $cr_user_email;?>"></input>
+				<input type="email" name="cr_review_form_email" class="cr-review-form-txt" autocomplete="email" value="<?php echo $cr_user_email;?>" aria-label="<?php echo esc_attr__( 'Email', 'customer-reviews-woocommerce' ); ?>"></input>
 				<div class="cr-review-form-field-error">
 					<?php _e( '* Email is required', 'customer-reviews-woocommerce' ); ?>
 				</div>
@@ -102,16 +125,20 @@ if( $cr_current_user instanceof WP_User ) {
 		</div>
 
 		<?php
+			do_action( 'cr_review_form_after_name_email', $cr_form_settings_array, $cr_hash );
+		?>
+
+		<?php
 			if( $cr_form_media_enabled ) :
 		?>
 			<div class="cr-form-item-media cr-form-item-container">
 				<div class="cr-form-item-subcontainer<?php echo ( 0 < count( $cr_form_item_media_array ) ? ' cr-form-visible' : '' ); ?>">
 					<div>
-						<div class="cr-form-item-media-none">
-							<svg class="cr-form-item-media-icon" viewBox="0 0 576 512">
+						<div class="cr-form-item-media-none" role="button" tabindex="0" aria-label="<?php echo esc_attr( $cr_form_item_media_desc ); ?>">
+							<svg class="cr-form-item-media-icon" aria-hidden="true" viewBox="0 0 576 512">
 								<path d="M480 416v16c0 26.51-21.49 48-48 48H48c-26.51 0-48-21.49-48-48V176c0-26.51 21.49-48 48-48h16v208c0 44.112 35.888 80 80 80h336zm96-80V80c0-26.51-21.49-48-48-48H144c-26.51 0-48 21.49-48 48v256c0 26.51 21.49 48 48 48h384c26.51 0 48-21.49 48-48zM256 128c0 26.51-21.49 48-48 48s-48-21.49-48-48 21.49-48 48-48 48 21.49 48 48zm-96 144l55.515-55.515c4.686-4.686 12.284-4.686 16.971 0L272 256l135.515-135.515c4.686-4.686 12.284-4.686 16.971 0L512 208v112H160v-48z"></path>
 							</svg>
-							<svg class="cr-form-item-media-icon" viewBox="0 0 576 512">
+							<svg class="cr-form-item-media-icon" aria-hidden="true" viewBox="0 0 576 512">
 								<path d="M336.2 64H47.8C21.4 64 0 85.4 0 111.8v288.4C0 426.6 21.4 448 47.8 448h288.4c26.4 0 47.8-21.4 47.8-47.8V111.8c0-26.4-21.4-47.8-47.8-47.8zm189.4 37.7L416 177.3v157.4l109.6 75.5c21.2 14.6 50.4-.3 50.4-25.8V127.5c0-25.4-29.1-40.4-50.4-25.8z"></path>
 							</svg>
 							<span>
@@ -142,7 +169,7 @@ if( $cr_current_user instanceof WP_User ) {
 								}
 							?>
 						</div>
-						<input type="file" accept="image/jpeg,image/png,video/*" class="cr-form-item-media-file"<?php echo ( 1 < $counter ? ' data-lastindex="' . $counter . '"' : '' ); ?>>
+						<input type="file" accept="image/jpeg,image/png,video/*" aria-label="<?php echo esc_attr__( $cr_form_item_media_desc ); ?>" class="cr-form-item-media-file"<?php echo ( 1 < $counter ? ' data-lastindex="' . $counter . '"' : '' ); ?>>
 					</div>
 					<div class="cr-review-form-field-error"></div>
 				</div>
@@ -151,19 +178,35 @@ if( $cr_current_user instanceof WP_User ) {
 			endif;
 		?>
 
+		<?php if ( $cr_form_checkbox ) : ?>
+			<div class="cr-review-form-terms">
+				<label>
+					<input type="checkbox" class="cr-review-form-checkbox" name="cr_review_form_checkbox" />
+					<span><?php echo $cr_form_checkbox_text; ?></span>
+				</label>
+				<div class="cr-review-form-field-error">
+					<?php _e( '* Please tick the checkbox to proceed', 'customer-reviews-woocommerce' ); ?>
+				</div>
+			</div>
+		<?php endif; ?>
+
+		<?php
+			do_action( 'cr_review_form_before_btns' );
+		?>
+
 		<div class="cr-review-form-buttons">
-			<button type="button" class="cr-review-form-submit">
+			<button type="button" tabindex="0" class="cr-review-form-submit">
 				<span><?php _e( 'Submit', 'customer-reviews-woocommerce' ); ?></span>
-				<img src="<?php echo plugin_dir_url( dirname( __FILE__ ) ) . 'img/spinner-dots.svg'; ?>" alt="Loading" />
+				<img src="<?php echo CR_Utils::cr_get_plugin_dir_url() . 'img/spinner-dots.svg'; ?>" alt="Loading" />
 			</button>
-			<button type="button" class="cr-review-form-cancel">
+			<button type="button" tabindex="0" class="cr-review-form-cancel">
 				<?php _e( 'Cancel', 'customer-reviews-woocommerce' ); ?>
 			</button>
 		</div>
 
 		<div class="cr-review-form-result">
-			<span></span>
-			<button type="button" class="cr-review-form-continue"></button>
+			<span tabindex="-1"></span>
+			<button type="button" class="cr-review-form-continue" aria-label="<?php echo esc_attr__( 'Continue', 'customer-reviews-woocommerce' ); ?>"></button>
 		</div>
 
 	<?php endif; ?>

@@ -44,6 +44,8 @@ $cr_uninstall_options = array(
 	'ivole_coupon_email_bcc',
 	'ivole_email_coupon_color_bg',
 	'ivole_email_coupon_color_text',
+	'ivole_email_qna_color_bg',
+	'ivole_email_qna_color_text',
 	'ivole_coupon_tiers',
 	'ivole_coupon_prefix',
 	'ivole_coupon__discount_type',
@@ -71,7 +73,6 @@ $cr_uninstall_options = array(
 	'ivole_form_rating_bar',
 	'ivole_form_geolocation',
 	'ivole_limit_reminders',
-	'ivole_registered_customers',
 	'ivole_enable_for_role',
 	'ivole_enabled_roles',
 	'ivole_enable_for_guests',
@@ -112,6 +113,7 @@ $cr_uninstall_options = array(
 	'ivole_google_generate_xml_feed',
 	'ivole_google_exclude_variable_parent',
 	'ivole_product_feed_file_url',
+	'ivole_product_feed_file_name',
 	'ivole_product_feed_variations',
 	'ivole_product_feed_attributes',
 	'ivole_excl_product_ids',
@@ -124,6 +126,7 @@ $cr_uninstall_options = array(
 	'ivole_product_feed_enable_brand',
 	'ivole_product_feed_enable_material',
 	'ivole_product_feed_enable_multipack',
+	'ivole_product_feed_enable_condition',
 	'ivole_product_feed_enable_bundle',
 	'ivole_product_feed_enable_identifier_exists',
 	'ivole_questions_answers',
@@ -131,6 +134,7 @@ $cr_uninstall_options = array(
 	'ivole_qna_captcha_secret_key',
 	'ivole_qna_captcha_site_key',
 	'ivole_qna_enable_captcha',
+	'ivole_qna_captcha_type',
 	'ivole_enable_manual',
 	'ivole_ignore_duplicate_siteurl_notice',
 	'ivole_siteurl',
@@ -138,6 +142,7 @@ $cr_uninstall_options = array(
 	'ivole_email_body',
 	'ivole_email_body_coupon',
 	'ivole_feed_file_url',
+	'ivole_feed_file_name',
 	'ivole_trust_badge_floating_type',
 	'ivole_verified_owner',
 	'ivole_avatars',
@@ -159,15 +164,29 @@ $cr_uninstall_options = array(
 	'ivole_verified_live_mode',
 	'ivole_verified_links',
 	'ivole_review_forms',
-	'ivole_wa_message'
+	'ivole_wa_message',
+	'ivole_track_reminder_open',
+	'ivole_review_login_url',
+	'ivole_qna_settings',
+	'ivole_form_terms_page',
+	'ivole_form_expiry_period',
+	'ivole_errors'
 );
 
 foreach ( $cr_uninstall_options as $uninstall_option ) {
 	delete_option( $uninstall_option );
 }
 
+delete_metadata( 'user', 0, 'cr_dismissed_errors', '', true );
+
 global $wpdb;
 $forms_table = $wpdb->prefix . 'cr_local_forms';
 $wpdb->query( "DROP TABLE IF EXISTS `$forms_table`;" );
+$reminders_table = $wpdb->prefix . 'cr_reminders_log';
+$wpdb->query( "DROP TABLE IF EXISTS `$reminders_table`;" );
+$wpmail_log_table = $wpdb->prefix . 'cr_wpmail_log';
+$wpdb->query( "DROP TABLE IF EXISTS `$wpmail_log_table`;" );
+$reco_events_table = $wpdb->prefix . 'cr_reco_events';
+$wpdb->query( "DROP TABLE IF EXISTS `$reco_events_table`;" );
 
 wp_cache_flush();

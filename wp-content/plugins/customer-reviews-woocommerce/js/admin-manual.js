@@ -19,8 +19,14 @@ jQuery(document).ready(function($) {
 				}
 				// also remove any previous menu elements from other orders
 				jQuery('.cr-send-menu').remove();
+				//
+				let sendButtonHTML = jQuery( CrManualStrings.send_button );
+				// remove the copy link nodes if not self-hosted
+				if ( jQuery(this).hasClass( 'cr-whatsapp-api' ) ) {
+					sendButtonHTML.find( '.cr-send-link, .cr-send-qr' ).remove();
+				}
 				// add the menu
-				jQuery(this).after( CrManualStrings.send_button );
+				jQuery(this).after( sendButtonHTML );
 				let menu = jQuery(this).parent().find('.cr-send-menu');
 				// position it unless the screen size is too small
 				if ( 450 < jQuery( window ).width() ) {
@@ -52,6 +58,18 @@ jQuery(document).ready(function($) {
 					} );
 					jQuery(this).parent().find( '.cr-send-whatsapp' ).addClass( 'cr-wa-no-phone' );
 				}
+				// add a special class when sending via WhatsApp API
+				if ( jQuery(this).hasClass( 'cr-whatsapp-api' ) ) {
+					menu.addClass('cr-send-menu-wa-api');
+				}
+				// add a tooltip for the email, link and QR code options
+				jQuery(this).parent().find( '.cr-send-email, .cr-send-link, .cr-send-qr' ).tipTip( {
+					fadeIn: 50,
+					fadeOut: 50,
+					delay: 200,
+					keepAlive: true,
+					attribute: 'data-tip',
+				} );
 				return;
 			}
 			// if there is no WhatsApp option, get nonce from the URL
@@ -92,7 +110,7 @@ jQuery(document).ready(function($) {
 		e.preventDefault();
 		return false;
 	} );
-	// send a WhatsApp message
+	// send a WhatsApp message via App
 	jQuery( '.wp-list-table' ).on( 'click', '.cr-send-wa-link .cr-send-wa-link-yes', function(e) {
 		const refThis = jQuery( this );
 		setTimeout(
@@ -101,6 +119,40 @@ jQuery(document).ready(function($) {
 			},
 			5000
 		);
+	} );
+	// send a WhatsApp message via API
+	jQuery( '.wp-list-table' ).on( 'click', '.cr-send-wa-link .cr-send-wa-link-yes-api', function(e) {
+		e.preventDefault();
+		let orderID = jQuery(this).closest( '.cr-send-menu' ).data( 'orderid' );
+		let nonce = jQuery(this).closest( '.cr-send-menu' ).data( 'nonce' );
+		if ( orderID ) {
+			jQuery(this).closest( '.cr-send-wa-link-btn' ).addClass( 'cr-send-wa-btn-spnr' );
+			let data = {
+				'action': 'cr_manual_review_reminder_wa_api',
+				'order_id': orderID,
+				'nonce': nonce
+			};
+			jQuery.post( {
+				url: ajaxurl,
+				data: data,
+				context: this,
+				success: function( response ) {
+					jQuery(this).closest( '.cr-send-wa-link-btn' ).removeClass( 'cr-send-wa-btn-spnr' );
+					if ( 0 === response.code ) {
+						jQuery(this).closest( '.cr-send-menu' ).removeClass( 'cr-send-menu-wa2' );
+						jQuery(this).closest( '.cr-send-menu' ).addClass( 'cr-send-menu-wa4' );
+						jQuery(this).closest( '.cr-send-menu' ).find( '.cr-send-wa-error-msg' ).html( response.message );
+						jQuery( '#post-' + response.order_id + ',#order-' + response.order_id ).find( '.ivole-review-reminder' ).text( response.reminders );
+					} else {
+						jQuery(this).closest( '.cr-send-menu' ).removeClass( 'cr-send-menu-wa2' );
+						jQuery(this).closest( '.cr-send-menu' ).addClass( 'cr-send-menu-wa4' );
+						jQuery(this).closest( '.cr-send-menu' ).find( '.cr-send-wa-error-msg' ).html( response.message );
+					}
+				},
+				dataType: "json"
+			} );
+		}
+		return false;
 	} );
 	// do not send a WhatsApp message
 	jQuery( '.wp-list-table' ).on( 'click', '.cr-send-wa-link .cr-send-wa-link-no', function(e) {
@@ -119,6 +171,22 @@ jQuery(document).ready(function($) {
 			crSendReminderEmail( this, orderID, nonce );
 		}
 		jQuery( this ).closest( '.cr-send-menu' ).remove();
+		// the menu is removed before tipTip sees mouseleave, so hide its tooltip explicitly
+		jQuery( '#tiptip_holder' ).trigger( 'mouseleave' ).stop( true, true ).hide();
+		return false;
+	} );
+	// copy a link from the dropdown menu
+	jQuery( '.wp-list-table' ).on( 'click', '.cr-send-link', function(e) {
+		e.preventDefault();
+		if ( jQuery( this ).hasClass( 'cr-send-menu-lk1' ) ) {
+			// sending is already in progress
+			return;
+		}
+		let orderID = jQuery(this).closest( '.cr-send-menu' ).data( 'orderid' );
+		let nonce = jQuery(this).closest( '.cr-send-menu' ).data( 'nonce' );
+		if ( orderID ) {
+			crCopyReviewFormLink( this, orderID, nonce );
+		}
 		return false;
 	} );
 	// yes response to the WhatsApp consent
@@ -128,10 +196,15 @@ jQuery(document).ready(function($) {
 		let nonce = jQuery(this).closest( '.cr-send-menu' ).data( 'nonce' );
 		if ( orderID ) {
 			jQuery(this).closest( '.cr-send-wa-cons-btn' ).addClass( 'cr-send-wa-btn-spnr' );
+			let type = 'app';
+			if ( 0 < jQuery(this).closest( '.cr-send-menu-wa-api' ).length ) {
+				type = 'api';
+			}
 			let data = {
 				'action': 'cr_manual_review_reminder_wa',
 				'order_id': orderID,
-				'nonce': nonce
+				'nonce': nonce,
+				'type': type
 			};
 			jQuery.post( {
 				url: ajaxurl,
@@ -144,6 +217,15 @@ jQuery(document).ready(function($) {
 						jQuery(this).closest( '.cr-send-menu' ).addClass( 'cr-send-menu-wa2' );
 						jQuery(this).closest( '.cr-send-menu' ).find( '.cr-send-wa-link-msg' ).html( response.phone );
 						jQuery(this).closest( '.cr-send-menu' ).find( '.cr-send-wa-link-yes' ).attr( 'href', response.link );
+					} else if ( 100 === response.code ) {
+						jQuery(this).closest( '.cr-send-menu' ).removeClass( 'cr-send-menu-wa' );
+						jQuery(this).closest( '.cr-send-menu' ).addClass( 'cr-send-menu-wa2' );
+						jQuery(this).closest( '.cr-send-menu' ).find( '.cr-send-wa-link-msg' ).html( response.phone );
+						let yesButton = jQuery(this).closest( '.cr-send-menu' ).find( '.cr-send-wa-link-yes' );
+						if ( 0 < yesButton.length ) {
+							yesButton.addClass( 'cr-send-wa-link-yes-api' );
+							yesButton.removeClass( 'cr-send-wa-link-yes' );
+						}
 					} else {
 						jQuery(this).closest( '.cr-send-menu' ).removeClass( 'cr-send-menu-wa' );
 						jQuery(this).closest( '.cr-send-menu' ).addClass( 'cr-send-menu-wa4' );
@@ -215,7 +297,7 @@ jQuery(document).ready(function($) {
 				} else if (response.code === 2) {
 					jQuery( '#post-' + response.order_id + ',#order-' + response.order_id ).find( '.ivole-review-reminder' ).text( CrManualStrings.error_code_2.replace( '%s', response.message ) );
 				} else {
-					jQuery( '#post-' + response.order_id + ',#order-' + response.order_id ).find( '.ivole-review-reminder' ).text( response.message );
+					jQuery( '#post-' + response.order_id + ',#order-' + response.order_id ).find( '.ivole-review-reminder' ).html( response.message );
 				}
 			}, 'json');
 		}
@@ -224,5 +306,61 @@ jQuery(document).ready(function($) {
 	function crReminderWaFeedback( ref ) {
 		ref.closest( '.cr-send-menu' ).removeClass( 'cr-send-menu-wa2' );
 		ref.closest( '.cr-send-menu' ).addClass( 'cr-send-menu-wa3' );
+	}
+	// a function to copy a link to an aggregated review form
+	function crCopyReviewFormLink( ref, orderID, nonce ) {
+		jQuery( ref ).closest( '.cr-send-menu' ).removeClass( 'cr-send-menu-lk-error' );
+		jQuery( ref ).closest( '.cr-send-menu' ).addClass( 'cr-send-menu-lk1' );
+		let data = {
+			'action': 'cr_manual_review_reminder_link',
+			'order_id': orderID,
+			'nonce': nonce
+		};
+		jQuery.post( {
+			url: ajaxurl,
+			data: data,
+			context: ref,
+			success: function( response ) {
+				if ( 0 === response.code ) {
+					navigator.clipboard.writeText( response.message )
+					.then(() => {
+						jQuery(this).closest( '.cr-send-menu' ).removeClass( 'cr-send-menu-lk1' );
+						jQuery(this).closest( '.cr-send-menu' ).addClass( 'cr-send-menu-lk-copied' );
+						// add a tooltip with the success message
+						jQuery(this).closest( '.cr-send-menu' ).find( '.cr-send-link-copied' ).tipTip( {
+							fadeIn: 50,
+							fadeOut: 50,
+							delay: 200,
+							keepAlive: true,
+							content: CrManualStrings.link_copied,
+						} );
+					})
+					.catch( err => {
+						jQuery(this).closest( '.cr-send-menu' ).removeClass( 'cr-send-menu-lk1' );
+						jQuery(this).closest( '.cr-send-menu' ).addClass( 'cr-send-menu-lk-error' );
+						// add a tooltip with the error description
+						jQuery(this).closest( '.cr-send-menu' ).find( '.cr-send-link-error' ).tipTip( {
+							fadeIn: 50,
+							fadeOut: 50,
+							delay: 200,
+							keepAlive: true,
+							content: err,
+						} );
+					} );
+				} else {
+					jQuery(this).closest( '.cr-send-menu' ).removeClass( 'cr-send-menu-lk1' );
+					jQuery(this).closest( '.cr-send-menu' ).addClass( 'cr-send-menu-lk-error' );
+					// add a tooltip with the error description
+					jQuery(this).closest( '.cr-send-menu' ).find( '.cr-send-link-error' ).tipTip( {
+						fadeIn: 50,
+						fadeOut: 50,
+						delay: 200,
+						keepAlive: true,
+						content: response.message,
+					} );
+				}
+			},
+			dataType: "json"
+		} );
 	}
 });

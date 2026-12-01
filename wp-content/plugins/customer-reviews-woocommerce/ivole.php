@@ -3,14 +3,15 @@
 Plugin Name: Customer Reviews for WooCommerce
 Description: Customer Reviews for WooCommerce plugin helps you get more customer reviews for your shop by sending automated reminders and coupons.
 Plugin URI: https://wordpress.org/plugins/customer-reviews-woocommerce/
-Version: 5.38.5
+Version: 5.130.0
 Author: CusRev
 Author URI: https://www.cusrev.com/business/
 Text Domain: customer-reviews-woocommerce
 Domain Path: /languages
 Requires at least: 4.5
 WC requires at least: 3.6
-WC tested up to: 8.3
+WC tested up to: 11.3
+Requires PHP: 7.4
 License: GPLv3
 
 Customer Reviews for WooCommerce is free software: you can redistribute it and/or modify
@@ -47,46 +48,56 @@ require_once( 'class-ivole.php' );
 require_once( __DIR__ . '/includes/misc/class-cr-qtranslate.php' );
 require_once( __DIR__ . '/includes/misc/class-cr-wpml.php' );
 require_once( __DIR__ . '/includes/trust-badge/class-cr-verified-reviews.php' );
+require_once( __DIR__ . '/includes/misc/class-cr-checkout.php' );
 
 /**
  * Check if WooCommerce is active
 **/
 $cr_activated_plugins = (array) get_site_option( 'active_sitewide_plugins', array() );
-if ( in_array( 'woocommerce/woocommerce.php', apply_filters( 'active_plugins', get_option( 'active_plugins' ) ) ) ||
- 	( is_multisite() && isset( $cr_activated_plugins['woocommerce/woocommerce.php'] ) ) ) {
-	add_action('init', 'ivole_init', 9);
+if (
+	in_array( 'woocommerce/woocommerce.php', apply_filters( 'active_plugins', get_option( 'active_plugins' ) ) ) ||
+	( is_multisite() && isset( $cr_activated_plugins['woocommerce/woocommerce.php'] ) )
+) {
+	add_action( 'init', 'cusrev_init', 9 );
+	add_action( 'plugins_loaded', 'cr_plugins_loaded' );
+	add_action( 'woocommerce_init', 'cr_woocommerce_init' );
+	add_action( 'after_setup_theme', 'cr_setup_theme', 2 );
 
-	function ivole_init() {
+	function cusrev_init() {
 		load_plugin_textdomain( 'customer-reviews-woocommerce', FALSE, basename( dirname( __FILE__ ) ) . '/languages' );
 
 		if ( "" == ivole_get_site_url() ) {
 			ivole_set_duplicate_site_url_lock();
 		}
 
-		$ivole = new Ivole();
+		$cusrev = new Ivole();
 	}
-
-	add_action( 'plugins_loaded', 'cr_plugins_loaded', 1 );
-	add_action( 'plugins_loaded', 'cr_plugins_loaded_imp_exp' );
 
 	function cr_plugins_loaded() {
 		$cr_qtranslate = new CR_QTranslate();
 	}
 
-	function cr_plugins_loaded_imp_exp() {
-		if( is_admin() || wp_doing_cron() ) {
-			CR_Reviews_Importer::init_background_importer();
-			CR_Reviews_Exporter::init_background_exporter();
-		}
+	function cr_woocommerce_init() {
+		$cr_checkout = new CR_Checkout();
 	}
 
-	add_action( 'after_setup_theme', 'cr_setup_theme', 2 );
-
 	function cr_setup_theme() {
-		if( 1 === preg_match( '~' . CR_Local_Forms::FORMS_SLUG . '/(?P<form>[\w]{13})|' . CR_Local_Forms::FORMS_SLUG . '/(?P<form>' . CR_Local_Forms::TEST_FORM . ')/?$~iJ', $_SERVER['REQUEST_URI'], $matches ) ) {
-			if( isset( $matches['form'] ) ) {
-				$cr_local_forms = new CR_Local_Forms( $matches['form'] );
+		if (
+			1 === preg_match( '~' . CR_Local_Forms::FORMS_SLUG . '/(?P<form>[\w]{13})/?\?.*r=(?P<email>[\w]{16})|' . CR_Local_Forms::FORMS_SLUG . '/(?P<form>' . CR_Local_Forms::TEST_FORM . ')/?\?.*r=(?P<email>[\w]{16})~iJ', $_SERVER['REQUEST_URI'], $matches ) ||
+			1 === preg_match( '~' . CR_Local_Forms::FORMS_SLUG . '/(?P<form>[\w]{13})/?|' . CR_Local_Forms::FORMS_SLUG . '/(?P<form>' . CR_Local_Forms::TEST_FORM . ')/?~iJ', $_SERVER['REQUEST_URI'], $matches )
+		) {
+			if ( isset( $matches['form'] ) ) {
+				$ext_id = isset( $matches['email'] ) ? $matches['email'] : '';
+				$cr_local_forms = new CR_Local_Forms( $matches['form'], $ext_id );
 				$cr_local_forms->output();
+				exit();
+			}
+		} elseif (
+			// the length of the pixel id varies: locally generated ids are 16 characters long, ids issued by the CusRev service are shorter
+			1 === preg_match( '~' . CR_Local_Forms::PIXEL_SLUG . '/(?P<pixel>[\w]{8,32})\.png|' . CR_Local_Forms::PIXEL_SLUG . '/(?P<pixel>' . CR_Local_Forms::TEST_FORM . ')\.png~iJ', $_SERVER['REQUEST_URI'], $matches )
+		) {
+			if ( isset( $matches['pixel'] ) ) {
+				CR_Local_Forms::render_pixel( $matches['pixel'] );
 				exit();
 			}
 		}
@@ -102,15 +113,9 @@ if ( in_array( 'woocommerce/woocommerce.php', apply_filters( 'active_plugins', g
 
 add_shortcode( 'cusrev_reviews', 'ivole_reviews_shortcode' );
 
-function ivole_reviews_shortcode( $atts, $content )
-{
-	$shortcode_enabled = get_option( 'ivole_reviews_shortcode', 'no' );
-	if( $shortcode_enabled === 'no' ) {
-		return;
-	} else {
-		extract( shortcode_atts( array( 'comment_file' => '/comments.php' ), $atts ) );
-		$content = ivole_return_comment_form( $comment_file );
-	}
+function ivole_reviews_shortcode( $atts, $content ) {
+	extract( shortcode_atts( array( 'comment_file' => '/comments.php' ), $atts ) );
+	$content = ivole_return_comment_form( $comment_file );
 	return $content;
 }
 
@@ -255,6 +260,14 @@ function ivole_set_duplicate_site_url_lock() {
 	update_option( 'ivole_ignore_duplicate_siteurl_notice', '' );
 }
 
+// activation activities
+register_activation_hook( __FILE__, 'cr_activate_the_plugin' );
+function cr_activate_the_plugin() {
+	// create a custom table for storing logs about review reminders
+	$reminders_log = new CR_Reminders_Log();
+	$reminders_log->check_create_table();
+}
+
 // deactivation clean-up
 register_deactivation_hook( __FILE__, 'cr_deactivate_the_plugin' );
 function cr_deactivate_the_plugin() {
@@ -267,6 +280,4 @@ function cr_deactivate_the_plugin() {
 	$feed_reviews = new CR_Google_Shopping_Feed();
 	$feed_reviews->deactivate();
 	update_option( 'ivole_google_generate_xml_feed', 'no' );
-	// deactivate the live mode for verified reviews
-	update_option( 'ivole_verified_live_mode', 'no' );
 }

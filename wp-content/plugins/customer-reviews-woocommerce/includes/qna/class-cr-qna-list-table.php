@@ -11,12 +11,10 @@ if ( ! class_exists( 'WP_List_Table' ) ) {
 class CR_Qna_List_Table extends WP_List_Table {
 
 	public $checkbox = true;
-
 	public $pending_count = array();
-
 	public $extra_items;
-
 	private $user_can;
+	private $cust_avatars = 'standard';
 
 	/**
 	* Constructor.
@@ -34,9 +32,7 @@ class CR_Qna_List_Table extends WP_List_Table {
 
 		$post_id = isset( $_REQUEST['p'] ) ? absint( $_REQUEST['p'] ) : 0;
 
-		if ( get_option( 'show_avatars' ) ) {
-			add_filter( 'comment_author', array( $this, 'floated_admin_avatar' ), 10, 2 );
-		}
+		$this->cust_avatars = $args['avatars'];
 
 		parent::__construct( array(
 			'plural'   => 'comments',
@@ -44,12 +40,6 @@ class CR_Qna_List_Table extends WP_List_Table {
 			'ajax'     => true,
 			'screen'   => isset( $args['screen'] ) ? $args['screen'] : null,
 		) );
-	}
-
-	public function floated_admin_avatar( $name, $comment_ID ) {
-		$comment = get_comment( $comment_ID );
-		$avatar = get_avatar( $comment, 32, 'mystery' );
-		return "$avatar $name";
 	}
 
 	/**
@@ -121,17 +111,48 @@ class CR_Qna_List_Table extends WP_List_Table {
 			'status' => isset( $status_map[$comment_status] ) ? $status_map[$comment_status] : $comment_status,
 			'search' => $search,
 			'user_id' => $user_id,
-			'offset' => $start,
-			'number' => $number,
 			'post_id' => $post_id,
 			'orderby' => $orderby,
 			'order' => $order,
 			'type' => 'cr_qna'
 		);
-		//add_filter( 'comments_clauses', array( $this, 'filter_include_shop_reviews' ), 10, 1 );
-		$_comments = get_comments( $args );
 
-		if ( is_array( $_comments ) ) {
+		// Threading requires the full matching set to know where each answer belongs, but we
+		// avoid hydrating full comment objects for it: only IDs + parent/date are fetched here,
+		// full objects are loaded later just for the page being displayed.
+		$_comment_ids = get_comments( array_merge( $args, array(
+			'fields' => 'ids',
+			'offset' => 0,
+			'number' => 0,
+		) ) );
+
+		if ( is_array( $_comment_ids ) && ! empty( $_comment_ids ) ) {
+			global $wpdb;
+
+			$id_list = implode( ',', array_map( 'absint', $_comment_ids ) );
+			$rows = $wpdb->get_results( "SELECT comment_ID, comment_parent, comment_date FROM {$wpdb->comments} WHERE comment_ID IN ( $id_list )", OBJECT_K );
+
+			// Re-attach parent/date info, preserving the order established by the filtered/sorted ID query above.
+			$_comments = array();
+			foreach ( $_comment_ids as $comment_id ) {
+				if ( isset( $rows[ $comment_id ] ) ) {
+					$_comments[] = $rows[ $comment_id ];
+				}
+			}
+
+			$_comments = $this->thread_comments( $_comments );
+
+			$total_comments = count( $_comments );
+
+			$page_ids = wp_list_pluck( array_slice( $_comments, $start, $number ), 'comment_ID' );
+
+			$_comments = empty( $page_ids ) ? array() : get_comments( array(
+				'comment__in' => $page_ids,
+				'orderby' => 'comment__in',
+				'status' => $args['status'],
+				'type' => 'cr_qna',
+			) );
+
 			update_comment_cache( $_comments );
 
 			$this->items = array_slice( $_comments, 0, $comments_per_page );
@@ -140,14 +161,9 @@ class CR_Qna_List_Table extends WP_List_Table {
 			$_comment_post_ids = array_unique( wp_list_pluck( $_comments, 'comment_post_ID' ) );
 
 			$this->pending_count = get_pending_comments_num( $_comment_post_ids );
+		} else {
+			$total_comments = 0;
 		}
-
-		//add_filter( 'comments_clauses', array( $this, 'filter_include_shop_reviews' ), 10, 1 );
-		$total_comments = get_comments( array_merge( $args, array(
-			'count'     => true,
-			'offset'    => 0,
-			'number'    => 0
-		) ) );
 
 		$this->set_pagination_args( array(
 			'total_items' => $total_comments,
@@ -156,12 +172,56 @@ class CR_Qna_List_Table extends WP_List_Table {
 	}
 
 	/**
+	* Reorders a flat list of question/answer comments so that each answer
+	* is placed directly after the question it belongs to, keeping questions
+	* in their original (sorted) order.
+	*
+	* @param WP_Comment[] $comments
+	* @return WP_Comment[]
+	*/
+	protected function thread_comments( $comments ) {
+		$by_parent = array();
+		foreach ( $comments as $comment ) {
+			$by_parent[ (int) $comment->comment_parent ][] = $comment;
+		}
+
+		$threaded = array();
+		$add_children = function( $parent_id ) use ( &$add_children, &$by_parent, &$threaded ) {
+			if ( empty( $by_parent[ $parent_id ] ) ) {
+				return;
+			}
+			// Answers are always shown oldest-first, regardless of the questions' sort order.
+			if ( 0 !== $parent_id ) {
+				usort( $by_parent[ $parent_id ], function( $a, $b ) {
+					return strtotime( $a->comment_date ) - strtotime( $b->comment_date );
+				} );
+			}
+			foreach ( $by_parent[ $parent_id ] as $child ) {
+				$threaded[] = $child;
+				$add_children( (int) $child->comment_ID );
+			}
+			unset( $by_parent[ $parent_id ] );
+		};
+
+		$add_children( 0 );
+
+		// Answers whose question isn't part of the current result set (e.g. filtered out by status/search) are appended as-is.
+		foreach ( $by_parent as $children ) {
+			foreach ( $children as $child ) {
+				$threaded[] = $child;
+			}
+		}
+
+		return $threaded;
+	}
+
+	/**
 	*
 	* @param string $comment_status
 	* @return int
 	*/
 	public function get_per_page( $comment_status = 'all' ) {
-		$comments_per_page = $this->get_items_per_page( 'edit_comments_per_page' );
+		$comments_per_page = $this->get_items_per_page( 'qna_per_page', 10 );
 		/**
 		* Filters the number of comments listed per page in the comments list table.
 		*
@@ -461,6 +521,10 @@ class CR_Qna_List_Table extends WP_List_Table {
 		}
 		$the_comment_class = join( ' ', get_comment_class( $the_comment_class, $comment, $comment->comment_post_ID ) );
 
+		if ( $comment->comment_parent > 0 ) {
+			$the_comment_class .= ' cr-qna-answer-row';
+		}
+
 		if ( $comment->comment_post_ID > 0 ) {
 			$post = get_post( $comment->comment_post_ID );
 		}
@@ -607,8 +671,8 @@ class CR_Qna_List_Table extends WP_List_Table {
 			$parent = get_comment( $comment->comment_parent );
 			if ( $parent ) {
 				$parent_link = esc_url( get_comment_link( $parent ) );
-				$name = get_comment_author( $parent );
-				echo '<p>';
+				$name = esc_html( get_comment_author( $parent ) );
+				echo '<p class="cr-qna-admin-reply">';
 				printf(
 					__( 'In reply to %s', 'customer-reviews-woocommerce' ),
 					'<a href="' . $parent_link . '">' . $name . '</a>'
@@ -617,19 +681,24 @@ class CR_Qna_List_Table extends WP_List_Table {
 			}
 		}
 		?>
-		<div>
-			<span class="star-rating">
-				<?php
-				if( $comment->rating > 0 ):
-					for ( $i = 1; $i < 6; $i++ ):
-						$class = ( $i <= $comment->rating ) ? 'filled': 'empty';
-						?>
-						<span class="dashicons dashicons-star-<?php echo $class; ?>"></span>
-						<?php
-					endfor;
-				endif;
-				?>
-			</span>
+		<div class="cr-qna-admin-details">
+			<?php
+				echo esc_html(
+					sprintf(
+						__( 'ID: %s', 'customer-reviews-woocommerce' ),
+						$comment->comment_ID
+					)
+				);
+				if ( 0 == $comment->comment_parent ) {
+					echo CR_Admin::cr_help_tip(
+						__( 'This is the internal reference number for a question', 'customer-reviews-woocommerce' )
+					);
+				} else {
+					echo CR_Admin::cr_help_tip(
+						__( 'This is the internal reference number for an answer', 'customer-reviews-woocommerce' )
+					);
+				}
+			?>
 		</div>
 		<?php
 		comment_text( $comment );
@@ -651,12 +720,15 @@ class CR_Qna_List_Table extends WP_List_Table {
 
 	/**
 	*
-	* @global string $comment_status
-	*
 	* @param WP_Comment $comment The comment object.
 	*/
 	public function column_author( $comment ) {
-		global $comment_status;
+		if ( $comment->comment_parent > 0 ) {
+			echo '<span class="cr-qna-answer-connector"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+				<path d="M4 2V8C4 10.2091 5.79086 12 8 12H13" stroke="#a3d8cd" stroke-width="1.5"/>
+				<path d="M10 9L13 12L10 15" stroke="#a3d8cd" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+				</svg></span>';
+		}
 
 		$author_url = get_comment_author_url( $comment );
 
@@ -665,6 +737,9 @@ class CR_Qna_List_Table extends WP_List_Table {
 			$author_url_display = wp_html_excerpt( $author_url_display, 49, '&hellip;' );
 		}
 
+		if ( 'hidden' !== $this->cust_avatars ) {
+			echo '<div class="cr-admin-avatar">' . get_avatar( $comment, 32, '' ) . '</div>';
+		}
 		echo "<strong>"; comment_author( $comment ); echo '</strong><br />';
 		if ( ! empty( $author_url_display ) ) {
 			printf( '<a href="%s">%s</a><br />', esc_url( $author_url ), esc_html( $author_url_display ) );
@@ -678,15 +753,6 @@ class CR_Qna_List_Table extends WP_List_Table {
 				if ( ! empty( $email ) && '@' !== $email ) {
 					printf( '<a href="%1$s">%2$s</a><br />', esc_url( 'mailto:' . $email ), esc_html( $email ) );
 				}
-			}
-
-			$author_ip = get_comment_author_IP( $comment );
-			if ( $author_ip ) {
-				$author_ip_url = add_query_arg( array( 's' => $author_ip, 'mode' => 'detail' ), admin_url( 'admin.php?page=cr-qna' ) );
-				if ( 'spam' === $comment_status ) {
-					$author_ip_url = add_query_arg( 'comment_status', 'spam', $author_ip_url );
-				}
-				printf( '<a href="%1$s">%2$s</a>', esc_url( $author_ip_url ), esc_html( $author_ip ) );
 			}
 		}
 	}
@@ -968,47 +1034,6 @@ protected function comments_bubble( $post_id, $pending_comments ) {
 				$approved_comments ? __( 'No pending comments' ) : __( 'No comments' )
 			);
 		}
-	}
-
-	public function filter_include_shop_reviews( $pieces ) {
-		global $wpdb;
-		$shop_page_id = intval( wc_get_page_id( 'shop' ) );
-		if( $shop_page_id > 0 ) {
-			$in_shop_page = strval( $shop_page_id );
-			// Polylang integration
-			if( function_exists( 'pll_get_post_translations' ) ) {
-				$translated_shop_page_ids = pll_get_post_translations( $shop_page_id );
-				if( $translated_shop_page_ids && is_array( $translated_shop_page_ids ) && count( $translated_shop_page_ids ) > 0 ) {
-					$in_shop_page = implode( ",", array_map( 'intval', $translated_shop_page_ids ) );
-				}
-			} else {
-				// WPML integration
-				if( has_filter( 'wpml_object_id' ) ) {
-					$trid = apply_filters( 'wpml_element_trid', NULL, $shop_page_id, 'post_page' );
-					if( $trid ) {
-						$translations = apply_filters( 'wpml_get_element_translations', NULL, $trid, 'post_page' );
-						if( $translations && is_array( $translations ) && count( $translations ) > 0 ) {
-							$translated_shop_page_ids = array();
-							foreach ($translations as $translation) {
-								if( isset( $translation->element_id ) ) {
-									$translated_shop_page_ids[] = intval( $translation->element_id );
-								}
-							}
-							if( count($translated_shop_page_ids ) > 0 ) {
-								$in_shop_page = implode( ",", $translated_shop_page_ids );
-							}
-						}
-					}
-				}
-			}
-			$pieces['join'] .= " JOIN $wpdb->posts AS crposts ON crposts.ID = $wpdb->comments.comment_post_ID";
-			$pieces['where'] .= " AND ( crposts.post_type = 'product' OR comment_post_ID IN ( " . $in_shop_page . " ) )";
-		} else {
-			$pieces['join'] .= " JOIN $wpdb->posts AS crposts ON crposts.ID = $wpdb->comments.comment_post_ID";
-			$pieces['where'] .= " AND ( crposts.post_type = 'product' )";
-		}
-		remove_filter( 'comments_clauses', array ( $this, 'filter_include_shop_reviews' ) );
-		return $pieces;
 	}
 
 }

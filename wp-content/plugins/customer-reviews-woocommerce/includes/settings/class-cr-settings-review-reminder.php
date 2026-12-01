@@ -122,9 +122,15 @@ if ( ! class_exists( 'CR_Review_Reminder_Settings' ) ):
 
 			// if Verified Reviews option was changed, check if Mailer and Scheduler options requires an update
 			if( ! empty( $_POST ) && isset( $_POST['ivole_verified_reviews'] ) ) {
-				if( 'yes' === $_POST['ivole_verified_reviews'] ) {
-					update_option( 'ivole_mailer_review_reminder', 'cr', false );
-				} else {
+				$licenseKey = trim( get_option( 'ivole_license_key', '' ) );
+				// if there is no license key entered, the plugin should work only with the 'self-hosted' setting
+				if ( ! $licenseKey ) {
+					if ( 'yes' === $_POST['ivole_verified_reviews'] ) {
+						$_POST['ivole_verified_reviews_error'] = true;
+					}
+					$_POST['ivole_verified_reviews'] = 'no';
+				}
+				if ( 'no' === $_POST['ivole_verified_reviews'] ) {
 					update_option( 'ivole_mailer_review_reminder', 'wp', false );
 					$_POST['ivole_scheduler_type'] = 'wp';
 				}
@@ -135,9 +141,9 @@ if ( ! class_exists( 'CR_Review_Reminder_Settings' ) ):
 
 		protected function init_settings() {
 			$language_desc = __( 'Choose language that will be used for various elements of emails and review forms.', 'customer-reviews-woocommerce' );
-			$verified_reviews = get_option( 'ivole_verified_reviews', 'no' );
+			$mailer = get_option( 'ivole_mailer_review_reminder', 'wp' );
 
-			if( 'yes' === $verified_reviews ) {
+			if ( 'cr' === $mailer ) {
 				$available_languages = array(
 					'AR'  => __( 'Arabic', 'customer-reviews-woocommerce' ),
 					'BG'  => __( 'Bulgarian', 'customer-reviews-woocommerce' ),
@@ -187,7 +193,6 @@ if ( ! class_exists( 'CR_Review_Reminder_Settings' ) ):
 					$language_desc .= ' ' . __( 'It looks like you have qTranslate-X plugin activated. You might want to choose "qTranslate-X Automatic" option to enable automatic selection of language.', 'customer-reviews-woocommerce' );
 					$available_languages = array( 'QQ' => __( 'qTranslate-X Automatic', 'customer-reviews-woocommerce' ) ) + $available_languages;
 				}
-
 				// WPML integration
 				if ( defined( 'ICL_LANGUAGE_CODE' ) ) {
 					$language_desc .= ' ' . __( 'It looks like you have WPML or Polylang plugins activated. You might want to choose "WPML/Polylang Automatic" option to enable automatic selection of language.', 'customer-reviews-woocommerce' );
@@ -210,7 +215,7 @@ if ( ! class_exists( 'CR_Review_Reminder_Settings' ) ):
 				}
 			}
 
-			if( 'yes' === $verified_reviews ) {
+			if ( 'cr' === $mailer ) {
 				$scheduler_options = array(
 					'wp'  => __( 'WordPress Cron', 'customer-reviews-woocommerce' ),
 					'cr' => __( 'CR Cron', 'customer-reviews-woocommerce' )
@@ -399,8 +404,20 @@ if ( ! class_exists( 'CR_Review_Reminder_Settings' ) ):
 				)
 			);
 
+			$this->settings[88] = array(
+				'title'   => __( 'Track Opens', 'customer-reviews-woocommerce' ),
+				'desc'    => sprintf(
+					__( 'Enable this checkbox to discover when customers open emails with review invitations by embedding an invisible pixel into email templates and tracking when it is downloaded. The tracking status will be displayed on the <a href="%s">Reminders</a> page.', 'customer-reviews-woocommerce' ),
+					admin_url( 'admin.php?page=cr-reviews-reminders&tab=sent' )
+				),
+				'id'      => 'ivole_track_reminder_open',
+				'default' => 'no',
+				'type'    => 'checkbox',
+				'autoload' => false
+			);
+
 			// some features of review forms are not available for local forms
-			if( 0 < count( $available_languages ) ) {
+			if ( 0 < count( $available_languages ) ) {
 				$this->settings[100] = array(
 					'title' => __( 'Language', 'customer-reviews-woocommerce' ),
 					'type'  => 'title',
@@ -435,14 +452,9 @@ if ( ! class_exists( 'CR_Review_Reminder_Settings' ) ):
 				'id'   => 'ivole_options_email'
 			);
 			$auto_consent = true;
-			if( 'yes' === $verified_reviews ) {
-				$desc = sprintf(
-					__( 'Adjust template of the aggregated review forms that will be created and sent to customers by CusRev. Modifications will be applied to the next review form created after saving settings. If you enable <b>advanced</b> form templates in your account on %1$sCusRev website%2$s, they will <b>override</b> the settings below.', 'customer-reviews-woocommerce' ),
-					'<a href="https://www.cusrev.com/login.html" target="_blank" rel="noopener noreferrer">', '</a>'
-				);
+			if ( 'cr' === $mailer ) {
 				$auto_consent = self::get_auto_show_consent();
 			} else {
-				$desc = __( 'Adjust template of the aggregated review forms that will be created and sent to customers. Modifications will be applied to the next review form created after saving settings.', 'customer-reviews-woocommerce' );
 				$auto_consent = false;
 			}
 			if ( ! $auto_consent ) {
@@ -701,6 +713,20 @@ if ( ! class_exists( 'CR_Review_Reminder_Settings' ) ):
 					<?php echo $tooltip_html; ?>
 				</th>
 				<td class="forminp forminp-checkbox">
+					<?php
+						if (
+							! empty( $_POST ) &&
+							isset( $_POST['ivole_verified_reviews_error'] ) &&
+							$_POST['ivole_verified_reviews_error']
+						) :
+					?>
+							<div class="cr-twocols-error">
+								<?php
+									esc_html_e( 'The "Independently Verified" option cannot be activated without a license key (either Free or Pro)', 'customer-reviews-woocommerce' );
+									echo wc_help_tip( __( 'A license key (either Free or Pro) is required for security purposes to ensure that only you can use CusRev to send review reminders on behalf of your business. No license key is required if you wish to collect reviews locally without third-party verification.', 'customer-reviews-woocommerce' ) );
+								?>
+							</div>
+					<?php endif; ?>
 					<div class="cr-twocols-cont">
 						<input type="hidden" name="<?php echo esc_attr( $value['id'] ); ?>" value="<?php echo esc_attr( $option_value ); ?>">
 						<div class="cr-twocols-left cr-twocols-cols<?php if( 'yes' !== $option_value ) echo ' cr-twocols-sel'; ?>">
@@ -712,24 +738,49 @@ if ( ! class_exists( 'CR_Review_Reminder_Settings' ) ):
 								<path fill-rule="evenodd" clip-rule="evenodd" d="M24.4735 57.6588L38.1044 6.00509L44.7112 18.9641C44.9565 19.4442 45.4291 19.7767 45.9758 19.8531L66.5608 22.7499C67.9378 22.9438 68.487 24.583 67.492 25.522L52.5944 39.579C52.1997 39.9518 52.0183 40.4906 52.1128 41.017L55.6282 60.8656C55.8645 62.1934 54.425 63.2062 53.1921 62.5785L34.7817 53.2088C34.2924 52.9599 33.7073 52.9599 33.218 53.2088L24.4735 57.6588Z" fill="#D1D1D1"/>
 							</svg>
 							<div class="cr-twocols-title">
-								<?php esc_html_e( 'No verification' ) ?>
+								<?php esc_html_e( 'Self-hosted', 'customer-reviews-woocommerce' ) ?>
 							</div>
 							<div class="cr-twocols-main">
 								<ul>
 									<li>
-										<?php esc_html_e( 'Collect reviews locally without third-party verification' ); echo wc_help_tip( 'The complete reviews collection solution hosted on your server' ); ?>
+										<?php
+											esc_html_e( 'Collect reviews locally without third-party verification', 'customer-reviews-woocommerce' );
+											echo wc_help_tip(
+												__( 'A complete reviews collection solution hosted on your server', 'customer-reviews-woocommerce' )
+											);
+										?>
 									</li>
 									<li>
-										<?php esc_html_e( 'Review invitations will be sent by the default mailer from your website' ); echo wc_help_tip( 'The plugin will use the standard \'wp_mail\' function for sending emails in WordPress' ); ?>
+										<?php
+											esc_html_e( 'Review invitations will be sent by the default mailer from your website', 'customer-reviews-woocommerce' );
+											echo wc_help_tip(
+												__( 'The plugin will use the standard \'wp_mail\' function for sending emails in WordPress', 'customer-reviews-woocommerce' )
+											);
+										?>
 									</li>
 									<li>
-										<?php esc_html_e( 'Aggregated review forms will be hosted locally on your server' ); echo wc_help_tip( 'An aggregated review form is a review form that supports collection of reviews for multiple products at the same time.' ); ?>
+										<?php
+											esc_html_e( 'Aggregated review forms and on-site review forms will be hosted locally on your server', 'customer-reviews-woocommerce' );
+											echo wc_help_tip(
+												__( 'An aggregated review form is a review form that supports collection of reviews for multiple products at the same time. On-site review forms are normally displayed on product pages. They can also be displayed in other places on your website using shortcodes.', 'customer-reviews-woocommerce' )
+											);
+										?>
 									</li>
 									<li>
-										<?php esc_html_e( 'No restrictions on collection of reviews for prohibited product categories' ); echo wc_help_tip( 'Since CusRev does not have to display copies of unverified reviews, there are no restrictions on allowed categories of products' ); ?>
+										<?php
+											esc_html_e( 'No restrictions on collection of reviews for prohibited product categories', 'customer-reviews-woocommerce' );
+											echo wc_help_tip(
+												__( 'Since CusRev does not display copies of reviews, there are no restrictions on allowed categories of products', 'customer-reviews-woocommerce' )
+											);
+										?>
 									</li>
 									<li>
-										<?php esc_html_e( 'I understand that visitors of my website are likely to consider unverified reviews to be biased or fake' ); ?>
+										<?php
+											esc_html_e( 'A self-hosted review system that is managed and run directly on your own WordPress website', 'customer-reviews-woocommerce' );
+											echo wc_help_tip(
+												__( 'No dependency on third-party review platforms', 'customer-reviews-woocommerce' )
+											);
+										?>
 									</li>
 								</ul>
 							</div>
@@ -752,24 +803,60 @@ if ( ! class_exists( 'CR_Review_Reminder_Settings' ) ):
 								<path fill-rule="evenodd" clip-rule="evenodd" d="M24.4734 57.6588L38.1043 6.005L44.7111 18.964C44.9564 19.4441 45.429 19.7766 45.9758 19.853L66.5607 22.7499C67.9377 22.9438 68.487 24.5829 67.492 25.5219L52.5944 39.579C52.1996 39.9517 52.0182 40.4905 52.1128 41.0169L55.6282 60.8655C55.8645 62.1933 54.4249 63.2061 53.1921 62.5784L34.7816 53.2087C34.2923 52.9598 33.7072 52.9598 33.2179 53.2087L24.4734 57.6588Z" fill="#F5CD5B"/>
 							</svg>
 							<div class="cr-twocols-title">
-								<?php esc_html_e( 'Independently verified' ) ?>
+								<?php esc_html_e( 'Independently verified', 'customer-reviews-woocommerce' ) ?>
 							</div>
 							<div class="cr-twocols-main">
 								<ul>
 									<li>
-										<?php echo 'Use <a href="https://www.cusrev.com/business/" target="_blank" rel="noopener noreferrer">CusRev</a><img src="' . untrailingslashit( plugin_dir_url( dirname( dirname( __FILE__ ) ) ) ) . '/img/external-link.png" class="cr-product-feed-categories-ext-icon"> for collection and verification of reviews' . wc_help_tip( 'CusRev (Customer Reviews) is a service for businesses that offers a voluntary scheme for verification of reviews submitted by customers.' ); ?>
+										<?php
+											echo sprintf(
+												esc_html__(
+													'Use %1$s for collection and verification of reviews',
+													'customer-reviews-woocommerce'
+												),
+												'<a href="https://www.cusrev.com/business/" target="_blank" rel="noopener noreferrer">CusRev</a><img src="' . untrailingslashit( plugin_dir_url( dirname( dirname( __FILE__ ) ) ) ) . '/img/external-link.png" class="cr-product-feed-categories-ext-icon">'
+											);
+											echo wc_help_tip(
+												__( 'CusRev (Customer Reviews) is a service for businesses that offers a voluntary scheme for verification of reviews submitted by customers', 'customer-reviews-woocommerce' )
+											);
+										?>
 									</li>
 									<li>
-										<?php esc_html_e( 'Review invitations will be sent by CusRev on behalf of your store' ); echo wc_help_tip( 'CusRev uses AWS SES (Simple Email Service) for sending emails to ensure their excellent deliverability' ); ?>
+										<?php
+											esc_html_e( 'Aggregated review forms will be hosted by CusRev while on-site review forms will be hosted on your server', 'customer-reviews-woocommerce' );
+											echo wc_help_tip(
+												__( 'An aggregated review form is a review form that supports collection of reviews for multiple products at the same time. On-site review forms are normally displayed on product pages. They can also be displayed in other places on your website using shortcodes.', 'customer-reviews-woocommerce' )
+											);
+										?>
 									</li>
 									<li>
-										<?php esc_html_e( 'Aggregated review forms will be hosted on AWS S3 by CusRev' ); echo wc_help_tip( 'An aggregated review form is a review form that supports collection of reviews for multiple products at the same time.' ); ?>
+										<?php
+											esc_html_e( 'CusRev is unable to collect and verify reviews for certain products', 'customer-reviews-woocommerce' );
+											echo wc_help_tip(
+												__( 'Due to regulatory restrictions, CusRev is unable to collect and verify reviews for prohibited categories of products (e.g., CBD or Kratom)', 'customer-reviews-woocommerce' )
+											);
+										?>
 									</li>
 									<li>
-										<?php esc_html_e( 'CusRev is unable to collect and verify reviews for certain products' ); echo wc_help_tip( 'Due to regulatory restrictions, CusRev is unable to collect and verify reviews for prohibited categories of products (e.g., CBD or Kratom)' ); ?>
+										<?php
+											esc_html_e( 'Increased store visibility through the CusRev platform and cross-store product recommendations', 'customer-reviews-woocommerce' );
+											echo wc_help_tip(
+												__( 'Gain greater exposure for your store through the CusRev platform, with cross-store product recommendations that help attract new customers', 'customer-reviews-woocommerce' )
+											);
+										?>
 									</li>
 									<li>
-										<?php echo 'I confirm that I will send review invitations only with consent of customers and agree to CusRev’s <a href="https://www.cusrev.com/terms.html" target="_blank" rel="noopener noreferrer">terms and conditions</a><img src="' . untrailingslashit( plugin_dir_url( dirname( dirname( __FILE__ ) ) ) ) . '/img/external-link.png" class="cr-product-feed-categories-ext-icon">'; ?>
+										<?php
+											echo sprintf(
+												/* translators: please keep %1$s and %2$s in the translation - they will be replaced with a link markup */
+												esc_html__(
+													'I confirm that I will send review invitations only with consent of customers and agree to CusRev’s %1$sterms and conditions%2$s',
+													'customer-reviews-woocommerce'
+												),
+												'<a href="https://www.cusrev.com/terms.html" target="_blank" rel="noopener noreferrer">',
+												'</a><img src="' . untrailingslashit( plugin_dir_url( dirname( dirname( __FILE__ ) ) ) ) . '/img/external-link.png" class="cr-product-feed-categories-ext-icon">'
+											);
+										?>
 									</li>
 								</ul>
 							</div>
@@ -777,9 +864,9 @@ if ( ! class_exists( 'CR_Review_Reminder_Settings' ) ):
 								<div class="cr-twocols-chkbox">
 									<div class="cr-twocols-chkbox-inner">
 									</div>
-									<span data-tip="<?php echo esc_attr__( 'Enabled', 'woocommerce' ); ?>"><svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">
+									<svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">
 										<path d="M13 25.5C6.09625 25.5 0.5 19.9038 0.5 13C0.5 6.09625 6.09625 0.5 13 0.5C19.9038 0.5 25.5 6.09625 25.5 13C25.5 19.9038 19.9038 25.5 13 25.5ZM11.7538 18L20.5913 9.16125L18.8238 7.39375L11.7538 14.465L8.2175 10.9288L6.45 12.6963L11.7538 18Z" fill="#A46497"/>
-									</svg></span>
+									</svg>
 								</div>
 							</div>
 						</div>
@@ -804,6 +891,25 @@ if ( ! class_exists( 'CR_Review_Reminder_Settings' ) ):
 		* Function to check status of the license and verification of email
 		*/
 		public function check_license_email_ajax() {
+			$res = array(
+				'license' => '',
+				'email' => 0,
+				'fromEmail' => '',
+				'fromName' => '',
+				'emailFooter' => '',
+				'dkim' => ''
+			);
+
+			if ( ! current_user_can( apply_filters( 'cr_settings_permissions', 'manage_options' ) ) ) {
+				wp_send_json( $res );
+				wp_die();
+			}
+
+			if ( ! check_ajax_referer( 'cr-settings-ajax', 'nonce', false ) ) {
+				wp_send_json( $res );
+				wp_die();
+			}
+
 			$license = new CR_License();
 			$lval = $license->check_license();
 
@@ -838,7 +944,29 @@ if ( ! class_exists( 'CR_Review_Reminder_Settings' ) ):
 		}
 
 		public function verify_email_ajax() {
-			$email = strval( $_POST['email'] );
+			if ( ! current_user_can( apply_filters( 'cr_settings_permissions', 'manage_options' ) ) ) {
+				wp_send_json(
+					array(
+						'verification' => 100,
+						'email' => '',
+						'message' => __( 'Permission denied', 'customer-reviews-woocommerce' )
+					)
+				);
+				wp_die();
+			}
+
+			if ( ! check_ajax_referer( 'cr-settings-ajax', 'nonce', false ) ) {
+				wp_send_json(
+					array(
+						'verification' => 100,
+						'email' => '',
+						'message' => __( 'Error: nonce expired, please reload the page and try again', 'customer-reviews-woocommerce' )
+					)
+				);
+				wp_die();
+			}
+
+			$email = sanitize_email( wp_unslash( isset( $_POST['email'] ) ? $_POST['email'] : '' ) );
 			$verify = new CR_Email_Verify();
 			$vval = $verify->verify_email( $email );
 			wp_send_json(
@@ -851,7 +979,27 @@ if ( ! class_exists( 'CR_Review_Reminder_Settings' ) ):
 		}
 
 		public function verify_dkim_ajax() {
-			$email = strval( $_POST['email'] );
+			if ( ! current_user_can( apply_filters( 'cr_settings_permissions', 'manage_options' ) ) ) {
+				wp_send_json(
+					array(
+						'verification' => 100,
+						'tokens' => array()
+					)
+				);
+				wp_die();
+			}
+
+			if ( ! check_ajax_referer( 'cr-settings-ajax', 'nonce', false ) ) {
+				wp_send_json(
+					array(
+						'verification' => 100,
+						'tokens' => array()
+					)
+				);
+				wp_die();
+			}
+
+			$email = sanitize_email( wp_unslash( isset( $_POST['email'] ) ? $_POST['email'] : '' ) );
 			$verify = new CR_Email_Verify();
 			$vval = $verify->verify_dkim( $email );
 			wp_send_json(
@@ -896,13 +1044,22 @@ if ( ! class_exists( 'CR_Review_Reminder_Settings' ) ):
 				foreach ( $delay_option as $del_opt ) {
 					if (
 						isset( $del_opt['delay'] ) &&
-						isset( $del_opt['channel'] ) &&
-						in_array( $del_opt['channel'], array( 'email' ) )
+						isset( $del_opt['channel'] )
 					) {
-						$reminders[] = array(
-							'delay' => $del_opt['delay'],
-							'channel' => $del_opt['channel']
-						);
+						// a temporary solution to be removed in the future versions
+						if ( isset( $del_opt['enabled'] ) ) {
+							$reminders[] = array(
+								'enabled' => $del_opt['enabled'],
+								'delay' => $del_opt['delay'],
+								'channel' => $del_opt['channel']
+							);
+						} else {
+							$reminders[] = array(
+								'delay' => $del_opt['delay'],
+								'channel' => $del_opt['channel']
+							);
+						}
+						//
 					}
 					if ( self::get_max_delays() <= count( $reminders ) ) {
 						break;
@@ -917,6 +1074,7 @@ if ( ! class_exists( 'CR_Review_Reminder_Settings' ) ):
 					'channel' => 'email'
 				);
 			}
+			$reminders = apply_filters( 'cr_sending_delays', $reminders );
 			?>
 			<tr valign="top">
 				<th scope="row" class="titledesc">
@@ -934,6 +1092,10 @@ if ( ! class_exists( 'CR_Review_Reminder_Settings' ) ):
 										'title' => '',
 										'help' => ''
 									),
+									'enabled' => array(
+										'title' => __( 'Enabled', 'customer-reviews-woocommerce' ),
+										'help' => __( 'Enable automatic follow-up emails with an invitation to submit a review.', 'customer-reviews-woocommerce' )
+									),
 									'delay' => array(
 										'title' => __( 'Delay (Days)', 'customer-reviews-woocommerce' ),
 										'help' => __( 'If automatic review reminders are enabled, review invitations will be sent N days after order status is changed to the value specified in the field below. N is a sending delay (in days) that needs to be defined here.', 'customer-reviews-woocommerce' )
@@ -943,9 +1105,19 @@ if ( ! class_exists( 'CR_Review_Reminder_Settings' ) ):
 										'help' => __( 'A channel for sending review invitations to customers. For example, by email.', 'customer-reviews-woocommerce' )
 									)
 								);
+								// a temporary solution before the checkbox is moved to the new UI element
+								if ( 2 > count( $reminders ) ) {
+									unset( $columns['enabled'] );
+								}
+								//
 								foreach( $columns as $key => $column ) {
-									echo '<th class="cr-snd-dlay-table-' . esc_attr( $key ) . '">';
-									echo	esc_html( $column['title'] );
+									if ( 'reminder' === $key ) {
+										$th_class = '<th class="cr-snd-dlay-table-' . esc_attr( $key ) . '">';
+									} else{
+										$th_class = '<th class="cr-snd-dlay-table-' . esc_attr( $key ) . ' cr-snd-dlay-table-narrow">';
+									}
+									echo $th_class;
+									echo esc_html( $column['title'] );
 									if( $column['help'] ) {
 										echo '<span class="woocommerce-help-tip" data-tip="' . esc_attr( $column['help'] ) . '"></span>';
 									}
@@ -962,18 +1134,35 @@ if ( ! class_exists( 'CR_Review_Reminder_Settings' ) ):
 									foreach ( $columns as $key => $column ) {
 										switch ( $key ) {
 											case 'reminder':
-												echo '<td>' . __( 'Review reminder', 'customer-reviews-woocommerce' ) . '</td>';
+												$reminder_label = apply_filters(
+													'cr_sending_delay_label',
+													__( 'Review Reminder', 'customer-reviews-woocommerce' ),
+													$count
+												);
+												echo '<td>' . $reminder_label . '</td>';
+												break;
+											case 'enabled':
+												$reminder_enabled = apply_filters(
+													'cr_sending_delay_enabled',
+													'',
+													$count,
+													$field,
+													$key,
+													$reminder
+												);
+												echo '<td>' . $reminder_enabled . '</td>';
 												break;
 											case 'delay':
 												echo '<td><input type="number" id="';
 												echo esc_attr( $field['type'] . '_' . $key . '_' . $count );
 												echo '" name="' . esc_attr( $field['type'] . '_' . $key . '_' . $count );
-												echo '" min="0" value="' . intval( $reminder['delay'] ) . '" /></td>';
+												echo '" min="0" max="999" value="' . intval( $reminder['delay'] ) . '" /></td>';
 												break;
 											case 'channel':
 												echo '<td><select name="' . esc_attr( $field['type'] . '_' . $key . '_' . $count );
-												echo '" id="' . esc_attr( $field['type'] . '_' . $key . '_' . $count );
-												echo '"><option value="email">' . __( 'Email', 'customer-reviews-woocommerce' ) . '</option></select></td>';
+												echo '" id="' . esc_attr( $field['type'] . '_' . $key . '_' . $count ) . '">';
+												echo self::output_channels( $reminder['channel'] );
+												echo '</select></td>';
 												break;
 											default:
 												break;
@@ -999,15 +1188,28 @@ if ( ! class_exists( 'CR_Review_Reminder_Settings' ) ):
 						isset( $_POST[$option['type'] . '_delay_' . $i] ) &&
 						isset( $_POST[$option['type'] . '_channel_' . $i] )
 					) {
-						$delays[] = array(
-							'delay' => intval( $_POST[$option['type'] . '_delay_' . $i] ),
-							'channel' => strval( $_POST[$option['type'] . '_channel_' . $i] )
-						);
+						// a temporary solution, to be removed in the future versions
+						if ( 0 < $i ) {
+							if ( ! isset( $_POST[$option['type'] . '_enabled_' . $i] ) ) {
+								$_POST[$option['type'] . '_enabled_' . $i] = false;
+							}
+							$delays[] = array(
+								'enabled' => boolval( $_POST[$option['type'] . '_enabled_' . $i] ),
+								'delay' => intval( $_POST[$option['type'] . '_delay_' . $i] ),
+								'channel' => strval( $_POST[$option['type'] . '_channel_' . $i] )
+							);
+						} else {
+							$delays[] = array(
+								'delay' => intval( $_POST[$option['type'] . '_delay_' . $i] ),
+								'channel' => strval( $_POST[$option['type'] . '_channel_' . $i] )
+							);
+						}
+						//
 					}
 				}
 			}
 			if ( 0 < count( $delays ) ) {
-				return $delays;
+				return apply_filters( 'cr_save_sending_delays', $delays );
 			} else {
 				return $this->default_delay_setting;
 			}
@@ -1058,6 +1260,33 @@ if ( ! class_exists( 'CR_Review_Reminder_Settings' ) ):
 				</table>
 			</div>
 			<?php
+		}
+
+		public static function get_output_channels() {
+			return apply_filters(
+				'cr_available_channels',
+				array(
+					array(
+						'id' => 'email',
+						'desc' => __( 'Email', 'customer-reviews-woocommerce' )
+					)
+				)
+			);
+		}
+
+		public static function output_channels( $selected_channel ) {
+			$output = '';
+			$available_channels = self::get_output_channels();
+			foreach( $available_channels as $channel ) {
+				if ( $channel['id'] === $selected_channel ) {
+					$selected = ' selected';
+				} else {
+					$selected = '';
+				}
+				$output .= '<option value="' . esc_attr( $channel['id'] ) . '"' . $selected . '>';
+				$output .= esc_html( $channel['desc'] ) . '</option>';
+			}
+			return $output;
 		}
 
 	}

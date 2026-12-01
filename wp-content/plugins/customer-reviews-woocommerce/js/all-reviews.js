@@ -1,28 +1,40 @@
 (function(){
 	jQuery(function($) {
+		const crAddCaptionText = function( item, captionElement ) {
+			const caption = captionElement.children[ 0 ];
+			if ( ! caption ) {
+				return false;
+			}
+			caption.textContent = item.title || '';
+			return !! item.title;
+		};
 		jQuery(".cr-comment-a").click(function(t) {
 			t.preventDefault();
-			var o = jQuery(".pswp")[0];
-			var pics = jQuery(this).parent().parent().find(".cr-comment-a img");
-			var this_pic = jQuery(this).find("img");
-			var inx = 0;
-			if(pics.length > 0 && this_pic.length > 0) {
-				var a = [];
-				for(i=0; i<pics.length; i++) {
-					a.push({
-						src: pics[i].src,
-						w: pics[i].naturalWidth,
-						h: pics[i].naturalHeight,
-						title: pics[i].alt
-					});
-					if(this_pic[0].src == pics[i].src) {
-						inx = i;
+			const oo = jQuery(".pswp");
+			if ( 0 < oo.length ) {
+				const o = oo[0];
+				var pics = jQuery(this).parent().parent().find(".cr-comment-a img");
+				var this_pic = jQuery(this).find("img");
+				var inx = 0;
+				if(pics.length > 0 && this_pic.length > 0) {
+					var a = [];
+					for(i=0; i<pics.length; i++) {
+						a.push({
+							src: pics[i].src,
+							w: pics[i].naturalWidth,
+							h: pics[i].naturalHeight,
+							title: pics[i].alt
+						});
+						if(this_pic[0].src == pics[i].src) {
+							inx = i;
+						}
 					}
+					var r = {
+						index: inx,
+						addCaptionHTMLFn: crAddCaptionText,
+					};
+					new PhotoSwipe(o,PhotoSwipeUI_Default,a,r).init();
 				}
-				var r = {
-					index: inx
-				};
-				new PhotoSwipe(o,PhotoSwipeUI_Default,a,r).init();
 			}
 		});
 
@@ -35,10 +47,6 @@
 				tt.find( "video" ).prop( "controls", true );
 				tt.find( ".cr-comment-videoicon" ).hide();
 				tt.find( "video" ).get(0).play();
-				tt.css({
-					"top": "50%",
-					"margin-top": function() { return -$(this).outerHeight() / 2; }
-				});
 			}
 			return false;
 		});
@@ -110,6 +118,112 @@
 						jQuery("#the-comment-list #comment-" + response.review_id + " .cr-featured-badge-admin").addClass("cr-featured-badge-admin-hidden");
 					}
 					jQuery("#the-comment-list #comment-" + response.review_id + " .cr-feature-review-link").text(response.label);
+				}
+			}, "json");
+		});
+
+		//toggle the actions menu for a custom question/answer row
+		jQuery(".cr-cq-edit-table").on("click", ".cr-cq-button-manage", function (e) {
+			e.stopPropagation();
+			jQuery(this).closest(".cr-cq-edit-table").find(".cr-cq-menu").addClass("cr-generic-hide");
+			jQuery(this).next(".cr-cq-menu").removeClass("cr-generic-hide");
+		});
+
+		//hide the custom question actions menu when clicked anywhere on the page
+		jQuery(document).on("click", function (e) {
+			jQuery(".cr-cq-menu").addClass("cr-generic-hide");
+		});
+
+		//switch a custom question/answer row into edit mode
+		jQuery(".cr-cq-edit-table").on("click", ".cr-cq-menu-edit", function (e) {
+			e.preventDefault();
+			var $row = jQuery(this).closest("tr");
+			$row.find(".cr-cq-display").addClass("cr-generic-hide");
+			$row.find(".cr-cq-edit-fields").removeClass("cr-generic-hide");
+			$row.find(".cr-cq-actions-view").addClass("cr-generic-hide");
+			$row.find(".cr-cq-actions-edit").removeClass("cr-generic-hide");
+		});
+
+		//cancel editing a custom question/answer
+		jQuery(".cr-cq-edit-table").on("click", ".cr-cq-cancel-btn", function (e) {
+			e.preventDefault();
+			var $row = jQuery(this).closest("tr");
+			$row.find(".cr-cq-edit-fields").addClass("cr-generic-hide");
+			$row.find(".cr-cq-display").removeClass("cr-generic-hide");
+			$row.find(".cr-cq-actions-edit").addClass("cr-generic-hide");
+			$row.find(".cr-cq-actions-view").removeClass("cr-generic-hide");
+		});
+
+		//save an edited custom question/answer
+		jQuery(".cr-cq-edit-table").on("click", ".cr-cq-save-btn", function (e) {
+			e.preventDefault();
+			var $btn = jQuery(this);
+			var $row = $btn.closest("tr");
+			var $table = $row.closest(".cr-cq-edit-table");
+			var cr_data = {
+				"review_id": $table.attr("data-review-id"),
+				"index": $row.attr("data-index"),
+				"cr_nonce": $table.attr("data-nonce"),
+				"label": $row.find(".cr-cq-input-label").val(),
+				"action": "cr-save-custom-question"
+			};
+			if ("checkbox" === $row.attr("data-type")) {
+				cr_data.values = $row.find(".cr-cq-input-value").val();
+			} else {
+				cr_data.value = $row.find(".cr-cq-input-value").val();
+			}
+			$btn.prop("disabled", true);
+			jQuery.post(cr_ajax_object.ajax_url, cr_data, function(response) {
+				$btn.prop("disabled", false);
+				if (response.result) {
+					$row.find(".cr-cq-edit-label .cr-cq-display").text(response.label);
+					$row.find(".cr-cq-edit-value .cr-cq-display").html(response.display);
+					$row.find(".cr-cq-edit-fields").addClass("cr-generic-hide");
+					$row.find(".cr-cq-display").removeClass("cr-generic-hide");
+					$row.find(".cr-cq-actions-edit").addClass("cr-generic-hide");
+					$row.find(".cr-cq-actions-view").removeClass("cr-generic-hide");
+				}
+			}, "json");
+		});
+
+		//show the delete confirmation modal for a custom question/answer
+		jQuery(".cr-cq-edit-table").on("click", ".cr-cq-menu-delete", function (e) {
+			e.preventDefault();
+			var $row = jQuery(this).closest("tr");
+			var $wrapper = $row.closest(".cr-cq-metabox-content");
+			$wrapper.find(".cr-cq-modal-title").text($row.find(".cr-cq-edit-label").text());
+			$wrapper.find(".cr-cq-del-modal-cont").data("cr-cq-row", $row).addClass("cr-cq-modal-visible");
+		});
+
+		//close the custom question delete confirmation modal
+		jQuery(".cr-cq-metabox-content").on("click", ".cr-cq-modal-cancel, .cr-cq-modal-close-top", function (e) {
+			e.preventDefault();
+			jQuery(this).closest(".cr-cq-del-modal-cont").removeClass("cr-cq-modal-visible");
+		});
+
+		//confirm deletion of a single custom question/answer from the review edit screen
+		jQuery(".cr-cq-metabox-content").on("click", ".cr-cq-del-modal-cont .cr-cq-modal-save", function (e) {
+			e.preventDefault();
+			var $modalCont = jQuery(this).closest(".cr-cq-del-modal-cont");
+			var $row = $modalCont.data("cr-cq-row");
+			if (! $row) {
+				return;
+			}
+			var $table = $row.closest(".cr-cq-edit-table");
+			var cr_data = {
+				"review_id": $table.attr("data-review-id"),
+				"index": $row.attr("data-index"),
+				"cr_nonce": $table.attr("data-nonce"),
+				"action": "cr-delete-custom-question"
+			};
+			jQuery.post(cr_ajax_object.ajax_url, cr_data, function(response) {
+				$modalCont.removeClass("cr-cq-modal-visible");
+				if (response.result) {
+					$row.remove();
+					//renumber the remaining rows to match the reindexed array on the server
+					$table.find("tr.cr-cq-edit-row").each(function(i) {
+						jQuery(this).attr("data-index", i);
+					});
 				}
 			}, "json");
 		});
@@ -203,7 +317,7 @@
 								file_html += '<span class="cr-comment-image-detach-spinner"></span></div>';
 								if ( 'video' === file["type"] ) {
 									file_html += '<div class="cr-video-cont">';
-									file_html += '<video preload="metadata" class="cr-video-a" src="' + file["url"] + '"></video>';
+									file_html += '<video preload="metadata" class="cr-video-a" src="' + file["url"] + '#t=0.1"></video>';
 									file_html += '<img class="cr-comment-videoicon" src="' + cr_ajax_object.videoicon + '">';
 									file_html += '<button class="cr-comment-video-close"><span class="dashicons dashicons-no"></span></button>';
 									file_html += '</div></div>';
@@ -557,7 +671,12 @@
 			var cr_data = {
 				"action": "cr_update_tags",
 				"review_id": jQuery(this).data("reviewid"),
-				"tags": JSON.stringify(jQuery(this).parents("td.tags").find("select.cr_tags").eq(0).select2("data")),
+				"tags": JSON.stringify(
+					jQuery(this).parents("td.tags").find("select.cr_tags").eq(0).select2("data").map( item => ( {
+							text: item.text
+						} )
+					)
+				),
 				"cr_nonce": jQuery(this).data("nonce")
 			};
 			jQuery(this).parents("td.tags").find(".cr-tags-edit").addClass("cr-update-in-progress");
@@ -645,6 +764,49 @@
 				jQuery("#the-comment-list #comment-" + response.review_id + " .row-actions").removeClass("cr-del-verif-confirm");
 			}, "json");
 		});
+
+		jQuery(".cr-help-tip").tipTip( {
+			attribute: "data-tip",
+			fadeIn: 50,
+			fadeOut: 50,
+			delay: 200,
+			keepAlive: false,
+		} );
+
+		jQuery( ".cr-review-loc-country" ).select2( {
+			templateResult: cr_formatCountry,
+			templateSelection: cr_formatCountry
+		} );
+
+		const crDismissErrors = function( types, never ) {
+			jQuery.post( cr_ajax_object.ajax_url, {
+				action: 'cr_dismiss_error',
+				nonce: cr_ajax_object.dismiss_error_nonce,
+				types: types,
+				never: never ? 1 : 0
+			} );
+		};
+
+		jQuery( document ).on( 'click', '.cr-errors-notice-never', function( e ) {
+			e.preventDefault();
+			const item = jQuery( this ).closest( '.cr-errors-notice-item' );
+			const notice = item.closest( '.cr-errors-notice' );
+			crDismissErrors( [ item.data( 'error-type' ) ], true );
+			item.remove();
+			if ( ! notice.find( '.cr-errors-notice-item' ).length ) {
+				notice.remove();
+			}
+		} );
+
+		jQuery( document ).on( 'click', '.cr-errors-notice-close', function( e ) {
+			e.preventDefault();
+			const notice = jQuery( this ).closest( '.cr-errors-notice' );
+			const types = notice.find( '.cr-errors-notice-item' ).map( function() {
+				return jQuery( this ).data( 'error-type' );
+			} ).get();
+			crDismissErrors( types, false );
+			notice.remove();
+		} );
 
 	});
 
@@ -734,4 +896,18 @@
 			}
 		});
 	}
+
+	function cr_formatCountry( country ) {
+		if ( ! country.id ) {
+			return jQuery(
+				`<span class="cr-select-country-cont"><span class="cr-select-country-name">${country.text}</span></span>`
+			);
+		}
+		const code = country.id.toLowerCase();
+		const flag = `<img src="${cr_ajax_object.flags_path}${code}.svg" class="cr-select-country-flag" />`;
+		return jQuery(
+			`<span class="cr-select-country-cont">${flag}<span class="cr-select-country-name">${country.text}</span></span>`
+		);
+	}
+
 }());

@@ -33,7 +33,7 @@ if ( ! class_exists( 'CR_Reviews_Product_Feed' ) ):
 		}
 
 		public function display() {
-			$this->prod_atts = $this->get_product_attributes();
+			$this->prod_atts = CR_Attributes_Product_Feed::get_product_attributes();
 			$this->init_settings();
 			WC_Admin_Settings::output_fields( $this->settings );
 		}
@@ -91,6 +91,7 @@ if ( ! class_exists( 'CR_Reviews_Product_Feed' ) ):
 						'parent' => 'Include IDs of variable products only',
 						'yes' => 'Include IDs of variations only'
 					),
+					'autoload' => false
 				),
 				array(
 					'id'       => 'ivole_google_min_review_length',
@@ -98,7 +99,8 @@ if ( ! class_exists( 'CR_Reviews_Product_Feed' ) ):
 					'desc'     => __( 'Google might reject XML feeds with very short reviews. Use this setting to specify a minimum number of characters that a review should have to be included in the XML feed.', 'customer-reviews-woocommerce' ),
 					'default'  => 10,
 					'type'     => 'number',
-					'desc_tip' => true
+					'desc_tip' => true,
+					'autoload' => false
 				),
 				array(
 					'id'        => 'ivole_google_field_map',
@@ -106,7 +108,8 @@ if ( ! class_exists( 'CR_Reviews_Product_Feed' ) ):
 					'title'     => __( 'Fields Mapping', 'customer-reviews-woocommerce' ),
 					'desc'      => __( 'Specify WooCommerce fields that should be mapped to GTIN, MPN, SKU, and Brand fields in XML Product Review Feed for Google Shopping.', 'customer-reviews-woocommerce' ),
 					'desc_tip'  => true,
-					'field_map' => $field_map
+					'field_map' => $field_map,
+					'autoload' => false
 				),
 				array(
 					'type' => 'sectionend',
@@ -226,84 +229,6 @@ if ( ! class_exists( 'CR_Reviews_Product_Feed' ) ):
 			return $value;
 		}
 
-		protected function get_product_attributes() {
-			global $wpdb;
-
-			$product_attributes = array(
-				'product_id'   => __( 'Product ID', 'customer-reviews-woocommerce' ),
-				'product_sku'  => __( 'Product SKU', 'customer-reviews-woocommerce' ),
-				'product_name' => __( 'Product Name', 'customer-reviews-woocommerce' )
-			);
-
-			$product_attributes = array_reduce( wc_get_attribute_taxonomies(), function( $attributes, $taxonomy ) {
-				$key = 'attribute_' . $taxonomy->attribute_name;
-				$attributes[$key] = ucfirst( $taxonomy->attribute_label );
-
-				return $attributes;
-			}, $product_attributes );
-
-			$meta_attributes = $wpdb->get_results(
-				"SELECT meta.meta_id, meta.meta_key, meta.meta_value
-				FROM {$wpdb->postmeta} AS meta, {$wpdb->posts} AS posts
-				WHERE meta.post_id = posts.ID AND posts.post_type LIKE '%product%' AND (
-					meta.meta_key NOT LIKE '\_%'
-					OR meta.meta_key LIKE '\_woosea%'
-					OR meta.meta_key LIKE '\_wpm%' OR meta.meta_key LIKE '\_cr_%' OR meta.meta_key LIKE '\_cpf_%'
-					OR meta.meta_key LIKE '\_yoast%'
-					OR meta.meta_key LIKE '\_alg_ean%'
-					OR meta.meta_key LIKE '\_wpsso_product%'
-					OR meta.meta_key = '_product_attributes'
-				)
-				GROUP BY meta.post_id, meta.meta_key",
-				ARRAY_A
-			);
-
-			if ( is_array( $meta_attributes ) ) {
-				$product_attributes = array_reduce( $meta_attributes, function( $attributes, $meta_attribute ) {
-
-					// If the meta entry is _product_attributes, then consider each attribute spearately
-					if ( $meta_attribute['meta_key'] === '_product_attributes' ) {
-
-						$attrs = maybe_unserialize( $meta_attribute['meta_value'] );
-						if ( is_array( $attrs ) ) {
-
-							foreach ( $attrs as $attr_key => $attr ) {
-								$key = 'attribute_' . $attr_key;
-								$attributes[$key] = ucfirst( $attr['name'] );
-							}
-
-						}
-
-					} else {
-						$key = 'meta_' . $meta_attribute['meta_key'];
-						$attributes[$key] = ucfirst( str_replace( '_', ' ', $meta_attribute['meta_key'] ) );
-					}
-					return $attributes;
-				}, $product_attributes );
-			}
-			$product_attributes['meta__cr_gtin'] = __( 'Product GTIN', 'customer-reviews-woocommerce' );
-			$product_attributes['meta__cr_mpn'] = __( 'Product MPN', 'customer-reviews-woocommerce' );
-			$product_attributes['meta__cr_brand'] = __( 'Product Brand', 'customer-reviews-woocommerce' );
-			$product_attributes['meta__cr_material'] = __( 'Product Material', 'customer-reviews-woocommerce' );
-			$product_attributes['meta__cr_multipack'] = __( 'Product Multipack', 'customer-reviews-woocommerce' );
-			$product_attributes['meta__cr_bundle'] = __( 'Product Bundle', 'customer-reviews-woocommerce' );
-
-			$product_attributes['tags_tags'] = __( 'Product Tag', 'customer-reviews-woocommerce' );
-
-			$taxonomies_3rd = array( 'pwb-brand', 'yith_product_brand' );
-			foreach ($taxonomies_3rd as $taxonomy_3rd) {
-				$product_terms = get_terms( array(
-					'taxonomy' => $taxonomy_3rd
-				) );
-				if( $product_terms && !is_wp_error( $product_terms ) ) {
-					$product_attributes['terms_' . $taxonomy_3rd] = $taxonomy_3rd;
-				}
-			}
-
-			natcasesort( $product_attributes );
-
-			return $product_attributes;
-		}
 	}
 
 endif;

@@ -12,6 +12,7 @@ if ( ! class_exists( 'CR_Qna_Email' ) ) :
 	class CR_Qna_Email
 	{
 		private $name = '';
+		private $language = 'en';
 		private $subject = '';
 		private $heading = '';
 		private $body = '';
@@ -20,9 +21,16 @@ if ( ! class_exists( 'CR_Qna_Email' ) ) :
 		private $template_name = '';
 		private $find = array();
 		private $replace = array();
+		private $color_bg = '#0f9d58';
+		private $color_text = '#ffffff';
 
-		public function __construct( $name ) {
+		public static $qna_reply_def_body = "Hi {customer_name},\n\n{user_name} responded to your question about <b>{product_name}</b>. Here is a copy of their response:\n\n<i>{answer}</i>\n\nYou can view <b>{product_name}</b> here:\n\n{product_button}\n\nBest wishes,\n{site_title} Team";
+
+		public function __construct( $name, $language = NULL ) {
 			$this->name = $name;
+			if ( $language ) {
+				$this->language = $language;
+			}
 			$this->headers[] = 'Content-Type: text/html; charset=UTF-8';
 
 			$this->find['site-title'] = '{site_title}';
@@ -38,35 +46,50 @@ if ( ! class_exists( 'CR_Qna_Email' ) ) :
 			$this->replace['product-name'] = '';
 			$this->replace['product-link'] = '';
 			$this->replace['answer'] = '';
+			$this->color_bg = get_option( 'ivole_email_qna_color_bg', '#0f9d58' );
+			$this->color_text = get_option( 'ivole_email_qna_color_text', '#ffffff' );
 			$this->replace['product-button'] = apply_filters(
 				'cr_qna_email_product_button',
 				'<table border="0" cellspacing="0" cellpadding="0" style="margin-top: 30px; margin-bottom: 30px;">' .
 				'<tr>' .
-				'<td align="center" style="border-radius: 5px; background-color: #0f9d58;">' .
-				'<a rel="noopener" target="_blank" href="{product_link}" target="_blank" style="float: left; font-size: 14px; font-family: Helvetica, Arial, sans-serif; color: #ffffff; font-weight: bold; text-decoration: none; border-radius: 5px; padding: 12px 18px; border: 1px solid #0f9d58; background-color: #0f9d58;">{product_name}</a>' .
+				'<td align="center" style="border-radius: 5px; background-color: ' . esc_attr( $this->color_bg ) . ';">' .
+				'<a rel="noopener" target="_blank" href="{product_link}" target="_blank" style="float: left; font-size: 14px; font-family: Helvetica, Arial, sans-serif; color: ' . esc_attr( $this->color_text ) . '; font-weight: bold; text-decoration: none; border-radius: 5px; padding: 12px 18px; border: 1px solid ' . esc_attr( $this->color_bg ) . '; background-color: ' . esc_attr( $this->color_bg ) . ';">{product_name}</a>' .
 				'</td>' .
 				'</tr>' .
 				'</table>'
 			);
 
+			$from = '';
+			$from_name = '';
+
 			switch( $this->name ) {
 				case 'qna_reply':
 					$this->subject = get_option( 'ivole_email_subject_' . $this->name, 'New Response to Your Question about {product_name}' );
 					$this->heading = get_option( 'ivole_email_heading_' . $this->name, 'New Response to Your Question' );
-					$this->body = get_option( 'ivole_email_body_' . $this->name, "Hi {customer_name},\n\n{user_name} responded to your question about <b>{product_name}</b>. Here is a copy of their response:\n\n<i>{answer}</i>\n\nYou can view <b>{product_name}</b> here:\n\n{product_button}\n\nBest wishes,\n{site_title} Team" );
+					$this->body = get_option( 'ivole_email_body_' . $this->name, self::$qna_reply_def_body );
 					$this->template_name = 'qna-email-reply.php';
 					$from = trim( get_option( 'ivole_email_from_' . $this->name, '' ) );
-					if( $from ) {
-						$from_name = trim( get_option( 'ivole_email_from_name_' . $this->name, '' ) );
-						if( $from_name ) {
-							$this->headers[] = 'From: ' . $from_name . ' <' . $from . '>';
-						} else {
-							$this->headers[] = 'From: ' . $from;
-						}
-					}
+					$from_name = trim( get_option( 'ivole_email_from_name_' . $this->name, '' ) );
 					break;
 				default:
 					break;
+			}
+
+			// WPML integration
+			if ( $language && has_filter( 'wpml_translate_single_string' ) ) {
+				$this->subject = apply_filters( 'wpml_translate_single_string', $this->subject, 'ivole', 'ivole_email_subject_' . $this->name, $language );
+				$this->heading = apply_filters( 'wpml_translate_single_string', $this->heading, 'ivole', 'ivole_email_heading_' . $this->name, $language );
+				$this->body = apply_filters( 'wpml_translate_single_string', $this->body, 'ivole', 'ivole_email_body_' . $this->name, $language );
+				$from = apply_filters( 'wpml_translate_single_string', $from, 'ivole', 'ivole_email_from_' . $this->name, $language );
+				$from_name = apply_filters( 'wpml_translate_single_string', $from_name, 'ivole', 'ivole_email_from_name_' . $this->name, $language );
+			}
+
+			if( $from ) {
+				if( $from_name ) {
+					$this->headers[] = 'From: ' . $from_name . ' <' . $from . '>';
+				} else {
+					$this->headers[] = 'From: ' . $from;
+				}
 			}
 		}
 
@@ -87,11 +110,26 @@ if ( ! class_exists( 'CR_Qna_Email' ) ) :
 
 			$this->subject = $this->replace_variables( $this->subject );
 			$this->message = $this->get_email_template();
+
+			// filters that enable customization of the email
+			$filter_args = array(
+				'language' => $this->language,
+				'email' => $to,
+				'customer_name' => $this->replace['customer-name'],
+				'user_name' => $this->replace['user-name'],
+				'product_name' => $this->replace['product-name'],
+				'product_link' => $this->replace['product-link'],
+				'answer' => $this->replace['answer'],
+				'is_test' => true
+			);
+			$this->subject = apply_filters( 'cr_local_qna_reply_subject', $this->subject, $filter_args );
+			$this->message = apply_filters( 'cr_local_qna_reply_template', $this->message, $filter_args );
+
 			$result = $this->send_email( $to );
-			if( $result ) {
+			if ( $result ) {
 				return 0;
 			} else {
-				return -1;
+				return array( -1, __( 'wp_mail failed to send test email', 'customer-reviews-woocommerce' ) );
 			}
 		}
 
@@ -110,6 +148,8 @@ if ( ! class_exists( 'CR_Qna_Email' ) ) :
 			$cr_email_heading = $this->replace_variables( $this->heading );
 			$cr_email_body = $this->replace_variables( $this->body );
 			$cr_email_footer = Ivole_Email::get_blogname();
+			$cr_email_color_bg = $this->color_bg;
+			$cr_email_color_text = $this->color_text;
 			include( $template );
 			$email_template = ob_get_clean();
 			return $email_template;
@@ -124,6 +164,11 @@ if ( ! class_exists( 'CR_Qna_Email' ) ) :
 				if( ! get_comment_meta( $answer_id, 'cr_answer_notification', true ) ) {
 					$to = get_comment_author_email( $question_id );
 					if ( filter_var( $to, FILTER_VALIDATE_EMAIL ) ) {
+						// a filter to skip sending of the notification (e.g., if the customer unsubscribed from emails)
+						if ( apply_filters( 'cr_skip_qna_reply_notification', false, $to ) ) {
+							return;
+						}
+
 						$this->replace['customer-name'] = get_comment_author( $question_id );
 						$this->replace['user-name'] = $user_name;
 						$this->replace['product-name'] = get_the_title( $product_id );
@@ -133,6 +178,20 @@ if ( ! class_exists( 'CR_Qna_Email' ) ) :
 
 						$this->subject = $this->replace_variables( $this->subject );
 						$this->message = $this->get_email_template();
+
+						// filters that enable customization of the email
+						$filter_args = array(
+							'language' => $this->language,
+							'email' => $to,
+							'customer_name' => $this->replace['customer-name'],
+							'user_name' => $this->replace['user-name'],
+							'product_name' => $this->replace['product-name'],
+							'product_link' => $this->replace['product-link'],
+							'answer' => $this->replace['answer'],
+							'is_test' => false
+						);
+						$this->subject = apply_filters( 'cr_local_qna_reply_subject', $this->subject, $filter_args );
+						$this->message = apply_filters( 'cr_local_qna_reply_template', $this->message, $filter_args );
 
 						$bcc = trim( get_option( 'ivole_email_bcc_' . $this->name, '' ) );
 						if( $bcc ) {

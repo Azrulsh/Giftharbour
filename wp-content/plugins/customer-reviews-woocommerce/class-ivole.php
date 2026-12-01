@@ -4,6 +4,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+require_once( __DIR__ . '/includes/misc/class-cr-utils.php' );
+require_once( __DIR__ . '/includes/misc/class-cr-captcha.php' );
+require_once( __DIR__ . '/includes/misc/class-cr-error-log.php' );
+require_once( __DIR__ . '/includes/misc/class-cr-error-notice.php' );
 require_once( __DIR__ . '/includes/emails/class-cr-email-func.php' );
 require_once( __DIR__ . '/includes/emails/class-cr-sender.php' );
 require_once( __DIR__ . '/includes/emails/class-cr-email.php' );
@@ -11,15 +15,22 @@ require_once( __DIR__ . '/includes/emails/class-cr-email-coupon.php' );
 require_once( __DIR__ . '/includes/emails/class-cr-phone-vldtr.php' );
 require_once( __DIR__ . '/includes/emails/class-cr-wtsap.php' );
 require_once( __DIR__ . '/includes/emails/class-cr-email-review-notification.php' );
+require_once( __DIR__ . '/includes/emails/class-cr-wpmail-log.php' );
+require_once( __DIR__ . '/includes/emails/class-cr-copy-link.php' );
+require_once( __DIR__ . '/includes/emails/class-cr-woo-emails.php' );
 require_once('class-cr-referrals.php');
 require_once( __DIR__ . '/includes/reminders/class-cr-manual.php' );
 require_once( __DIR__ . '/includes/reminders/class-cr-admin-menu-reminders.php' );
 require_once( __DIR__ . '/includes/reminders/class-cr-reminders-list-table.php' );
+require_once( __DIR__ . '/includes/reminders/class-cr-reminders-log-table.php' );
+require_once( __DIR__ . '/includes/reminders/class-cr-reminders-details.php' );
 require_once( __DIR__ . '/includes/reminders/class-cr-local-forms.php' );
 require_once( __DIR__ . '/includes/reminders/class-cr-local-forms-ajax.php' );
+require_once( __DIR__ . '/includes/reminders/class-cr-reminders-tracking.php' );
 require_once( __DIR__ . '/includes/blocks/class-cr-all-reviews.php' );
 require_once( __DIR__ . '/includes/blocks/class-cr-reviews-grid.php' );
 require_once( __DIR__ . '/includes/blocks/class-cr-reviews-slider.php' );
+require_once( __DIR__ . '/includes/blocks/class-cr-reviews-rating.php' );
 require_once( __DIR__ . '/includes/reviews/class-cr-admin-menu-reviews.php' );
 require_once( __DIR__ . '/includes/reviews/class-cr-ajax-reviews.php');
 require_once( __DIR__ . '/includes/reviews/class-cr-reviews-list-table.php' );
@@ -57,12 +68,12 @@ require_once( __DIR__ . '/includes/google/class-cr-product-feed-identifiers.php'
 require_once( __DIR__ . '/includes/google/class-cr-product-feed-attributes.php' );
 require_once( __DIR__ . '/includes/google/class-cr-product-feed-reviews.php' );
 require_once( __DIR__ . '/includes/google/class-cr-product-fields.php' );
-require_once( __DIR__ . '/includes/misc/class-cr-checkout.php' );
 require_once( __DIR__ . '/includes/misc/class-cr-admin-menu-diagnostics.php' );
-require_once( __DIR__ . '/includes/import-export/class-cr-reviews-importer.php' );
 require_once( __DIR__ . '/includes/import-export/class-cr-admin-menu-import.php' );
+require_once( __DIR__ . '/includes/import-export/class-cr-import-reviews.php' );
 require_once( __DIR__ . '/includes/import-export/class-cr-export-reviews.php' );
-require_once( __DIR__ . '/includes/import-export/class-cr-reviews-exporter.php' );
+require_once( __DIR__ . '/includes/import-export/class-cr-import-qna.php' );
+require_once( __DIR__ . '/includes/import-export/class-cr-export-qna.php' );
 require_once( __DIR__ . '/includes/tags/class-cr-admin-menu-tags.php' );
 require_once( __DIR__ . '/includes/tags/class-cr-tags.php' );
 require_once( __DIR__ . '/includes/trust-badge/class-cr-trust-badge.php' );
@@ -73,9 +84,11 @@ require_once( __DIR__ . '/includes/qna/class-cr-admin-menu-qna.php' );
 require_once( __DIR__ . '/includes/qna/class-cr-settings-qna.php' );
 require_once( __DIR__ . '/includes/qna/class-cr-qna-shortcode.php' );
 require_once( __DIR__ . '/includes/qna/class-cr-qna-email.php' );
+require_once( __DIR__ . '/includes/analytics/class-cr-reminders-log.php' );
+require_once( __DIR__ . '/includes/analytics/class-cr-reviews-top-charts.php' );
 
 class Ivole {
-	const CR_VERSION = '5.38.5';
+	const CR_VERSION = '5.130.0';
 
 	public function __construct() {
 		if( function_exists( 'wc' ) ) {
@@ -86,7 +99,6 @@ class Ivole {
 			$cr_endpoint_replies = new CR_Endpoint_Replies();
 			$cr_referrals = new CR_Referrals();
 			$cr_structured_data = new CR_StructuredData();
-			$cr_checkout = new CR_Checkout();
 			$cr_product_fields = new CR_Product_Fields();
 			$cr_ajax_reviews = new CR_Ajax_Reviews();
 			$cr_tags = new CR_Tags();
@@ -96,15 +108,17 @@ class Ivole {
 			new CR_XML_Feeds();
 			new CR_Local_Forms_Ajax();
 			new CR_Reviews_Notifications();
+			new CR_WPMail_Log();
+			new CR_Woo_Emails();
 
-			// if( 'yes' === get_option( 'ivole_reviews_shortcode', 'no' ) ) {
-				$cr_all_reviews = new CR_All_Reviews();
-				$cr_reviews_grid = new CR_Reviews_Grid();
-				$cr_reviews_slider = new CR_Reviews_Slider();
-				$cr_qna_shortcode = new CR_Qna_Shortcode( $cr_qna );
-			// }
+			$cr_all_reviews = new CR_All_Reviews();
+			$cr_reviews_grid = new CR_Reviews_Grid();
+			$cr_reviews_slider = new CR_Reviews_Slider();
+			$cr_reviews_rating = new CR_Reviews_Rating();
+			$cr_qna_shortcode = new CR_Qna_Shortcode( $cr_qna );
 
 			if ( is_admin() ) {
+				$cr_error_notice = new CR_Error_Notice();
 				$reviews_admin_menu = new Ivole_Reviews_Admin_Menu();
 				$reminders_admin_menu = new CR_Reminders_Admin_Menu();
 				$tags_admin_menu = new CR_Tags_Admin_Menu();
@@ -113,9 +127,7 @@ class Ivole {
 				$settings_admin_menu = new CR_Settings_Admin_Menu();
 				$diagnostics_admin_menu = new CR_Diagnostics_Admin_Menu();
 				$cr_manual = new CR_Manual();
-				$reviews_importer = new CR_Reviews_Importer();
 				$import_admin_menu = new CR_Import_Admin_Menu();
-				$reviews_exporter = new CR_Reviews_Exporter();
 
 				new CR_Review_Reminder_Settings( $settings_admin_menu );
 				new CR_Review_Extensions_Settings( $settings_admin_menu );
@@ -134,7 +146,10 @@ class Ivole {
 				new CR_Identifiers_Product_Feed( $product_feed_admin_menu );
 				new CR_Attributes_Product_Feed( $product_feed_admin_menu );
 				new CR_Reviews_Product_Feed( $product_feed_admin_menu );
+				new CR_Import_Reviews( $import_admin_menu );
 				new CR_Export_Reviews( $import_admin_menu );
+				new CR_Import_Qna( $import_admin_menu );
+				new CR_Export_Qna( $import_admin_menu );
 
 				$this->add_plugin_row_meta();
 			}
@@ -174,5 +189,71 @@ class Ivole {
 			'settings' => '<a href="' . admin_url( 'admin.php?page=cr-reviews-settings' ) . '" aria-label="' . esc_attr__( 'View Customer Reviews settings', 'customer-reviews-woocommerce' ) . '">' . esc_html__( 'Settings', 'customer-reviews-woocommerce' ) . '</a>',
 		);
 		return array_merge( $action_links, $actions );
+	}
+
+	public static function remove_class_filter( $hook_name, $class_name = '', $method_name = '', $priority = 10 ) {
+		global $wp_filter;
+
+		// Check that filter actually exists first
+		if ( ! isset( $wp_filter[ $hook_name ] ) ) return false;
+
+		/**
+		 * If filter config is an object, means we're using WordPress 4.7+ and the config is no longer
+		 * a simple array, rather it is an object that implements the ArrayAccess interface.
+		 *
+		 * To be backwards compatible, we set $callbacks equal to the correct array as a reference (so $wp_filter is updated)
+		 *
+		 * @see https://make.wordpress.org/core/2016/09/08/wp_hook-next-generation-actions-and-filters/
+		 */
+		if ( is_object( $wp_filter[ $hook_name ] ) && isset( $wp_filter[ $hook_name ]->callbacks ) ) {
+				// Create $fob object from filter hook, to use below
+				$fob = $wp_filter[ $hook_name ];
+				$callbacks = &$wp_filter[ $hook_name ]->callbacks;
+		} else {
+				$callbacks = &$wp_filter[ $hook_name ];
+		}
+
+		// Exit if there aren't any callbacks for specified priority
+		if ( ! isset( $callbacks[ $priority ] ) || empty( $callbacks[ $priority ] ) ) return FALSE;
+
+		// Loop through each filter for the specified priority, looking for our class & method
+		foreach( (array) $callbacks[ $priority ] as $filter_id => $filter ) {
+
+				// Filter should always be an array - array( $this, 'method' ), if not goto next
+				if ( ! isset( $filter[ 'function' ] ) || ! is_array( $filter[ 'function' ] ) ) continue;
+
+				// If first value in array is not an object, it can't be a class
+				if ( ! is_object( $filter[ 'function' ][ 0 ] ) ) continue;
+
+				// Method doesn't match the one we're looking for, goto next
+				if ( $filter[ 'function' ][ 1 ] !== $method_name ) continue;
+
+				// Method matched, now let's check the Class
+				if ( get_class( $filter[ 'function' ][ 0 ] ) === $class_name ) {
+
+						// WordPress 4.7+ use core remove_filter() since we found the class object
+						if( isset( $fob ) ){
+								// Handles removing filter, reseting callback priority keys mid-iteration, etc.
+								$fob->remove_filter( $hook_name, $filter['function'], $priority );
+						} else {
+								// Use legacy removal process (pre 4.7)
+								unset( $callbacks[ $priority ][ $filter_id ] );
+								// and if it was the only filter in that priority, unset that priority
+								if ( empty( $callbacks[ $priority ] ) ) {
+										unset( $callbacks[ $priority ] );
+								}
+								// and if the only filter for that hook, set the hook to an empty array
+								if ( empty( $callbacks ) ) {
+										$callbacks = array();
+								}
+								// Remove this filter from merged_filters, which specifies if filters have been sorted
+								unset( $GLOBALS['merged_filters'][ $hook_name ] );
+						}
+
+						return true;
+				}
+		}
+
+		return false;
 	}
 }

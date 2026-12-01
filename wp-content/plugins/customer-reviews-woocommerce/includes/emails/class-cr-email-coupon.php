@@ -15,7 +15,6 @@ class CR_Email_Coupon {
 	public $to;
 	public $heading;
 	public $subject;
-	public $template_html;
 	public $from;
 	public $from_name;
 	public $bcc;
@@ -31,28 +30,19 @@ class CR_Email_Coupon {
 		$this->id               = 'ivole_review_coupon';
 		$this->heading          = strval( get_option( 'ivole_email_heading_coupon', __( 'Thank You for Leaving a Review', 'customer-reviews-woocommerce' ) ) );
 		$this->subject          = strval( get_option( 'ivole_email_subject_coupon', '[{site_title}] ' . __( 'Discount Coupon for You', 'customer-reviews-woocommerce' ) ) );
-		$this->template_html    = Ivole_Email::plugin_path() . '/templates/email_coupon.php';
 		$this->from							= get_option( 'ivole_email_from', '' );
 		$this->from_name				= get_option( 'ivole_email_from_name', Ivole_Email::get_blogname() );
 		$this->replyto					= get_option( 'ivole_coupon_email_replyto', get_option( 'admin_email' ) );
 		$this->footer						= get_option( 'ivole_email_footer', '' );
 
 		// fetch language - either from the plugin's option or from WordPress standard locale
-		if ( 'yes' !== get_option( 'ivole_verified_reviews', 'no' ) ) {
-			$wp_locale = get_locale();
-			$wp_lang = explode( '_', $wp_locale );
-			if( is_array( $wp_lang ) && 0 < count( $wp_lang ) ) {
-				$this->language = strtoupper( $wp_lang[0] );
-			} else {
-				$this->language = 'EN';
-			}
-		} else {
-			$this->language = get_option( 'ivole_language', 'EN' );
-		}
+		$this->language = Ivole_Email::fetch_language();
 
 		$this->find['site-title'] = '{site_title}';
 		$this->find['customer-first-name']  = '{customer_first_name}';
 		$this->find['customer-last-name']  = '{customer_last_name}';
+		$this->find['shipping-first-name']  = '{shipping_first_name}';
+		$this->find['shipping-last-name']  = '{shipping_last_name}';
 		$this->find['customer-name'] = '{customer_name}';
 		$this->find['coupon-code'] = '{coupon_code}';
 		$this->find['discount-amount'] = '{discount_amount}';
@@ -162,6 +152,8 @@ class CR_Email_Coupon {
 		$this->to = $to;
 		$this->replace['customer-first-name'] = __( 'Jane', 'customer-reviews-woocommerce' );
 		$this->replace['customer-last-name'] = __( 'Doe', 'customer-reviews-woocommerce' );
+		$this->replace['shipping-first-name'] = __( 'Jane', 'customer-reviews-woocommerce' );
+		$this->replace['shipping-last-name'] = __( 'Doe', 'customer-reviews-woocommerce' );
 		$this->replace['customer-name'] = __( 'Jane Doe', 'customer-reviews-woocommerce' );
 		$this->replace['coupon-code'] = $coupon_code;
 		$this->replace['discount-amount'] = ( $discount_string == "" ) ? '10%' : $discount_string;
@@ -176,7 +168,6 @@ class CR_Email_Coupon {
 		$message = $this->replace_variables( $message );
 
 		$data = array(
-			'token' => '164592f60fbf658711d47b2f55a1bbba',
 			'shop' => array( "name" => Ivole_Email::get_blogname(),
 				'domain' => Ivole_Email::get_blogurl() ),
 			'email' => array( 'to' => $to,
@@ -192,15 +183,7 @@ class CR_Email_Coupon {
 			'order' => array( 'id' => '12345',
 				'date' => date_i18n( 'd.m.Y', time() ),
 				'currency' => get_woocommerce_currency(),
-				'items' => array( array( 'id' => 1,
-						'name' => __( 'Item 1 Test', 'customer-reviews-woocommerce' ),
-						'price' => 15,
-						'image' => ''),
-					array( 'id' => 2,
-						'name' => __( 'Item 2 Test', 'customer-reviews-woocommerce' ),
-						'price' => 150,
-						'image' => '')
-					)
+				'items' => CR_Email_Func::get_test_items()
 				),
 				'colors' => array(
 					'email' => array(
@@ -227,23 +210,28 @@ class CR_Email_Coupon {
 		}
 		//error_log( $result );
 		$result = json_decode( $result );
-		if( isset( $result->status ) && $result->status === 'OK' ) {
+		if ( isset( $result->status ) && $result->status === 'OK' ) {
 			return 0;
+		} elseif (
+			'Error' === $result->status &&
+			0 === strcmp( 'A review reminder could not be sent because the shop does not exist.', $result->details )
+		) {
+			return array(
+				101,
+				__(
+					'Error: a review reminder could not be sent using CusRev mailer. Please re-save options on the CusRev.com tab at the plugin\'s settings page.',
+					'customer-reviews-woocommerce'
+				)
+			);
 		} else {
 			return 1;
 		}
 	}
 
-	/**
-	 * Generate a coupon for the given email
-	 *
-	 * @access public
-	 * @return int|false id of generated coupon
-	 */
 	public function generate_coupon( $to, $review_id, $coupon ) {
 		$prefix = $coupon['cr_coupon_prefix'];
 		$unique_code = ( !empty( $to ) ) ? strtoupper( uniqid( substr( preg_replace( '/[^a-z0-9]/i', '', sanitize_title( $to ) ), 0, 5 ) ) ) : strtoupper( uniqid() );
-		$unique_code = strtoupper( $prefix ) . $unique_code;
+		$unique_code = apply_filters( 'cr_generate_coupon', strtoupper( $prefix ) . $unique_code, $review_id );
 		$coupon_args = array(
 			'post_title' 	=> $unique_code,
 			'post_content' 	=> '',
@@ -251,7 +239,10 @@ class CR_Email_Coupon {
 			'post_author' 	=> 1,
 			'post_type'     => 'shop_coupon'
 		);
-		$coupon_id = wp_insert_post( $coupon_args );
+		$coupon_id = wp_insert_post( $coupon_args, true );
+		if ( is_wp_error( $coupon_id ) ) {
+			return $coupon_id;
+		}
 		if( $coupon_id > 0 ){
 			$type = $coupon['cr_coupon__discount_type'];
 			update_post_meta( $coupon_id, 'discount_type', $type );
@@ -314,23 +305,279 @@ class CR_Email_Coupon {
 		}
 		return $coupon_id;
 	}
-	/**
-	 * Get content
-	 *
-	 * @access public
-	 * @return string
-	 */
+
 	public function get_content() {
-		ob_start();
-		//$email_heading = $this->heading;
-		$def_body = Ivole_Email::$default_body_coupon;
-		$lang = $this->language;
-		include( $this->template_html );
-		return ob_get_clean();
+		$content = '';
+		if (
+			function_exists( 'qtranxf_useCurrentLanguageIfNotFoundUseDefaultLanguage' )
+		) {
+			// qTranslate integration
+			$content = qtranxf_useCurrentLanguageIfNotFoundUseDefaultLanguage(
+				wpautop(
+					wp_kses_post(
+						get_option(
+							'ivole_email_body_coupon',
+							Ivole_Email::$default_body_coupon
+						)
+					)
+				)
+			);
+		} else {
+			// WPML integration
+			if (
+				has_filter( 'wpml_translate_single_string' ) &&
+				! function_exists( 'pll_current_language' )
+			) {
+				$wpml_current_language = strtolower( $this->language );
+				$content = wpautop(
+					wp_kses_post(
+						apply_filters(
+							'wpml_translate_single_string',
+							get_option(
+								'ivole_email_body_coupon',
+								Ivole_Email::$default_body_coupon
+							),
+							'ivole',
+							'ivole_email_body_coupon',
+							$wpml_current_language
+						)
+					)
+				);
+			} elseif (
+				function_exists( 'pll_current_language' )
+			) {
+				$polylang_current_language = strtolower( $this->language );
+				$content = wpautop(
+					wp_kses_post(
+						pll_translate_string(
+							get_option( 'ivole_email_body_coupon', Ivole_Email::$default_body_coupon ),
+							$polylang_current_language
+						)
+					)
+				);
+			} else {
+				$content = wpautop(
+					wp_kses_post(
+						get_option(
+							'ivole_email_body_coupon',
+							Ivole_Email::$default_body_coupon
+						)
+					)
+				);
+			}
+		}
+		return $content;
 	}
 
 	public function replace_variables( $input ) {
 		return str_replace( $this->find, $this->replace, __( $input ) );
+	}
+
+	public function trigger_coupon( $customer_first_name, $customer_last_name, $customer_name, $coupon_code, $discount_string, $customer_email, $order_id, $order_date, $order_currency, $order, $discount_type, $discount_amount ) {
+		$this->replace['customer-first-name'] = $customer_first_name;
+		$this->replace['customer-last-name'] = $customer_last_name;
+		// shipping name with a fallback to the billing name (e.g., virtual orders without a shipping address)
+		$shipping_first_name = '';
+		$shipping_last_name = '';
+		if ( $order && method_exists( $order, 'get_shipping_first_name' ) ) {
+			$shipping_first_name = $order->get_shipping_first_name();
+			$shipping_last_name = $order->get_shipping_last_name();
+		}
+		$this->replace['shipping-first-name'] = $shipping_first_name ? $shipping_first_name : $customer_first_name;
+		$this->replace['shipping-last-name'] = $shipping_last_name ? $shipping_last_name : $customer_last_name;
+		$this->replace['customer-name'] = $customer_name;
+		$this->replace['coupon-code'] = $coupon_code;
+		$this->replace['discount-amount'] = $discount_string;
+
+		$from_address = get_option( 'ivole_email_from', '' );
+		$from_name = get_option( 'ivole_email_from_name', Ivole_Email::get_blogname() );
+		$footer = get_option( 'ivole_email_footer', '' );
+
+		// check if Reply-To address needs to be added to email
+		$replyto = get_option( 'ivole_coupon_email_replyto', get_option( 'admin_email' ) );
+		if ( filter_var( $replyto, FILTER_VALIDATE_EMAIL ) ) {
+			$replyto = $replyto;
+		} else {
+			$replyto = get_option( 'admin_email' );
+		}
+
+		$bcc_address = get_option( 'ivole_coupon_email_bcc', '' );
+		if ( ! filter_var( $bcc_address, FILTER_VALIDATE_EMAIL ) ) {
+			$bcc_address = '';
+		}
+
+		$message = $this->get_content();
+		$message = $this->replace_variables( $message );
+
+		// in case of local email templates, discount amount is expected with '%' or currency sign
+		$mailer = get_option( 'ivole_mailer_review_reminder', 'cr' );
+		if ( 'wp' === $mailer ) {
+			$discount_amount = $discount_string;
+		}
+
+		$data = array(
+			'token' => '164592f60fbf658711d47b2f55a1bbba',
+			'shop' => array(
+				"name" => Ivole_Email::get_blogname(),
+				'domain' => Ivole_Email::get_blogurl(),
+				'country' => apply_filters( 'woocommerce_get_base_location', get_option( 'woocommerce_default_country' ) )
+			),
+			'email' => array(
+				'to' => $customer_email,
+				'from' => $from_address,
+				'fromText' => $from_name,
+				'replyTo' => $replyto,
+				'bcc' => $bcc_address,
+				'subject' => $this->replace_variables( $this->subject ),
+				'header' => $this->replace_variables( $this->heading ),
+				'body' => $message,
+				'footer' => $this->replace_variables( $this->footer )
+			),
+			'customer' => array(
+				'firstname' => $customer_first_name,
+				'lastname' => $customer_last_name
+			),
+			'order' => array(
+				'id' => strval( $order_id ),
+				'date' => $order_date,
+				'currency' => $order_currency,
+				'items' => CR_Email_Func::get_order_items2( $order, $order_currency )
+			),
+			'discount' => array('type' => $discount_type,
+				'amount' => $discount_amount,
+				'code' => $coupon_code ),
+			'colors' => array(
+				'email' => array(
+					"bg" => get_option( 'ivole_email_coupon_color_bg', '#0f9d58' ),
+					'text' => get_option( 'ivole_email_coupon_color_text', '#ffffff' )
+				)
+			),
+			'language' => $this->language,
+		);
+
+		$license = get_option( 'ivole_license_key', '' );
+		if ( strlen( $license ) > 0 ) {
+			$data['licenseKey'] = $license;
+		}
+
+		$result = CR_Email_Func::send_email_coupon( $data, false );
+		$result = json_decode( $result );
+		if( isset( $result->status ) && $result->status === 'OK' ) {
+			return array(
+				0,
+				sprintf(
+					__( 'Discount coupon %s has been successfully sent to the customer by email.', 'customer-reviews-woocommerce' ),
+					$coupon_code
+				)
+			);
+		} else {
+			return array(
+				1,
+				sprintf(
+					__( 'An error occurred when sending the discount coupon %s to the customer by email.', 'customer-reviews-woocommerce' ),
+					$coupon_code
+				)
+			);
+		}
+	}
+
+	public function maybe_send_coupon( $rvw_id, $media_count, $scenario, $customer_email, $customer_user, $customer_name ) {
+		$coupon = CR_Discount_Tiers::get_coupon( $media_count, $scenario );
+		if ( $coupon['is_enabled'] ) {
+			$roles_are_ok = true;
+			if ( 'roles' === $coupon['cr_coupon_enable_for_role'] && $customer_user ) {
+				$roles = $customer_user->roles;
+				$enabled_roles = is_array( $coupon['cr_coupon_enabled_roles'] ) ? $coupon['cr_coupon_enabled_roles'] : array();
+				$intersection = array_intersect( $enabled_roles, $roles );
+				if ( count( $intersection ) < 1 ) {
+					//the customer does not have roles for which discount coupons are enabled
+					$roles_are_ok = false;
+				}
+			}
+			if ( $roles_are_ok ) {
+				if ( 'static' === $coupon['cr_coupon_type'] ) {
+					$coupon_id = $coupon['cr_existing_coupon'];
+				} else {
+					$coupon_id = $this->generate_coupon( $customer_email, 0, $coupon );
+					// compatibility with W3 Total Cache plugin
+					// clear DB cache to read properties of the coupon
+					if( function_exists( 'w3tc_dbcache_flush' ) ) {
+						w3tc_dbcache_flush();
+					}
+				}
+				if (
+					! is_wp_error( $coupon_id ) &&
+					0 < $coupon_id &&
+					'shop_coupon' === get_post_type( $coupon_id ) &&
+					'publish' === get_post_status( $coupon_id )
+				) {
+					$coupon_code = get_post_field( 'post_title', $coupon_id );
+					$discount_type = get_post_meta( $coupon_id, 'discount_type', true );
+					$discount_amount = get_post_meta( $coupon_id, 'coupon_amount', true );
+					$discount_string = "";
+					if (
+						'percent' === $discount_type &&
+						0 < $discount_amount
+					) {
+						$discount_string = $discount_amount . '%';
+					} elseif(
+						0 < $discount_amount
+					) {
+						$discount_string = trim(
+							strip_tags(
+								CR_Email_Func::cr_price(
+									$discount_amount,
+									array(
+										'currency' => get_option( 'woocommerce_currency' )
+									)
+								)
+							)
+						);
+					}
+
+					$cus_name = trim( $customer_name );
+					$cus_last_name = ( strpos($cus_name, ' ' ) === false ) ? '' : preg_replace( '#.*\s([\w-]*)$#', '$1', $cus_name );
+					$cus_first_name = trim( preg_replace( '#'.preg_quote( $cus_last_name, '#' ).'#', '', $cus_name ) );
+
+					if ( 'wa' === $coupon['channel'] ) {
+						$wa = new CR_Wtsap( 0 );
+						$coupon_res = $wa->send_coupon(
+							$cus_first_name,
+							$cus_last_name,
+							$cus_name,
+							$coupon_code,
+							$discount_string,
+							$customer_email,
+							0,		// a dummy order id
+							'', 	// a dummy order date
+							'', 	// a dummy order currency
+							null, // a dummy order object
+							$discount_type,
+							$discount_amount
+						);
+					} else {
+						$coupon_res = $this->trigger_coupon(
+							$cus_first_name,
+							$cus_last_name,
+							$cus_name,
+							$coupon_code,
+							$discount_string,
+							$customer_email,
+							0,		// a dummy order id
+							'', 	// a dummy order date
+							'', 	// a dummy order currency
+							null, // a dummy order object
+							$discount_type,
+							$discount_amount
+						);
+					}
+
+					if ( 0 === $coupon_res[0] ) {
+						update_comment_meta( $rvw_id, 'cr_coupon_code', $coupon_code );
+					}
+				}
+			}
+		}
 	}
 
 }

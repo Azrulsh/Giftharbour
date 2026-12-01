@@ -4,19 +4,24 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly
 }
 
+// jQuery
+$cr_wp_scripts = wp_scripts();
+$cr_jquery = $cr_wp_scripts->registered['jquery-core'];
+$cr_jquery_src = 'https://ajax.googleapis.com/ajax/libs/jquery/3.6.0/jquery.min.js';
+if ( property_exists( $cr_jquery, 'src' ) && $cr_jquery->src ) {
+	$cr_jquery_src = get_site_url( null, $cr_jquery->src );
+}
+
 ?>
 <!DOCTYPE html>
-<html <?php language_attributes(); ?>>
+<html <?php CR_Utils::cr_language_attributes(); ?>>
 	<head>
 		<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
 		<meta name="robots" content="noindex">
 		<meta name="viewport" content="width=device-width, initial-scale=1">
 		<title><?php echo esc_html( $cr_form_header . ' - ' . get_option( 'ivole_shop_name', get_bloginfo( 'name', 'display' ) ) ); ?></title>
 		<link rel="stylesheet" href="<?php echo $cr_form_css; ?>">
-		<link rel="preconnect" href="https://fonts.googleapis.com">
-		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-		<link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-		<script defer src="https://ajax.googleapis.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
+		<script defer src="<?php echo esc_url( $cr_jquery_src ); ?>"></script>
 		<script defer src="<?php echo $cr_form_js; ?>"></script>
 		<script>
 			var crAjaxURL = "<?php echo esc_url_raw( $cr_form_ajax ); ?>";
@@ -24,12 +29,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 			var crMediaUploadMaxSize = "<?php echo intval( $cr_form_media_upload_max_size ); ?>";
 			var crErrorMaxFileSize = "<?php echo strval( $cr_form_error_max_file_size ); ?>";
 			var crErrorFileType = "<?php echo strval( $cr_form_error_file_type ); ?>";
+			var crSubmitNonce = "<?php echo esc_js( wp_create_nonce( 'cr_local_forms_submit_' . $cr_form_id ) ); ?>";
+			var crEventNonce = "<?php echo esc_js( wp_create_nonce( 'cr_click_event' ) ); ?>";
 		</script>
 		<style>
 			.cr-form-header, .cr-form-top-line {
 				background-color: <?php echo esc_attr( $cr_form_color1 ); ?> !important;
 			}
-			.cr-form-item-title div, .cr-form-customer-title {
+			.cr-form-item-title div, .cr-form-customer-title, .cr-form-recommend-prod-price {
 				background-color: <?php echo esc_attr( $cr_form_color1 ); ?> !important;
 				color: <?php echo esc_attr( $cr_form_color2 ); ?> !important;
 			}
@@ -62,7 +69,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 			.cr-form-submit .cr-form-submit-loader::after {
 				background-color: <?php echo esc_attr( $cr_form_color3 ); ?> !important;
 			}
-			.cr-form-edit {
+			.cr-form-edit, .cr-form-recommend-prod-buy {
 				color: <?php echo esc_attr( $cr_form_color2 ); ?> !important;
 				background-color: <?php echo esc_attr( $cr_form_color3 ); ?> !important;
 			}
@@ -80,6 +87,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 			}
 			.cr-form-item-media-preview .cr-upload-images-containers .cr-upload-video-thumbnail {
 				fill: <?php echo esc_attr( $cr_form_color3 ); ?> !important;
+			}
+			.cr-form-recommend-prod-rating-rng {
+				color: <?php echo esc_attr( $cr_form_color3 ); ?> !important;
 			}
 		</style>
 	</head>
@@ -105,6 +115,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 							</span>
 						</div>
 					</div>
+					<div class="cr-form-item-title cr-form-recommend-title">
+						<div>
+							<?php echo esc_html( $cr_form_edit_recom ); ?>
+						</div>
+					</div>
+				</div>
+				<div class="cr-form-recommend-cont">
 				</div>
 				<div class="cr-form-content cr-form-body">
 					<div class="cr-form-title">

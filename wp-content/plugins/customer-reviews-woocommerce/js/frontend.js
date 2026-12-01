@@ -1,5 +1,13 @@
 (function() {
 	jQuery(document).ready(function($) {
+		const crAddCaptionText = function( item, captionElement ) {
+			const caption = captionElement.children[ 0 ];
+			if ( ! caption ) {
+				return false;
+			}
+			caption.textContent = item.title || '';
+			return !! item.title;
+		};
 		// initial resize of [cusrev_reviews_grid] and Trust Badges
 		crResizeAllGridItems();
 		crResizeTrustBadges();
@@ -7,69 +15,174 @@
 		jQuery("form#commentform").attr( "enctype", "multipart/form-data" ).attr( "encoding", "multipart/form-data" );
 		//prevent review submission if captcha is not solved
 		jQuery("#commentform").on( "submit", function(event) {
-			if( cr_ajax_object.ivole_recaptcha === '1' ) {
-				var recaptcha = jQuery("#g-recaptcha-response").val();
-				if (recaptcha === "") {
-					event.preventDefault();
-					alert("Please confirm that you are not a robot");
+			if( ! crCaptchaEnabled() || ! jQuery( this ).find( ".cr-captcha" ).length ) {
+				return;
+			}
+			const commentForm = jQuery( this );
+			if( crCaptcha.isInvisible() ) {
+				if( commentForm.data( "crCaptchaToken" ) ) {
+					commentForm.data( "crCaptchaToken", false );
+					return;
 				}
+				event.preventDefault();
+				crCaptcha.execute( commentForm, function( token ) {
+					if( ! token ) {
+						alert( crCaptcha.errorText() );
+						return;
+					}
+					commentForm.data( "crCaptchaToken", true );
+					const submitButton = commentForm.find( "[type='submit']" ).first();
+					if( submitButton.length ) {
+						submitButton[0].click();
+					} else {
+						HTMLFormElement.prototype.submit.call( commentForm[0] );
+					}
+				} );
+			} else if( "" === crCaptcha.getResponse( commentForm ) ) {
+				event.preventDefault();
+				alert( crCaptcha.errorText() );
 			}
 		} );
 		//show lightbox when click on images attached to reviews
 		jQuery("ol.commentlist").on("click", ".cr-comment-a", function(t) {
-			if(cr_ajax_object.ivole_disable_lightbox === '0') {
+			if(cr_ajax_object.disable_lightbox === '0') {
 				//only if lightbox is not disabled in settings of the plugin
 				t.preventDefault();
-				var o = jQuery(".pswp")[0];
-				var pics = jQuery(this).parent().parent().find(".cr-comment-a img");
-				var this_pic = jQuery(this).find("img");
-				var inx = 0;
-				if (pics.length > 0 && this_pic.length > 0) {
+				const oo = jQuery(".pswp");
+				if ( 0 < oo.length ) {
+					const o = oo[0];
+					var pics = jQuery(this).parent().parent().find(".cr-comment-a img");
+					var this_pic = jQuery(this).find("img");
+					var inx = 0;
+					if (pics.length > 0 && this_pic.length > 0) {
+						var a = [];
+						for (i = 0; i < pics.length; i++) {
+							a.push({
+								src: pics[i].src,
+								w: pics[i].naturalWidth,
+								h: pics[i].naturalHeight,
+								title: pics[i].alt
+							});
+							if (this_pic[0].src == pics[i].src) {
+								inx = i;
+							}
+						}
+						var r = {
+							index: inx,
+							addCaptionHTMLFn: crAddCaptionText,
+						};
+						new PhotoSwipe(o, PhotoSwipeUI_Default, a, r).init();
+					}
+				}
+			}
+		});
+		// play a video when a user clicks on it in a review card
+		jQuery(".cr-reviews-grid").on("click", ".image-row-vid, .cr-comment-videoicon", function(t) {
+			if( ! jQuery(this).closest(".image-row").hasClass( "cr-vid-playing" ) ) {
+				jQuery(this).closest(".image-row").addClass( "cr-vid-playing" );
+				jQuery(this).closest(".image-row").find(".image-row-vid").prop( "controls", true );
+				jQuery(this).closest(".image-row").find(".image-row-vid").get(0).play();
+			} else {
+				jQuery(this).closest(".image-row").find(".image-row-vid").get(0).pause();
+				jQuery(this).closest(".image-row").find(".image-row-vid").prop( "controls", false );
+				jQuery(this).closest(".image-row").removeClass( "cr-vid-playing" );
+			}
+			return false;
+		} );
+		// play a video when a user clicks on it in the media pop-up window
+		jQuery(".cr-ajax-reviews-cus-images-modal").on("click", ".cr-ajax-reviews-video, .cr-ajax-reviews-video .cr-comment-videoicon", function(t) {
+			if( ! jQuery(this).closest(".cr-ajax-reviews-video").hasClass( "cr-vid-playing" ) ) {
+				jQuery(this).closest(".cr-ajax-reviews-video").addClass( "cr-vid-playing" );
+				jQuery(this).closest(".cr-ajax-reviews-video").find("video").prop( "controls", true );
+				jQuery(this).closest(".cr-ajax-reviews-video").find("video").get(0).play();
+			} else {
+				jQuery(this).closest(".cr-ajax-reviews-video").find("video").get(0).pause();
+				jQuery(this).closest(".cr-ajax-reviews-video").find("video").prop( "controls", false );
+				jQuery(this).closest(".cr-ajax-reviews-video").removeClass( "cr-vid-playing" );
+			}
+			return false;
+		} );
+		// open a gallery with media files in a review card
+		jQuery(".cr-reviews-grid, .cr-reviews-slider").on("click", ".media-row-count, .cr-media-thumbnail", function(t) {
+			if ( cr_ajax_object.disable_lightbox === '0' ) {
+				// only if lightbox is not disabled in settings of the plugin
+				t.preventDefault();
+				const oo = jQuery(".pswp");
+				let media = jQuery(this).closest(".image-row").find(".image-row-vid,.image-row-img"),
+					this_media = jQuery(this).find("[data-crmedia]").first(),
+					inx = 0;
+				if (oo.length > 0 && media.length > 0) {
+					const o = oo[0];
 					var a = [];
-					for (i = 0; i < pics.length; i++) {
-						a.push({
-							src: pics[i].src,
-							w: pics[i].naturalWidth,
-							h: pics[i].naturalHeight,
-							title: pics[i].alt
-						});
-						if (this_pic[0].src == pics[i].src) {
+					for (i = 0; i < media.length; i++) {
+						if ( "vid" === media[i].dataset.crmedia ) {
+							a.push({
+								html: '<div class="cr-video-wrapper"><video class="cr-media-video" src="' + media[i].src + '" controls></video></div>',
+								title: media[i].dataset.crtitle
+							});
+						} else {
+							a.push({
+								src: media[i].src,
+								w: media[i].naturalWidth,
+								h: media[i].naturalHeight,
+								title: media[i].alt
+							});
+						}
+						if (this_media[0] === media[i]) {
 							inx = i;
 						}
 					}
 					var r = {
-						index: inx
+						index: inx,
+						addCaptionHTMLFn: crAddCaptionText,
 					};
 					new PhotoSwipe(o, PhotoSwipeUI_Default, a, r).init();
 				}
 			}
-		});
-		//show lightbox when click on images in reviews grid
+		} );
+		// play or pause a video in the gallery
+		jQuery(document).on("click", ".cr-video-wrapper .cr-media-video", function(t) {
+			const vid = jQuery(this).get(0);
+			if ( vid ) {
+				const isVideoPlaying = !!( vid.currentTime > 0 && !vid.paused && !vid.ended && vid.readyState > 2 );
+				if ( isVideoPlaying ) {
+					vid.pause();
+				} else {
+					vid.play();
+				}
+			}
+			return false;
+		} );
+		// show a lightbox when a user clicks on images in the reviews grid
 		jQuery(".cr-reviews-grid").on("click", ".image-row-img, .image-row-count", function(t) {
-			if(cr_ajax_object.ivole_disable_lightbox === '0') {
-				//only if lightbox is not disabled in settings of the plugin
+			if(cr_ajax_object.disable_lightbox === '0') {
+				// only if lightbox is not disabled in settings of the plugin
 				t.preventDefault();
-				var o = jQuery(".pswp")[0];
-				var pics = jQuery(this).parent().find("img.image-row-img");
-				var this_pic = jQuery(this);
-				var inx = 0;
-				if (pics.length > 0 && this_pic.length > 0) {
-					var a = [];
-					for (i = 0; i < pics.length; i++) {
-						a.push({
-							src: pics[i].src,
-							w: pics[i].naturalWidth,
-							h: pics[i].naturalHeight,
-							title: pics[i].alt
-						});
-						if (this_pic[0].src == pics[i].src) {
-							inx = i;
+				const oo = jQuery(".pswp");
+				if ( 0 < oo.length ) {
+					const o = oo[0];
+					var pics = jQuery(this).parent().find("img.image-row-img");
+					var this_pic = jQuery(this);
+					var inx = 0;
+					if (pics.length > 0 && this_pic.length > 0) {
+						var a = [];
+						for (i = 0; i < pics.length; i++) {
+							a.push({
+								src: pics[i].src,
+								w: pics[i].naturalWidth,
+								h: pics[i].naturalHeight,
+								title: pics[i].alt
+							});
+							if (this_pic[0].src == pics[i].src) {
+								inx = i;
+							}
 						}
+						var r = {
+							index: inx,
+							addCaptionHTMLFn: crAddCaptionText,
+						};
+						new PhotoSwipe(o, PhotoSwipeUI_Default, a, r).init();
 					}
-					var r = {
-						index: inx
-					};
-					new PhotoSwipe(o, PhotoSwipeUI_Default, a, r).init();
 				}
 			}
 		});
@@ -89,10 +202,6 @@
 				tt.find( "video" ).prop( "controls", true );
 				tt.find( ".cr-comment-videoicon" ).hide();
 				tt.find( "video" ).get(0).play();
-				tt.css({
-					"top": "50%",
-					"margin-top": function() { return -$(this).outerHeight() / 2 }
-				});
 				return false;
 			}
 			return false;
@@ -116,64 +225,7 @@
 		//show more ajax reviews
 		jQuery(".cr-show-more-reviews-prd").on( "click", function(t) {
 			t.preventDefault();
-			var cr_product_id = jQuery(this).parents(".cr-reviews-ajax-comments").find(".commentlist.cr-ajax-reviews-list").attr("data-product");
-			var cr_nonce = jQuery(this).attr("data-nonce");
-			var cr_page = jQuery(this).attr("data-page");
-			var cr_sort = jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-ajax-reviews-sort").children("option:selected").val();
-			var cr_rating = jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-summaryBox-ajax tr.ivole-histogramRow.ivole-histogramRow-s a.ivole-histogram-a").attr("data-rating");
-			var cr_search = jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-ajax-search input").val();
-			var cr_tags = [];
-			jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-review-tags-filter .cr-tags-filter.cr-tag-selected").each(function() {
-				cr_tags.push(jQuery(this).attr("data-crtagid"));
-			});
-			if(!cr_rating){
-				cr_rating = 0;
-			}
-			var cr_data = {
-				"action": "cr_show_more_reviews",
-				"productID": cr_product_id,
-				"page": cr_page,
-				"sort": cr_sort,
-				"rating": cr_rating,
-				"search": cr_search,
-				"tags": cr_tags,
-				"security": cr_nonce
-			};
-			jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-summaryBox-ajax").addClass("cr-summaryBar-updating");
-			jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-ajax-reviews-sort").addClass("cr-sort-updating");
-			jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-review-tags-filter").addClass("cr-review-tags-filter-disabled");
-			jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-search-no-reviews").hide();
-			jQuery(this).hide();
-			jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-show-more-review-spinner").show();
-			jQuery.post( {
-				url: cr_ajax_object.ajax_url,
-				data: cr_data,
-				context: this,
-				success: function(response) {
-					jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-show-more-review-spinner").hide();
-					jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-summaryBox-ajax").removeClass("cr-summaryBar-updating");
-					jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-ajax-reviews-sort").removeClass("cr-sort-updating");
-					jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-review-tags-filter").removeClass("cr-review-tags-filter-disabled");
-					if(response.page > 0){
-						jQuery(this).parents(".cr-reviews-ajax-comments").find(".commentlist.cr-ajax-reviews-list").append(response.html);
-						jQuery(this).attr("data-page",response.page);
-						if( response.show_more_label ) {
-							jQuery(this).text( response.show_more_label );
-						}
-						if ( response.count_row ) {
-							jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-count-row .cr-count-row-count").html( response.count_row );
-						}
-						if(!response.last_page){
-							jQuery(this).show();
-						}
-						cr_maybe_download_media_frontend();
-					}
-					if(response.html == null && response.page === 1){
-						jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-search-no-reviews").show();
-					}
-				},
-				dataType: "json"
-			} );
+			crShowMoreReviewsPrd( jQuery(this) );
 		} );
 
 		// ajax sorting of reviews
@@ -182,32 +234,29 @@
 
 			if ( jQuery(this).parents(".cr-all-reviews-shortcode").length ) {
 				// sorting in the all reviews block
-				let attributes = jQuery(this).parents(".cr-all-reviews-shortcode").data("attributes"),
-				cr_rating = jQuery(this).parents(".cr-all-reviews-shortcode").find(".ivole-summaryBox .ivole-histogramRow.ivole-histogramRow-s .cr-histogram-a").attr("data-rating"),
-				cr_search = jQuery(this).parents(".cr-all-reviews-shortcode").find(".cr-ajax-search input").val(),
-				cr_sort = jQuery(this).children("option:selected").val();
-				let cr_data = {
-					"action": "cr_show_more_all_reviews",
-					"attributes": attributes,
-					"rating": cr_rating,
-					"page": 0,
-					"search": cr_search,
-					"sort": cr_sort
-				};
-				cr_filter_all_reviews( cr_data, jQuery(this) );
+				cr_filter_all_reviews( jQuery(this) );
 			} else {
 				// sorting on a product page
 				var cr_product_id = jQuery(this).parents(".cr-reviews-ajax-comments").find(".commentlist.cr-ajax-reviews-list").attr("data-product");
 				var cr_sort = jQuery(this).children("option:selected").val();
-				var cr_rating = jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-summaryBox-ajax tr.ivole-histogramRow.ivole-histogramRow-s a.ivole-histogram-a").attr("data-rating");
+				var cr_rating = jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-summaryBox-ajax .ivole-histogramRow.ivole-histogramRow-s .cr-histogram-a").attr("data-rating");
 				if(!cr_rating){
 					cr_rating = 0;
 				}
+				var cr_tags = [];
+				jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-review-tags-filter .cr-tags-filter.cr-tag-selected").each(
+					function() {
+						cr_tags.push( jQuery(this).attr("data-crtagid") );
+					}
+				);
+				var cr_media = jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-review-tags-filter .cr-media-pill.cr-tag-selected").length ? 1 : 0;
 				var cr_data = {
 					"action": "cr_sort_reviews",
 					"productID": cr_product_id,
 					"sort": cr_sort,
-					"rating": cr_rating
+					"rating": cr_rating,
+					"tags": cr_tags,
+					"media": cr_media
 				};
 				jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-search-no-reviews").hide();
 				jQuery(this).parents(".cr-reviews-ajax-comments").find('.cr-ajax-search input').val("").trigger("change");
@@ -228,7 +277,7 @@
 							jQuery(this).parents(".cr-reviews-ajax-comments").find(".commentlist.cr-ajax-reviews-list").empty();
 							jQuery(this).parents(".cr-reviews-ajax-comments").find(".commentlist.cr-ajax-reviews-list").append(response.html);
 							jQuery(this).parents(".cr-reviews-ajax-comments").find(".commentlist.cr-ajax-reviews-list").show();
-							jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-show-more-reviews-prd").attr("data-page",response.page);
+							jQuery(this).parents(".cr-reviews-ajax-comments").attr("data-page",response.page);
 							if( response.show_more_label ) {
 								jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-show-more-reviews-prd").text( response.show_more_label );
 							}
@@ -244,24 +293,41 @@
 				} );
 			}
 		} );
-		//ajax filtering of reviews
-		jQuery(".cr-reviews-ajax-comments").on("click", "a.ivole-histogram-a, .cr-seeAllReviews", function(t){
+		// non-ajax filtering of reviews
+		jQuery(".cr-noAjax").on( "click", ".cr-histogram-a", function (t) {
+			t.preventDefault();
+			const parser = new URL(window.location);
+			parser.searchParams.set(cr_ajax_object.rating_filter, jQuery(this).data("rating"));
+			parser.hash = cr_ajax_object.reviews_tab;
+			window.location = parser.href;
+		} );
+		// ajax filtering of reviews
+		jQuery(".cr-reviews-ajax-comments").on("click", ".cr-histogram-a, .cr-seeAllReviews", function(t){
 			t.preventDefault();
 			let tmpParent = jQuery(this).parents(".cr-reviews-ajax-comments");
 			let cr_product_id = tmpParent.find(".commentlist.cr-ajax-reviews-list").attr("data-product");
 			let cr_nonce = tmpParent.find(".cr-summaryBox-ajax").attr("data-nonce");
 			let cr_rating = jQuery(this).attr("data-rating");
 			let cr_sort = tmpParent.find(".cr-ajax-reviews-sort").children("option:selected").val();
+			let cr_tags = [];
+			tmpParent.find(".cr-review-tags-filter .cr-tags-filter.cr-tag-selected").each(
+				function() {
+					cr_tags.push( jQuery(this).attr("data-crtagid") );
+				}
+			);
+			let cr_media = tmpParent.find(".cr-review-tags-filter .cr-media-pill.cr-tag-selected").length ? 1 : 0;
 			let cr_data = {
 				"action": "cr_filter_reviews",
 				"productID": cr_product_id,
 				"rating": cr_rating,
 				"sort": cr_sort,
+				"tags": cr_tags,
+				"media": cr_media,
 				"security": cr_nonce
 			};
-			tmpParent.find(".cr-summaryBox-ajax tr.ivole-histogramRow.ivole-histogramRow-s").removeClass("ivole-histogramRow-s");
+			tmpParent.find(".cr-summaryBox-ajax .ivole-histogramRow.ivole-histogramRow-s").removeClass("ivole-histogramRow-s");
 			if( cr_rating > 0 ) {
-				jQuery(this).closest("tr.ivole-histogramRow").addClass("ivole-histogramRow-s");
+				jQuery(this).closest(".ivole-histogramRow").addClass("ivole-histogramRow-s");
 			}
 			tmpParent.find(".cr-search-no-reviews").hide();
 			tmpParent.find('.cr-ajax-search input').val("").trigger("change");
@@ -282,7 +348,7 @@
 						this.find(".commentlist.cr-ajax-reviews-list").empty();
 						this.find(".commentlist.cr-ajax-reviews-list").append(response.html);
 						this.find(".commentlist.cr-ajax-reviews-list").show();
-						this.find(".cr-show-more-reviews-prd").attr("data-page",response.page);
+						this.attr("data-page",response.page);
 						if( response.show_more_label ) {
 							this.find( ".cr-show-more-reviews-prd" ).text( response.show_more_label );
 						}
@@ -311,16 +377,26 @@
 		}).on("change", function(){
 			if(jQuery(this).val() === "") jQuery(this).parents(".cr-ajax-search").find(".cr-clear-input").hide();
 		});
+		//
+		jQuery('.cr-reviews-ajax-reviews .cr-ajax-search input').on( 'keyup', crDebounce(
+			( ref ) => {
+				jQuery(ref.target).parents(".cr-reviews-ajax-comments").attr("data-page", 0);
+				jQuery(ref.target).parents(".cr-reviews-ajax-reviews").find(".cr-ajax-reviews-list").empty();
+				crShowMoreReviewsPrd( jQuery(ref.target) );
+			},
+			1000
+		) );
 		// clear search field
 		jQuery(".cr-ajax-search .cr-clear-input").on("click", function () {
-			if( jQuery(this).parents(".cr-all-reviews-shortcode:not(.cr-all-reviews-no-pagination)").length ) {
-				// clear search in paginated version of the All Reviews block / shortcode
-				window.location.href = encodeURI(window.location.href.split('?')[0] );
-			} else {
-				// clear search in other cases
-				jQuery(this).prev("input").val("");
-				jQuery(this).parents(".cr-ajax-search").find(".cr-clear-input").hide();
-				jQuery(this).parents(".cr-ajax-search").find("button").trigger("click");
+			jQuery(this).prev("input").val("");
+			jQuery(this).parents(".cr-ajax-search").find(".cr-clear-input").hide();
+			jQuery(this).parents(".cr-ajax-search").find("button").trigger("click");
+			//
+			if( jQuery(this).parents(".cr-reviews-ajax-reviews").length ) {
+				// clear search in the case of product pages
+				jQuery(this).parents(".cr-reviews-ajax-comments").attr("data-page", 0);
+				jQuery(this).parents(".cr-reviews-ajax-reviews").find(".cr-ajax-reviews-list").empty();
+				crShowMoreReviewsPrd( jQuery(this) );
 			}
 		});
 		// ajax search of reviews
@@ -328,70 +404,97 @@
 			e.preventDefault();
 
 			//search in the all reviews block
-			if( jQuery(this).parents(".cr-all-reviews-shortcode.cr-all-reviews-no-pagination").length ){
+			if( jQuery(this).parents(".cr-all-reviews-shortcode").length ){
 				// search in ajax version of the All Reviews block / shortcode
-				let attributes = jQuery(this).parents(".cr-all-reviews-shortcode").data("attributes"),
-				cr_rating = jQuery("div.ivole-summaryBox tr.ivole-histogramRow.ivole-histogramRow-s a.cr-histogram-a").attr("data-rating"),
-				cr_search = jQuery(".cr-ajax-search input").val(),
-				cr_sort = jQuery(this).parents(".cr-all-reviews-shortcode").find(".cr-ajax-reviews-sort").children("option:selected").val();
-				let cr_data = {
-					"action": "cr_show_more_all_reviews",
-					"attributes": attributes,
-					"rating": cr_rating,
-					"page": 0,
-					"search": cr_search,
-					"sort": cr_sort
-				};
-				cr_filter_all_reviews( cr_data, jQuery(this) );
-			} else if( jQuery(this).parents(".cr-all-reviews-shortcode").length ) {
-				// search in paginated version of the All Reviews block / shortcode
-				let cr_search = jQuery(this).parents(".cr-all-reviews-shortcode").find(".cr-ajax-search input").val();
-				window.location.href = encodeURI(jQuery(this).parents(".cr-all-reviews-shortcode").data("baseurl") + "?crsearch=" + cr_search );
+				cr_filter_all_reviews( jQuery(this) );
 			} else {
-				jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-show-more-reviews-prd").attr("data-page", 0);
+				jQuery(this).parents(".cr-reviews-ajax-comments").attr("data-page", 0);
 				jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-ajax-reviews-list").empty();
-				jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-show-more-reviews-prd").trigger("click");
+				crShowMoreReviewsPrd( jQuery(this) );
 			}
 		});
-		jQuery(".cr-ajax-reviews-add-review").on( "click", function(t) {
+		jQuery(".cr-ajax-reviews-add-review, .cr-nosummary-add").on( "click", function(t) {
 			t.preventDefault();
-			jQuery(this).closest(".cr-reviews-ajax-reviews").find(".cr-reviews-ajax-comments").hide();
-			jQuery(this).closest(".cr-reviews-ajax-reviews").find(".cr-ajax-reviews-review-form").show();
+			var parent = jQuery(this).closest(".cr-reviews-ajax-reviews");
+			parent.find(".cr-reviews-ajax-comments").hide();
+			var reviewForm = parent.find(".cr-ajax-reviews-review-form");
+			reviewForm.show();
+			reviewForm.find( ".cr-review-form-wrap" ).first().trigger( "focus" );
+
+			// If captcha script is loaded, reset and render the widget after the form becomes visible.
+			if ( window.crCaptcha && typeof window.crCaptcha.render === 'function' ) {
+				// small delay to allow layout/visibility changes to take effect
+				window.setTimeout( function() {
+					try {
+						if ( typeof window.crCaptcha.reset === 'function' ) {
+							window.crCaptcha.reset( reviewForm );
+						}
+						window.crCaptcha.render( reviewForm );
+					} catch ( e ) {
+						// ignore errors
+					}
+				}, 50 );
+			}
 		} );
 		// click to filter reviews by tags
 		jQuery(".cr-review-tags-filter span.cr-tags-filter").on( "click", function (e) {
 			e.preventDefault();
-			jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-show-more-reviews-prd").attr("data-page", 0);
-			jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-ajax-reviews-list").empty();
 			if(jQuery(this).hasClass("cr-tag-selected")) {
 				jQuery(this).removeClass("cr-tag-selected");
 			} else {
 				jQuery(this).addClass("cr-tag-selected");
 			}
-			jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-show-more-reviews-prd").trigger("click");
-		} );
-		//open popup window with pictures
-		jQuery(".cr-comment-image-top img").on( "click", function(t) {
-			t.preventDefault();
-			var slide_no = jQuery(this).data("slide");
-			jQuery("#reviews.cr-reviews-ajax-reviews div.cr-ajax-reviews-cus-images-modal-cont").addClass("cr-mask-active");
-			jQuery("body").addClass("cr-noscroll");
-			jQuery("#reviews.cr-reviews-ajax-reviews div.cr-ajax-reviews-cus-images-modal div.cr-ajax-reviews-cus-images-slider-main").slick('setPosition');
-			jQuery("#reviews.cr-reviews-ajax-reviews div.cr-ajax-reviews-cus-images-modal div.cr-ajax-reviews-cus-images-slider-nav").slick('setPosition');
-			if(typeof slide_no !== 'undefined') {
-				jQuery("#reviews.cr-reviews-ajax-reviews div.cr-ajax-reviews-cus-images-modal div.cr-ajax-reviews-cus-images-slider-main").slick('slickGoTo',slide_no,true);
-				jQuery("#reviews.cr-reviews-ajax-reviews div.cr-ajax-reviews-cus-images-modal div.cr-ajax-reviews-cus-images-slider-nav").slick('slickGoTo',slide_no,true);
+			if ( jQuery(this).parents(".cr-all-reviews-shortcode").length ) {
+				// tags filtering in the all reviews shortcode
+				cr_filter_all_reviews( jQuery(this) );
+			} else {
+				// tags filtering on a product page
+				jQuery(this).parents(".cr-reviews-ajax-comments").attr("data-page", 0);
+				jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-ajax-reviews-list").empty();
+				crShowMoreReviewsPrd( jQuery(this) );
 			}
 		} );
-		//close popup window with pictures
-		jQuery("#reviews.cr-reviews-ajax-reviews div.cr-ajax-reviews-cus-images-modal-cont, #reviews.cr-reviews-ajax-reviews div.cr-ajax-reviews-cus-images-modal button.cr-ajax-reviews-cus-images-close").on( "click", function(t) {
+		// click to filter reviews to only show ones with attached photos or videos
+		jQuery(".cr-review-tags-filter span.cr-media-pill").on( "click", function (e) {
+			e.preventDefault();
+			jQuery(this).toggleClass("cr-tag-selected");
+			if ( jQuery(this).parents(".cr-all-reviews-shortcode").length ) {
+				// media filtering in the all reviews shortcode
+				cr_filter_all_reviews( jQuery(this) );
+			} else {
+				// media filtering on a product page
+				jQuery(this).parents(".cr-reviews-ajax-comments").attr("data-page", 0);
+				jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-ajax-reviews-list").empty();
+				crShowMoreReviewsPrd( jQuery(this) );
+			}
+		} );
+		//open popup window with pictures
+		jQuery(".cr-comment-image-top .cr-comment-image-top-item").on( "click", function(t) {
 			t.preventDefault();
-			jQuery("#reviews.cr-reviews-ajax-reviews .cr-mask-active div.cr-ajax-reviews-cus-images-modal div.cr-ajax-reviews-cus-images-slider-main").slick('slickGoTo',0,true);
-			jQuery("#reviews.cr-reviews-ajax-reviews .cr-mask-active div.cr-ajax-reviews-cus-images-modal div.cr-ajax-reviews-cus-images-slider-nav").slick('slickGoTo',0,true);
-			jQuery("#reviews.cr-reviews-ajax-reviews div.cr-ajax-reviews-cus-images-modal-cont").removeClass("cr-mask-active");
+			jQuery("body").addClass("cr-noscroll");
+			let slide_no = jQuery(this).data("slide");
+			let imgParent = jQuery(this).closest(".cr-ajax-reviews-cus-images-div").parent();
+			imgParent.find(".cr-ajax-reviews-cus-images-modal-cont").addClass("cr-mask-active");
+			imgParent.find(".cr-ajax-reviews-cus-images-modal .cr-ajax-reviews-cus-images-slider-main").slickk('setPosition');
+			imgParent.find(".cr-ajax-reviews-cus-images-modal .cr-ajax-reviews-cus-images-slider-nav").slickk('setPosition');
+			if ( typeof slide_no !== 'undefined' ) {
+				imgParent.find(".cr-ajax-reviews-cus-images-modal .cr-ajax-reviews-cus-images-slider-main").slickk('slickGoTo', slide_no, true);
+				imgParent.find(".cr-ajax-reviews-cus-images-modal .cr-ajax-reviews-cus-images-slider-nav").slickk('slickGoTo', slide_no, true);
+			}
+		} );
+		jQuery(".cr-comment-image-top .cr-comment-videoicon").on( "click", function(t) {
+			jQuery(this).closest( ".cr-comment-image-top" ).find( ".cr-comment-image-top-item" ).trigger( "click" );
+		} );
+		//close popup window with pictures
+		jQuery(".cr-ajax-reviews-cus-images-modal-cont, .cr-ajax-reviews-cus-images-modal .cr-ajax-reviews-cus-images-close").on( "click", function(t) {
+			t.preventDefault();
+			let closeParent = jQuery(this).closest(".cr-ajax-reviews-cus-images-modal-cont.cr-mask-active");
+			closeParent.find(".cr-ajax-reviews-cus-images-modal .cr-ajax-reviews-cus-images-slider-main").slickk('slickGoTo',0,true);
+			closeParent.find(".cr-ajax-reviews-cus-images-modal .cr-ajax-reviews-cus-images-slider-nav").slickk('slickGoTo',0,true);
+			closeParent.removeClass("cr-mask-active");
 			jQuery("body").removeClass("cr-noscroll");
 		} );
-		jQuery("#reviews.cr-reviews-ajax-reviews div.cr-ajax-reviews-cus-images-modal").on( "click", function(t) {
+		jQuery(".cr-ajax-reviews-cus-images-modal-cont .cr-ajax-reviews-cus-images-modal").on( "click", function(t) {
 			t.stopPropagation();
 		} );
 		//Product variations
@@ -425,44 +528,22 @@
 		// show more ajax reviews in the all reviews block
 		jQuery('.cr-all-reviews-shortcode .cr-show-more-button').on("click", function (e) {
 			e.preventDefault();
-
-			let attributes = jQuery(this).parents(".cr-all-reviews-shortcode").data("attributes"),
-			cr_rating = jQuery("div.ivole-summaryBox.cr-all-reviews-ajax tr.ivole-histogramRow.ivole-histogramRow-s a.cr-histogram-a").attr("data-rating"),
-			cr_search = jQuery(".cr-ajax-search input").val(),
-			cr_sort = jQuery(this).parents(".cr-all-reviews-shortcode").find(".cr-ajax-reviews-sort").children("option:selected").val();
-
-			var cr_data = {
-				"action": "cr_show_more_all_reviews",
-				"attributes": attributes,
-				"rating": cr_rating,
-				"page": jQuery( this ).data( "page" ),
-				"search": cr_search,
-				"sort": cr_sort
-			};
-
-			cr_filter_all_reviews( cr_data, jQuery(this), true );
+			cr_filter_all_reviews( jQuery(this), true );
+		});
+		jQuery('.cr-all-reviews-shortcode').on("click", ".cr-page-numbers-a", function (e) {
+			e.preventDefault();
+			cr_filter_all_reviews( jQuery(this), true );
 		});
 		// filter ajax reviews in the all reviews block
-		jQuery(".cr-all-reviews-shortcode.cr-all-reviews-no-pagination").on("click", "a.cr-histogram-a, .cr-seeAllReviews", function(t){
+		jQuery(".cr-all-reviews-shortcode").on("click", ".cr-histogram-a, .cr-seeAllReviews", function(t){
 			t.preventDefault();
-			var cr_rating = jQuery(this).data("rating");
-			var attributes = jQuery(this).parents(".cr-all-reviews-shortcode").data("attributes");
-			var cr_search = jQuery(".cr-ajax-search input").val();
-			let cr_sort = jQuery(this).parents(".cr-all-reviews-shortcode").find(".cr-ajax-reviews-sort").children("option:selected").val();
-			var cr_data = {
-				"action": "cr_show_more_all_reviews",
-				"attributes": attributes,
-				"page": 0,
-				"rating": cr_rating,
-				"search": cr_search,
-				"sort": cr_sort
-			};
-			jQuery("div.ivole-summaryBox tr.ivole-histogramRow.ivole-histogramRow-s").removeClass("ivole-histogramRow-s");
-			if( cr_rating > 0 ) {
-				jQuery(this).closest("tr.ivole-histogramRow").addClass("ivole-histogramRow-s");
+			let cr_rating = jQuery(this).data("rating");
+			jQuery("div.ivole-summaryBox .ivole-histogramRow.ivole-histogramRow-s").removeClass("ivole-histogramRow-s");
+			if ( cr_rating > 0 ) {
+				jQuery(this).closest(".ivole-histogramRow").addClass("ivole-histogramRow-s");
 			}
-
-			cr_filter_all_reviews( cr_data, jQuery(this) );
+			jQuery(this).parents(".cr-all-reviews-shortcode").find(".cr-review-tags-filter .cr-tag-selected").removeClass("cr-tag-selected");
+			cr_filter_all_reviews( jQuery(this) );
 		});
 
 		// show more ajax reviews in the grid
@@ -471,7 +552,7 @@
 
 			let $this = jQuery(this),
 			$spinner =  $this.next(".cr-show-more-spinner"),
-			cr_rating = $this.parents(".cr-reviews-grid").find(".ivole-summaryBox.cr-grid-reviews-ajax tr.ivole-histogramRow.ivole-histogramRow-s a.cr-histogram-a").attr("data-rating"),
+			cr_rating = $this.parents(".cr-reviews-grid").find(".ivole-summaryBox.cr-grid-reviews-ajax .ivole-histogramRow.ivole-histogramRow-s .cr-histogram-a").attr("data-rating"),
 			attributes = $this.parents(".cr-reviews-grid").data("attributes");
 
 			attributes.comment__not_in = $this.parents(".cr-reviews-grid").find(".cr-review-card.cr-card-product").map( function() {
@@ -494,20 +575,26 @@
 			jQuery.post(cr_ajax_object.ajax_url, grid_data, function(response) {
 				$spinner.hide();
 				$reviews = jQuery(response.html).find(".cr-review-card");
-				if($reviews.length){
+				let showMoreBtn = jQuery(response.html).find(".cr-show-more-button");
+				if ( $reviews.length ) {
 					$this.parents(".cr-reviews-grid").find(".cr-reviews-grid-inner").colcade("append", $reviews);
-					$this.show();
+					if ( showMoreBtn.length ) {
+						$this.text( showMoreBtn.text() );
+						$this.show();
+					} else {
+						$this.hide();
+					}
 				} else {
 					$this.hide();
 				}
 			}).fail(function(response) {
 				$spinner.hide();
 				$this.show();
-				$this.parent().append('<div style="color:#cd2653;text-align:center;display:block;">'+response.responseText+'</div>');
+				$this.parent().append( jQuery( '<div style="color:#cd2653;text-align:center;display:block;"></div>' ).text( response.responseText ) );
 			});
 		});
 
-		jQuery(".cr-reviews-grid .cr-summaryBox-wrap").on("click", "a.cr-histogram-a, .cr-seeAllReviews", function(e){
+		jQuery(".cr-reviews-grid .cr-summaryBox-wrap").on("click", ".cr-histogram-a, .cr-seeAllReviews", function(e){
 			e.preventDefault();
 
 			let $this = jQuery(this),
@@ -527,9 +614,9 @@
 				'attributes': attributes
 			};
 
-			$grid.find("div.ivole-summaryBox tr.ivole-histogramRow.ivole-histogramRow-s").removeClass("ivole-histogramRow-s");
+			$grid.find("div.ivole-summaryBox .ivole-histogramRow.ivole-histogramRow-s").removeClass("ivole-histogramRow-s");
 			if( cr_rating > 0 ) {
-				$this.closest("tr.ivole-histogramRow").addClass("ivole-histogramRow-s");
+				$this.closest(".ivole-histogramRow").addClass("ivole-histogramRow-s");
 			}
 			$grid.find(".cr-reviews-grid-inner").hide();
 			$grid.find(".cr-show-more-button").hide();
@@ -550,7 +637,7 @@
 				}
 			}).fail(function(response) {
 				$spinner.hide();
-				$this.parent().append('<div style="color: #cd2653;text-align: center;display: block;">'+response.responseText+'</div>');
+				$this.parent().append( jQuery( '<div style="color: #cd2653;text-align: center;display: block;"></div>' ).text( response.responseText ) );
 			});
 
 		});
@@ -591,111 +678,75 @@
 			}
 			event.stopPropagation();
 		} );
-		jQuery('.cr-slider-read-more a').each( function() {
-			this.onclick = function(e) {
-				e.preventDefault();
-				let parent = jQuery(this).parents(".review-text");
-				parent.find(".cr-slider-read-more").hide();
-				parent.find(".cr-slider-details").css("display", "inline");
-				jQuery(this).parents(".cr-reviews-slider").slick('setPosition');
-			}
-		});
-		jQuery('.cr-slider-read-less a').each( function() {
-			this.onclick = function(e) {
-				e.preventDefault();
-				let parent = jQuery(this).parents(".review-text");
-				parent.find(".cr-slider-details").hide();
-				parent.find(".cr-slider-read-more").css("display", "inline");
-				jQuery(this).parents(".cr-reviews-slider").slick('setPosition');
-			}
-		});
-		jQuery('#cr_qna.cr-qna-block .cr-qna-search-block button.cr-qna-ask-button').on( 'click', function (e) {
+		jQuery( '.cr-reviews-slider' ).on( 'click', '.cr-slider-read-more a', function (e) {
 			e.preventDefault();
-			jQuery( this ).closest( '.cr-qna-block' ).find( '.cr-qna-new-q-overlay .cr-qna-new-q-form' ).addClass( 'cr-q-modal' );
-			jQuery( this ).closest( '.cr-qna-block' ).find( '.cr-qna-new-q-overlay .cr-qna-new-q-form.cr-qna-new-a-form' ).removeClass( 'cr-q-modal' );
-			jQuery( this ).closest( '.cr-qna-block' ).find( '.cr-qna-new-q-overlay').addClass( 'cr-q-modal' );
-			jQuery( 'body' ).addClass( 'cr-noscroll' );
+			let parent = jQuery(this).parents(".review-text");
+			parent.find(".cr-slider-read-more").hide();
+			parent.find(".cr-slider-details").css("display", "inline");
+			jQuery(this).parents(".cr-reviews-slider").slickk('setPosition');
 		} );
-		jQuery("#cr_qna.cr-qna-block .cr-qna-list-block .cr-qna-list-block-inner").on( "click", ".cr-qna-ans-button", function (e) {
+		jQuery( '.cr-reviews-slider' ).on( 'click', '.cr-slider-read-less a', function (e) {
 			e.preventDefault();
-			let parent = jQuery(this).parents(".cr-qna-list-q-cont");
-			let question = parent.find("span.cr-qna-list-question").text();
-			if( question.length ) {
-				jQuery( "#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form.cr-qna-new-a-form .cr-qna-new-q-form-input .cr-qna-new-q-form-text").text(question);
-			}
-			let question_id = jQuery(this).attr( "data-question" );
-			if( question_id.length ) {
-				jQuery( "#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form .cr-qna-new-q-form-input .cr-qna-new-q-form-s-b").attr( "data-question", question_id );
-			}
-			let post_id = jQuery(this).attr( "data-post" );
-			if( post_id.length ) {
-				jQuery( "#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form .cr-qna-new-q-form-input .cr-qna-new-q-form-s-b").attr( "data-post", post_id );
-			}
-			jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form').removeClass( "cr-q-modal" );
-			jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form.cr-qna-new-a-form').addClass( "cr-q-modal" );
-			jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay').addClass( "cr-q-modal" );
-			jQuery("body").addClass("cr-noscroll");
+			let parent = jQuery(this).parents(".review-text");
+			parent.find(".cr-slider-details").hide();
+			parent.find(".cr-slider-read-more").css("display", "inline");
+			jQuery(this).parents(".cr-reviews-slider").slickk('setPosition');
 		} );
-		jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay').on( "click", function (e) {
+		jQuery( '.cr-reviews-grid' ).on( 'click', '.cr-grid-read-more a', function (e) {
 			e.preventDefault();
-			jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form .cr-qna-new-q-form-ok').css( 'display', 'none' );
-			jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form .cr-qna-new-q-form-error').css( 'display', 'none' );
-			jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form .cr-qna-new-q-form-input').css( 'display', 'block' );
-			jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form').removeClass( 'cr-q-modal' );
-			jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay').removeClass( 'cr-q-modal' );
-			jQuery("body").removeClass("cr-noscroll");
+			let parent = jQuery(this).parents(".review-content");
+			if ( 0 === parent.length ) {
+				parent = jQuery(this).parents(".cr-grid-reply-content");
+			}
+			parent.find(".cr-grid-read-more").hide();
+			parent.find(".cr-grid-details").css("display", "inline");
 		} );
-		jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form .cr-qna-new-q-form-close').on( "click", function (e) {
+		jQuery( '.cr-reviews-grid' ).on( 'click', '.cr-grid-read-less a', function (e) {
 			e.preventDefault();
-			jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form .cr-qna-new-q-form-ok').css( 'display', 'none' );
-			jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form .cr-qna-new-q-form-error').css( 'display', 'none' );
-			jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form .cr-qna-new-q-form-input').css( 'display', 'block' );
-			jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form').removeClass( 'cr-q-modal' );
-			jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay').removeClass( 'cr-q-modal' );
-			jQuery("body").removeClass("cr-noscroll");
+			let parent = jQuery(this).parents(".review-content");
+			if ( 0 === parent.length ) {
+				parent = jQuery(this).parents(".cr-grid-reply-content");
+			}
+			parent.find(".cr-grid-details").hide();
+			parent.find(".cr-grid-read-more").css("display", "inline");
 		} );
-		jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form').on( "click", function (e) {
-			e.stopPropagation();
-		} );
-		jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form .cr-qna-new-q-form-q, #cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form .cr-qna-new-q-form-name, #cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form .cr-qna-new-q-form-email').on( "input", function (e) {
-			jQuery(this).addClass( 'cr-qna-new-q-form-notinit' );
-			crValidateQna( jQuery( this ) );
-		} );
-		jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form .cr-qna-new-q-form-input .cr-qna-new-q-form-s-b').on( "click", function (e) {
-			if( crValidateQnaHelper( jQuery( this ) ) ) {
-				var cr_cptcha = jQuery(this).attr("data-crcptcha");
-				if( cr_cptcha && cr_cptcha.length > 0 ) {
-					grecaptcha.ready(function() {
-						grecaptcha.execute(cr_cptcha, {action: 'submit'}).then(function(token) {
-							crNewQna(token)
-						});
-					});
-				} else {
-					crNewQna('');
-				}
+		jQuery('.cr-qna-block .cr-qna-search-block .cr-qna-ask-button').on( 'click', function (e) {
+			e.preventDefault();
+			jQuery( this ).closest( '.cr-qna-block' ).addClass( 'cr-qna-new-q-form-open' );
+			if ( window.crCaptcha ) {
+				crCaptcha.render( jQuery( this ).closest( '.cr-qna-block' ).find( '.cr-qna-new-q-form' ) );
 			}
 		} );
-		jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form .cr-qna-new-q-form-ok .cr-qna-new-q-form-s-b').on( "click", function (e) {
+		jQuery(".cr-qna-block .cr-qna-list-block").on( "click", ".cr-qna-ans-button", function (e) {
 			e.preventDefault();
-			jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form .cr-qna-new-q-form-ok').css( 'display', 'none' );
-			jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form .cr-qna-new-q-form-error').css( 'display', 'none' );
-			jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form .cr-qna-new-q-form-input').css( 'display', 'block' );
-			jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form').removeClass( 'cr-q-modal' );
-			jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay').removeClass( 'cr-q-modal' );
-			jQuery("body").removeClass("cr-noscroll");
+
+			let nameField = jQuery( this ).closest( '.cr-qna-block' ).find( ".cr-qna-new-q-form .cr-review-form-name" );
+			let nameValue = nameField.find( ".cr-review-form-txt" ).data("defval");
+			jQuery( this ).closest( '.cr-qna-list-q-b' ).find( ".cr-qna-list-inl-answ .cr-review-form-name .cr-review-form-txt" ).val( nameValue );
+
+			let emailField = jQuery( this ).closest( '.cr-qna-block' ).find( ".cr-qna-new-q-form .cr-review-form-email" );
+			let emailValue = emailField.find( ".cr-review-form-txt" ).data("defval");
+			jQuery( this ).closest( '.cr-qna-list-q-b' ).find( ".cr-qna-list-inl-answ .cr-review-form-email .cr-review-form-txt" ).val( emailValue );
+
+			jQuery( this ).closest( '.cr-qna-list-q-b' ).addClass( 'cr-qna-ans-form-open' );
+			if ( window.crCaptcha ) {
+				crCaptcha.render( jQuery( this ).closest( '.cr-qna-list-q-b' ).find( '.cr-qna-list-inl-answ' ) );
+			}
 		} );
 		//show more questions and answers
-		jQuery("#cr_qna.cr-qna-block #cr-show-more-q-id").on( "click", function(t) {
+		jQuery(".cr-qna-block").on( "click", ".cr-show-more-que", function(t) {
 			t.preventDefault();
 			let qna_block = jQuery(this).parents(".cr-qna-block").eq(0);
 			let cr_product_id = jQuery(this).attr("data-product");
 			let cr_page = jQuery(this).attr("data-page");
 			let cr_attributes = qna_block.data("attributes");
 			let cr_search = qna_block.find(".cr-ajax-qna-search input").val();
+			let cr_permalink = jQuery(this).attr("data-permalink");
 			let cr_data = {
 				"action": "cr_show_more_qna",
 				"productID": cr_product_id,
 				"page": cr_page,
+				"permalink": cr_permalink,
 				"search": cr_search,
 				"cr_attributes": cr_attributes
 			};
@@ -703,56 +754,64 @@
 			jQuery(this).hide();
 			qna_block.find("#cr-show-more-q-spinner").show();
 			jQuery.post(cr_ajax_object.ajax_url, cr_data, function(response) {
-				jQuery("#cr_qna.cr-qna-block #cr-show-more-q-spinner").hide();
+				jQuery(".cr-qna-block #cr-show-more-q-spinner").hide();
 				if(response.page >= 0){
-					jQuery("#cr_qna.cr-qna-block .cr-qna-list-block .cr-qna-list-block-inner").append(response.html);
-					jQuery("#cr_qna.cr-qna-block #cr-show-more-q-id").attr("data-page",response.page);
+					jQuery(".cr-qna-block .cr-qna-list-block .cr-qna-list-block-inner").append(response.html);
+					jQuery(".cr-qna-block #cr-show-more-q-id").attr("data-page",response.page);
 					if(!response.last_page){
-						jQuery("#cr_qna.cr-qna-block #cr-show-more-q-id").show();
+						jQuery(".cr-qna-block #cr-show-more-q-id").show();
 					}
 				}
 				if(response.html === "" && response.page === 0){
-					jQuery("#cr_qna.cr-qna-block .cr-search-no-qna").show();
+					jQuery(".cr-qna-block .cr-search-no-qna").show();
 				}
 			}, "json");
 		} );
 		//search questions and answers
-		jQuery("#cr_qna.cr-qna-block .cr-ajax-qna-search input").on("keyup", cr_keyup_delay(function(e) {
+		jQuery(".cr-qna-block .cr-ajax-qna-search input").on("keyup", cr_keyup_delay(function(e) {
 			// do nothing if it's an arrow key
 			var code = (e.keyCode || e.which);
 			if(code == 37 || code == 38 || code == 39 || code == 40) {
 				return;
 			}
-			jQuery("#cr_qna.cr-qna-block #cr-show-more-q-id").attr("data-page", -1);
-			jQuery("#cr_qna.cr-qna-block .cr-qna-list-block .cr-qna-list-block-inner").empty();
-			jQuery("#cr_qna.cr-qna-block #cr-show-more-q-id").trigger("click");
+			jQuery(".cr-qna-block #cr-show-more-q-id").attr("data-page", -1);
+			jQuery(".cr-qna-block .cr-qna-list-block .cr-qna-list-block-inner").empty();
+			jQuery(".cr-qna-block #cr-show-more-q-id").trigger("click");
 		}, 500));
-		jQuery("#cr_qna.cr-qna-block .cr-ajax-qna-search input").on("keyup", function(e){
+		jQuery(".cr-qna-block .cr-ajax-qna-search input").on("keyup", function(e){
 			//show clear icon
 			if(jQuery(this).val() !== "") {
-				jQuery("#cr_qna.cr-qna-block .cr-ajax-qna-search .cr-clear-input").css("display", "inline-block");
+				jQuery(".cr-qna-block .cr-ajax-qna-search .cr-clear-input").css("display", "inline-block");
 			} else {
-				if(jQuery(this).val() === "") jQuery("#cr_qna.cr-qna-block .cr-ajax-qna-search .cr-clear-input").hide();
+				if(jQuery(this).val() === "") jQuery(".cr-qna-block .cr-ajax-qna-search .cr-clear-input").hide();
 			}
 		}).on("change", function(){
-			if(jQuery(this).val() === "") jQuery("#cr_qna.cr-qna-block .cr-ajax-qna-search .cr-clear-input").hide();
+			if(jQuery(this).val() === "") jQuery(".cr-qna-block .cr-ajax-qna-search .cr-clear-input").hide();
 		});
-		jQuery("#cr_qna.cr-qna-block .cr-ajax-qna-search .cr-clear-input").on("click", function () {
+		jQuery(".cr-qna-block .cr-ajax-qna-search .cr-clear-input").on("click", function () {
 			jQuery(this).prev("input").val("");
-			jQuery("#cr_qna.cr-qna-block .cr-ajax-qna-search .cr-clear-input").hide();
-			jQuery("#cr_qna.cr-qna-block #cr-show-more-q-id").attr("data-page", -1);
-			jQuery("#cr_qna.cr-qna-block .cr-qna-list-block .cr-qna-list-block-inner").empty();
-			jQuery("#cr_qna.cr-qna-block #cr-show-more-q-id").trigger("click");
+			jQuery(".cr-qna-block .cr-ajax-qna-search .cr-clear-input").hide();
+			jQuery(".cr-qna-block #cr-show-more-q-id").attr("data-page", -1);
+			jQuery(".cr-qna-block .cr-qna-list-block .cr-qna-list-block-inner").empty();
+			jQuery(".cr-qna-block #cr-show-more-q-id").trigger("click");
 		});
 		//show QnA tab
 		jQuery("body").on("click", "a.cr-qna-link", function () {
 			const cr_qna_tab = jQuery( '.cr_qna_tab a' );
 			if( cr_qna_tab.length ) {
-				cr_qna_tab.click();
+				cr_qna_tab.trigger( "click" );
 			} else {
 				jQuery( '.cr-qna-block' ).parents( ':hidden' ).show();
 			}
 			return true;
+		});
+		// show Reviews tab
+		jQuery("body").on("click", ".cr-review-link", function () {
+			const wc_reviews_tab = jQuery( '.reviews_tab a' );
+			if( wc_reviews_tab.length ) {
+				wc_reviews_tab.trigger( "click" );
+				return true;
+			}
 		});
 
 		// upload images with a review
@@ -764,7 +823,6 @@
 			let countFiles = uploadFiles[0].files.length;
 			let countUploaded = jQuery(".cr-upload-images-preview .cr-upload-images-containers").length;
 			let lastIndex = 1;
-			let cr_captcha = "";
 			if(jQuery(this).attr("data-lastindex")) {
 				lastIndex = parseInt(jQuery(this).attr("data-lastindex"));
 			}
@@ -822,52 +880,61 @@
 					jQuery(".cr-upload-images-preview").append(container);
 				}
 			}
+
+			let filesToUpload = [];
 			for(let i = 0; i < countFiles; i++) {
-				let formData = new FormData();
-				formData.append("action", "cr_upload_local_images_frontend");
-				formData.append("cr_nonce", jQuery(this).attr("data-nonce"));
-				formData.append("cr_postid", jQuery(this).attr("data-postid"));
-				formData.append("cr_file", uploadFiles[0].files[i]);
-				if(typeof grecaptcha !== "undefined" && cr_ajax_object.ivole_recaptcha === '1') {
-					cr_captcha = grecaptcha.getResponse();
-					grecaptcha.reset();
+				filesToUpload.push(uploadFiles[0].files[i]);
+			}
+			const uploadField = jQuery(this);
+			const crUploadFiles = function( cr_captcha ) {
+				for(let i = 0; i < countFiles; i++) {
+					let formData = new FormData();
+					formData.append("action", "cr_upload_local_images_frontend");
+					formData.append("cr_nonce", uploadField.attr("data-nonce"));
+					formData.append("cr_postid", uploadField.attr("data-postid"));
+					formData.append("cr_file", filesToUpload[i]);
+					formData.append("cr_captcha", cr_captcha);
+					jQuery.ajax({
+						url: cr_ajax_object.ajax_url,
+						data: formData,
+						processData: false,
+						contentType: false,
+						dataType: "json",
+						type: "POST",
+						beforeSend: function() {
+						},
+						xhr: function() {
+							var myXhr = jQuery.ajaxSettings.xhr();
+							if ( myXhr.upload ) {
+								myXhr.upload.addEventListener( 'progress', function(e) {
+									if ( e.lengthComputable ) {
+										let perc = ( e.loaded / e.total ) * 100;
+										perc = perc.toFixed(0);
+										jQuery(".cr-upload-images-preview .cr-upload-images-containers.cr-upload-images-container-" + (lastIndex + i) + " .cr-upload-images-pbar .cr-upload-images-pbarin").width(perc + "%");
+									}
+								}, false );
+							}
+							return myXhr;
+						},
+						success: function(response) {
+							if(200 === response["code"]) {
+								let idkey = JSON.stringify({ id: response["attachment"]["id"], key: response["attachment"]["key"] });
+								jQuery(".cr-upload-images-preview .cr-upload-images-containers.cr-upload-images-container-" + (lastIndex + i) + " input").val(idkey);
+								jQuery(".cr-upload-images-preview .cr-upload-images-containers.cr-upload-images-container-" + (lastIndex + i)).addClass("cr-upload-ok");
+								jQuery(".cr-upload-images-preview .cr-upload-images-containers.cr-upload-images-container-" + (lastIndex + i) + " button").attr("data-delnonce",response["attachment"]["nonce"]);
+							} else if(500 <= response["code"]) {
+								jQuery(".cr-upload-images-preview .cr-upload-images-containers.cr-upload-images-container-" + (lastIndex + i)).remove();
+								jQuery(".cr-upload-images-status").addClass("cr-upload-images-status-error");
+								jQuery(".cr-upload-images-status").text(response["message"]);
+							}
+						}
+					});
 				}
-				formData.append("cr_captcha", cr_captcha);
-				jQuery.ajax({
-					url: cr_ajax_object.ajax_url,
-					data: formData,
-					processData: false,
-					contentType: false,
-					dataType: "json",
-					type: "POST",
-					beforeSend: function() {
-					},
-					xhr: function() {
-						var myXhr = jQuery.ajaxSettings.xhr();
-						if ( myXhr.upload ) {
-							myXhr.upload.addEventListener( 'progress', function(e) {
-								if ( e.lengthComputable ) {
-									let perc = ( e.loaded / e.total ) * 100;
-									perc = perc.toFixed(0);
-									jQuery(".cr-upload-images-preview .cr-upload-images-containers.cr-upload-images-container-" + (lastIndex + i) + " .cr-upload-images-pbar .cr-upload-images-pbarin").width(perc + "%");
-								}
-							}, false );
-						}
-						return myXhr;
-					},
-					success: function(response) {
-						if(200 === response["code"]) {
-							let idkey = JSON.stringify({ id: response["attachment"]["id"], key: response["attachment"]["key"] });
-							jQuery(".cr-upload-images-preview .cr-upload-images-containers.cr-upload-images-container-" + (lastIndex + i) + " input").val(idkey);
-							jQuery(".cr-upload-images-preview .cr-upload-images-containers.cr-upload-images-container-" + (lastIndex + i)).addClass("cr-upload-ok");
-							jQuery(".cr-upload-images-preview .cr-upload-images-containers.cr-upload-images-container-" + (lastIndex + i) + " button").attr("data-delnonce",response["attachment"]["nonce"]);
-						} else if(500 <= response["code"]) {
-							jQuery(".cr-upload-images-preview .cr-upload-images-containers.cr-upload-images-container-" + (lastIndex + i)).remove();
-							jQuery(".cr-upload-images-status").addClass("cr-upload-images-status-error");
-							jQuery(".cr-upload-images-status").text(response["message"]);
-						}
-					}
-				});
+			};
+			if( crCaptchaEnabled() ) {
+				crCaptcha.consume( uploadField.closest( "form" ), crUploadFiles );
+			} else {
+				crUploadFiles( "" );
 			}
 			jQuery(this).attr("data-lastindex", lastIndex + countFiles);
 			uploadFiles.val("");
@@ -899,7 +966,8 @@
 		});
 
 		// update star rating on an add-a-review form hover
-		jQuery( ".cr-review-form-rating .cr-review-form-rating-inner" ).hover(
+		jQuery( ".cr-review-form-rating .cr-review-form-rating-inner" ).on(
+			"mouseenter",
 			function() {
 				let rating = parseInt( jQuery( this ).data( "rating" ) );
 				let ratingActv = parseInt( jQuery( this ).closest( ".cr-review-form-rating-cont" ).find( ".cr-review-form-rating-actv" ).data( "rating" ) );
@@ -916,7 +984,9 @@
 					}
 				}
 				jQuery( this ).closest( ".cr-review-form-rating-cont" ).find( ".cr-review-form-rating-nbr" ).text( rating + "/5" );
-			},
+			}
+		).on(
+			"mouseleave",
 			function() {
 				let ratingActv = parseInt( jQuery( this ).closest( ".cr-review-form-rating-cont" ).find( ".cr-review-form-rating-actv" ).data( "rating" ) );
 				if( isNaN( ratingActv ) ) {
@@ -965,6 +1035,8 @@
 			jQuery( this ).closest( ".cr-all-reviews-shortcode" ).removeClass( "cr-all-reviews-new-review" );
 			jQuery( this ).closest( ".cr-review-form-wrap" ).removeClass( "cr-review-form-res" );
 			cr_reset_review_form( jQuery( this ) );
+			// reload the page
+			window.location.reload();
 		} );
 		jQuery( ".cr-review-form-wrap" ).on( "click", ".cr-review-form-error", function( e ) {
 			jQuery( this ).closest( ".cr-review-form-wrap" ).removeClass( "cr-review-form-res" );
@@ -980,6 +1052,50 @@
 			jQuery(this).closest(".cr-reviews-ajax-reviews").find(".cr-ajax-reviews-review-form").hide();
 			jQuery( this ).closest( ".cr-review-form-wrap" ).removeClass( "cr-review-form-res" );
 			cr_reset_review_form( jQuery( this ) );
+			// reload the page
+			if ( window.location.hash !== '#reviews' ) {
+				window.location.href = window.location.pathname + '#reviews';
+			}
+			window.location.reload();
+		} );
+		jQuery( ".cr-reviews-grid .cr-nav-left svg, .cr-reviews-grid .cr-nav-right svg, .cr-reviews-grid .cr-review-form-cancel" ).on( "click", function( e ) {
+			jQuery( this ).closest( ".cr-reviews-grid" ).removeClass( "cr-reviews-grid-new-review" );
+			jQuery( this ).closest( ".cr-review-form-wrap" ).removeClass( "cr-review-form-res" );
+			cr_reset_review_form( jQuery( this ) );
+		} );
+		jQuery( ".cr-reviews-grid .cr-review-form-wrap" ).on( "click", ".cr-review-form-success", function( e ) {
+			jQuery( this ).closest( ".cr-reviews-grid" ).removeClass( "cr-reviews-grid-new-review" );
+			jQuery( this ).closest( ".cr-review-form-wrap" ).removeClass( "cr-review-form-res" );
+			cr_reset_review_form( jQuery( this ) );
+			// reload the page
+			window.location.reload();
+		} );
+		// close the qna form
+		jQuery( ".cr-qna-block" ).on( "click", ".cr-qna-new-q-form .cr-nav-left svg, .cr-qna-new-q-form .cr-nav-right svg, .cr-qna-new-q-form .cr-review-form-cancel", function( e ) {
+			jQuery( this ).closest( ".cr-qna-block" ).removeClass( "cr-qna-new-q-form-open" );
+			jQuery( this ).closest( ".cr-qna-new-q-form" ).removeClass( "cr-review-form-res" );
+			cr_reset_qna_form( jQuery( this ) );
+		} );
+		jQuery( ".cr-qna-block" ).on( "click", ".cr-qna-new-q-form .cr-review-form-success", function( e ) {
+			jQuery( this ).closest( ".cr-qna-block" ).removeClass( "cr-qna-new-q-form-open" );
+			jQuery( this ).closest( ".cr-qna-new-q-form" ).removeClass( "cr-review-form-res" );
+			cr_reset_qna_form( jQuery( this ) );
+		} );
+		jQuery( ".cr-qna-block" ).on( "click", ".cr-qna-new-q-form .cr-review-form-error", function( e ) {
+			jQuery( this ).closest( ".cr-qna-new-q-form" ).removeClass( "cr-review-form-res" );
+		} );
+		jQuery( ".cr-qna-block" ).on( "click", ".cr-qna-list-inl-answ .cr-nav-left svg, .cr-qna-list-inl-answ .cr-nav-right svg, .cr-qna-list-inl-answ .cr-review-form-cancel", function( e ) {
+			jQuery( this ).closest( ".cr-qna-list-q-b" ).removeClass( "cr-qna-ans-form-open" );
+			jQuery( this ).closest( ".cr-qna-list-inl-answ" ).removeClass( "cr-review-form-res" );
+			cr_reset_ans_form( jQuery( this ) );
+		} );
+		jQuery( ".cr-qna-block" ).on( "click", ".cr-qna-list-inl-answ .cr-review-form-success", function( e ) {
+			jQuery( this ).closest( ".cr-qna-list-q-b" ).removeClass( "cr-qna-ans-form-open" );
+			jQuery( this ).closest( ".cr-qna-list-inl-answ" ).removeClass( "cr-review-form-res" );
+			cr_reset_ans_form( jQuery( this ) );
+		} );
+		jQuery( ".cr-qna-block" ).on( "click", ".cr-qna-list-inl-answ .cr-review-form-error", function( e ) {
+			jQuery( this ).closest( ".cr-qna-list-inl-answ" ).removeClass( "cr-review-form-res" );
 		} );
 
 		// submit the review form
@@ -994,6 +1110,8 @@
 			jQuery( this ).closest( ".cr-review-form-wrap" ).find( ".cr-review-form-email" ).removeClass( "cr-review-form-error" );
 			jQuery( this ).closest( ".cr-review-form-wrap" ).find( ".cr-onsite-question" ).removeClass( "cr-review-form-error" );
 			jQuery( this ).closest( ".cr-review-form-wrap" ).find( ".cr-form-item-media" ).removeClass( "cr-review-form-error" );
+			jQuery( this ).closest( ".cr-review-form-wrap" ).find( ".cr-review-form-captcha" ).removeClass( "cr-review-form-error" );
+			jQuery( this ).closest( ".cr-review-form-wrap" ).find( ".cr-review-form-terms" ).removeClass( "cr-review-form-error" );
 			if( cr_validate_review_form( jQuery( this ) ) ) {
 				// add custom onsite questions and ratings to the ajax call
 				let onsiteQuestions = {};
@@ -1023,25 +1141,174 @@
 				jQuery( this ).closest( ".cr-review-form-wrap" ).addClass( "cr-review-form-submitting" );
 				jQuery( this ).closest( ".cr-review-form-wrap" ).find( ".cr-review-form-continue" ).removeClass( "cr-review-form-success" );
 				jQuery( this ).closest( ".cr-review-form-wrap" ).find( ".cr-review-form-continue" ).removeClass( "cr-review-form-error" );
-				jQuery.post(
-					{
-						url: cr_ajax_object.ajax_url,
-						data: cr_data,
-						context: jQuery( this ),
-						success: function( response ) {
-							this.closest( ".cr-review-form-wrap" ).removeClass( "cr-review-form-submitting" );
-							this.closest( ".cr-review-form-wrap" ).addClass( "cr-review-form-res" );
-							this.closest( ".cr-review-form-wrap" ).find( ".cr-review-form-result span" ).html( response.description );
-							this.closest( ".cr-review-form-wrap" ).find( ".cr-review-form-continue" ).html( response.button );
-							if( 0 === response.code ) {
-								this.closest( ".cr-review-form-wrap" ).find( ".cr-review-form-continue" ).addClass( "cr-review-form-success" );
-							} else {
-								this.closest( ".cr-review-form-wrap" ).find( ".cr-review-form-continue" ).addClass( "cr-review-form-error" );
+				//
+				const postReview = ( token, data, ref ) => {
+					data.cr_captcha_response = token;
+					jQuery.post(
+						{
+							url: cr_ajax_object.ajax_url,
+							data: data,
+							context: jQuery( ref ),
+							success: function( response ) {
+								if ( ! Object.hasOwn( response, 'button' ) ) {
+									response.button = 'OK';
+								}
+								if ( ! Object.hasOwn( response, 'description' ) ) {
+									response.description = 'An unexpected error that could be caused by a third-party plugin';
+								}
+								this.closest( ".cr-review-form-wrap" ).removeClass( "cr-review-form-submitting" );
+								this.closest( ".cr-review-form-wrap" ).addClass( "cr-review-form-res" );
+								this.closest( ".cr-review-form-wrap" ).find( ".cr-review-form-result span" ).html( response.description );
+								this.closest( ".cr-review-form-wrap" ).find( ".cr-review-form-continue" ).html( response.button );
+								if( 0 === response.code ) {
+									this.closest( ".cr-review-form-wrap" ).find( ".cr-review-form-continue" ).addClass( "cr-review-form-success" );
+								} else {
+									this.closest( ".cr-review-form-wrap" ).find( ".cr-review-form-continue" ).addClass( "cr-review-form-error" );
+								}
+								this.closest( ".cr-review-form-wrap" ).find( ".cr-review-form-result > span" ).first().trigger( "focus" );
+							},
+							dataType: "json"
+						}
+					);
+				};
+				//
+				const reviewForm = jQuery( this ).closest( ".cr-review-form-wrap" );
+				const submitRef = this;
+				if ( crCaptchaEnabled() ) {
+					crCaptcha.execute( reviewForm, function( token ) {
+						postReview( token, cr_data, submitRef );
+					} );
+				} else {
+					postReview( '', cr_data, submitRef );
+				}
+			};
+		} );
+
+		// submit a new question
+		const crQnaRequestError = function( form ) {
+			const block = form.closest( ".cr-qna-block" );
+			form.removeClass( "cr-review-form-submitting" ).addClass( "cr-review-form-res" );
+			form.find( ".cr-review-form-result span" ).text( block.data( "request-error" ) );
+			form.find( ".cr-review-form-continue" ).text( block.data( "retry" ) ).addClass( "cr-review-form-error" );
+		};
+		const crQnaCaptcha = function( form, button, callback ) {
+			const legacyKey = button.attr( "data-crcptcha" );
+			if ( ! form.find( ".cr-captcha" ).length && legacyKey ) {
+				jQuery( '<div class="cr-captcha cr-captcha-invisible"><input type="hidden" class="cr-captcha-response" /></div>' )
+					.attr( "data-crcaptcha-type", "recaptcha3" ).attr( "data-sitekey", legacyKey ).appendTo( form );
+			}
+			if ( window.crCaptcha && form.find( ".cr-captcha" ).length ) {
+				crCaptcha.consume( form, callback );
+			} else {
+				callback( '' );
+			}
+		};
+		jQuery( ".cr-qna-block .cr-qna-new-q-form" ).on( "click", ".cr-review-form-submit", function( e ) {
+			jQuery( this ).closest( ".cr-qna-new-q-form" ).find( ".cr-review-form-comment" ).removeClass( "cr-review-form-error" );
+			jQuery( this ).closest( ".cr-qna-new-q-form" ).find( ".cr-review-form-name" ).removeClass( "cr-review-form-error" );
+			jQuery( this ).closest( ".cr-qna-new-q-form" ).find( ".cr-review-form-email" ).removeClass( "cr-review-form-error" );
+			jQuery( this ).closest( ".cr-qna-new-q-form" ).find( ".cr-review-form-terms" ).removeClass( "cr-review-form-error" );
+			if( cr_validate_qna( jQuery( this ) ) ) {
+				// submit the form if the validation is successful
+				let cr_data = {
+					"action": "cr_new_qna",
+					"crNonce": jQuery( this ).closest( ".cr-qna-block" ).data( "nonce" ),
+					"currentPostID": jQuery( this ).closest( ".cr-qna-new-q-form" ).find( ".cr-review-form-item-id" ).val(),
+					"text": jQuery( this ).closest( ".cr-qna-new-q-form" ).find( ".cr-review-form-comment-txt" ).val().trim(),
+					"name": jQuery( this ).closest( ".cr-qna-new-q-form" ).find( ".cr-review-form-name .cr-review-form-txt" ).val().trim(),
+					"email": jQuery( this ).closest( ".cr-qna-new-q-form" ).find( ".cr-review-form-email .cr-review-form-txt" ).val().trim()
+				};
+				jQuery( this ).closest( ".cr-qna-new-q-form" ).addClass( "cr-review-form-submitting" );
+				jQuery( this ).closest( ".cr-qna-new-q-form" ).find( ".cr-review-form-continue" ).removeClass( "cr-review-form-success" );
+				jQuery( this ).closest( ".cr-qna-new-q-form" ).find( ".cr-review-form-continue" ).removeClass( "cr-review-form-error" );
+				//
+				const postQuestion = ( token, data, ref ) => {
+					data.cptcha = token;
+					jQuery.post(
+						{
+							url: cr_ajax_object.ajax_url,
+							data: data,
+							context: jQuery( ref ),
+							success: function( response ) {
+								this.closest( ".cr-qna-new-q-form" ).removeClass( "cr-review-form-submitting" );
+								this.closest( ".cr-qna-new-q-form" ).addClass( "cr-review-form-res" );
+								this.closest( ".cr-qna-new-q-form" ).find( ".cr-review-form-result span" ).html( response.description );
+								this.closest( ".cr-qna-new-q-form" ).find( ".cr-review-form-continue" ).html( response.button );
+								if( 0 === response.code ) {
+									this.closest( ".cr-qna-new-q-form" ).find( ".cr-review-form-continue" ).addClass( "cr-review-form-success" );
+								} else {
+									this.closest( ".cr-qna-new-q-form" ).find( ".cr-review-form-continue" ).addClass( "cr-review-form-error" );
+								}
+							},
+							dataType: "json",
+							error: function() {
+								crQnaRequestError( this.closest( ".cr-qna-new-q-form" ) );
 							}
-						},
-						dataType: "json"
-					}
-				);
+						}
+					);
+				};
+				//
+				const qnaForm = jQuery( this ).closest( ".cr-qna-new-q-form" );
+				const rf = this;
+				crQnaCaptcha( qnaForm, jQuery( this ), function( token ) {
+					postQuestion( token, cr_data, rf );
+				} );
+			};
+		} );
+
+		// submit a new answer
+		jQuery( ".cr-qna-block" ).on( "click", ".cr-qna-list-inl-answ .cr-review-form-submit", function( e ) {
+			jQuery( this ).closest( ".cr-qna-list-inl-answ" ).find( ".cr-review-form-comment" ).removeClass( "cr-review-form-error" );
+			jQuery( this ).closest( ".cr-qna-list-inl-answ" ).find( ".cr-review-form-name" ).removeClass( "cr-review-form-error" );
+			jQuery( this ).closest( ".cr-qna-list-inl-answ" ).find( ".cr-review-form-email" ).removeClass( "cr-review-form-error" );
+			jQuery( this ).closest( ".cr-qna-list-inl-answ" ).find( ".cr-review-form-terms" ).removeClass( "cr-review-form-error" );
+			if( cr_validate_ans( jQuery( this ) ) ) {
+				// submit the form if the validation is successful
+				let cr_data = {
+					"action": "cr_new_qna",
+					"crNonce": jQuery( this ).closest( ".cr-qna-block" ).data( "nonce" ),
+					"currentPostID": jQuery( this ).closest( ".cr-qna-block" ).find( ".cr-review-form-item-id" ).val(),
+					"questionID": jQuery( this ).closest( ".cr-qna-list-q-b" ).data( "question" ),
+					"productID": jQuery( this ).closest( ".cr-qna-list-q-b" ).data( "post" ),
+					"text": jQuery( this ).closest( ".cr-qna-list-inl-answ" ).find( ".cr-review-form-comment-txt" ).val().trim(),
+					"name": jQuery( this ).closest( ".cr-qna-list-inl-answ" ).find( ".cr-review-form-name .cr-review-form-txt" ).val().trim(),
+					"email": jQuery( this ).closest( ".cr-qna-list-inl-answ" ).find( ".cr-review-form-email .cr-review-form-txt" ).val().trim()
+				};
+				jQuery( this ).closest( ".cr-qna-list-inl-answ" ).addClass( "cr-review-form-submitting" );
+				jQuery( this ).closest( ".cr-qna-list-inl-answ" ).find( ".cr-review-form-continue" ).removeClass( "cr-review-form-success" );
+				jQuery( this ).closest( ".cr-qna-list-inl-answ" ).find( ".cr-review-form-continue" ).removeClass( "cr-review-form-error" );
+				//
+				const postQuestion = ( token, data, ref ) => {
+					data.cptcha = token;
+					jQuery.post(
+						{
+							url: cr_ajax_object.ajax_url,
+							data: data,
+							context: jQuery( ref ),
+							success: function( response ) {
+								this.closest( ".cr-qna-list-inl-answ" ).removeClass( "cr-review-form-submitting" );
+								this.closest( ".cr-qna-list-inl-answ" ).addClass( "cr-review-form-res" );
+								this.closest( ".cr-qna-list-inl-answ" ).find( ".cr-review-form-result span" ).html( response.description );
+								this.closest( ".cr-qna-list-inl-answ" ).find( ".cr-review-form-continue" ).html( response.button );
+								if( 0 === response.code ) {
+									this.closest( ".cr-qna-list-inl-answ" ).find( ".cr-review-form-continue" ).addClass( "cr-review-form-success" );
+								} else {
+									this.closest( ".cr-qna-list-inl-answ" ).find( ".cr-review-form-continue" ).addClass( "cr-review-form-error" );
+								}
+							},
+							dataType: "json",
+							error: function() {
+								crQnaRequestError( this.closest( ".cr-qna-list-inl-answ" ) );
+							}
+						}
+					);
+				};
+				//
+				const qnaForm = jQuery( this ).closest( ".cr-qna-list-inl-answ" );
+				const rf = this;
+				crQnaCaptcha( qnaForm, jQuery( this ), function( token ) {
+					postQuestion( token, cr_data, rf );
+				} );
 			};
 		} );
 
@@ -1078,6 +1345,14 @@
 				}
 			} );
 
+			// validate the terms checkbox
+			if ( 0 < reviewForm.find( '.cr-review-form-terms' ).length ) {
+				if ( ! reviewForm.find( '.cr-review-form-terms .cr-review-form-checkbox' ).is(':checked') ) {
+					alert( 'Please tick the checkbox to proceed' );
+					validationResult = false;
+				}
+			}
+
 			if( ! validationResult ) {
 				t.preventDefault();
 			}
@@ -1086,12 +1361,23 @@
 		// open the review form
 		jQuery( ".cr-all-reviews-add-review" ).on( "click", function(t) {
 			t.preventDefault();
-			jQuery( this ).closest( ".cr-all-reviews-shortcode" ).addClass( "cr-all-reviews-new-review" );
+			if ( 0 < jQuery( this ).closest( ".cr-all-reviews-shortcode" ).length ) {
+				jQuery( this ).closest( ".cr-all-reviews-shortcode" ).addClass( "cr-all-reviews-new-review" );
+			}
+			if ( 0 < jQuery( this ).closest( ".cr-reviews-grid" ).length ) {
+				jQuery( this ).closest( ".cr-reviews-grid" ).addClass( "cr-reviews-grid-new-review" );
+			}
 		} );
 
 		// upload media trigger
 		jQuery( ".cr-review-form-wrap .cr-form-item-media-none" ).on( "click", function( t ) {
 			jQuery( this ).parent().find( "input.cr-form-item-media-file" ).trigger( "click" );
+		} );
+		jQuery( ".cr-review-form-wrap .cr-form-item-media-none" ).on( "keydown", function( e ) {
+			if ( "Enter" === e.key || " " === e.key ) {
+				e.preventDefault();
+				jQuery( this ).trigger( "click" );
+			}
 		} );
 
 		// upload media trigger
@@ -1176,6 +1462,7 @@
 				formData.append( "action", "cr_upload_media" );
 				formData.append( "cr_file", uploadFiles[0].files[i] );
 				formData.append( "cr_item", jQuery( this ).closest( ".cr-review-form-wrap" ).find( ".cr-review-form-item-id" ).val() );
+				formData.append( "cr_nonce", jQuery( this ).closest( ".cr-review-form-wrap" ).data( "nonce" ) );
 				var currentFileInput = jQuery( this );
 				jQuery.ajax({
 					url: cr_ajax_object.ajax_url,
@@ -1272,6 +1559,12 @@
 
 	} );
 
+	const crValidateEmail = (email) => {
+		return email.match(
+			/^(([^<>()[\]\\.,;:\s@\"]+(\.[^<>()[\]\\.,;:\s@\"]+)*)|(\".+\"))@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}))$/
+		);
+	};
+
 	function initVoteClick(sel1, sel2, action) {
 		jQuery(sel1).on("click", sel2, function(e) {
 			e.preventDefault();
@@ -1309,84 +1602,6 @@
 		});
 	}
 
-	function crValidateQnaHelper( refElement ) {
-		let ret = true;
-		let modal = refElement.closest( '.cr-qna-block' ).find( '.cr-qna-new-q-overlay .cr-qna-new-q-form.cr-q-modal' );
-		if( modal.find( '.cr-qna-new-q-form-q' ).val().trim().length <= 0 ) {
-			modal.find( '.cr-qna-new-q-form-q' ).addClass( 'cr-qna-new-q-form-invalid' );
-			ret = false;
-		} else {
-			modal.find( '.cr-qna-new-q-form-q' ).removeClass( 'cr-qna-new-q-form-invalid' );
-		}
-		if( modal.find( '.cr-qna-new-q-form-name' ).val().trim().length <= 0 ) {
-			modal.find( '.cr-qna-new-q-form-name' ).addClass( 'cr-qna-new-q-form-invalid' );
-			ret = false;
-		} else {
-			modal.find( '.cr-qna-new-q-form-name' ).removeClass( 'cr-qna-new-q-form-invalid' );
-		}
-		if( ! crValidateEmail( modal.find( '.cr-qna-new-q-form-email' ).val().trim() ) ) {
-			modal.find( '.cr-qna-new-q-form-email' ).addClass( 'cr-qna-new-q-form-invalid' );
-			ret = false;
-		} else {
-			modal.find( '.cr-qna-new-q-form-email' ).removeClass( 'cr-qna-new-q-form-invalid' );
-		}
-		return ret;
-	}
-
-	function crValidateQna( refElement ) {
-		if( crValidateQnaHelper( refElement ) ) {
-			refElement.closest( '.cr-qna-block' ).find( '.cr-qna-new-q-overlay .cr-qna-new-q-form.cr-q-modal .cr-qna-new-q-form-s button.cr-qna-new-q-form-s-b' ).addClass( 'cr-q-active' );
-		} else {
-			refElement.closest( '.cr-qna-block' ).find( '.cr-qna-new-q-overlay .cr-qna-new-q-form.cr-q-modal .cr-qna-new-q-form-s button.cr-qna-new-q-form-s-b' ).removeClass( 'cr-q-active' );
-		}
-	}
-
-	function crValidateEmail(email) {
-		var re = /\S+@\S+\.\S+/;
-		return re.test(email);
-	}
-
-	function crNewQna(token) {
-		var cr_nonce = jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form.cr-q-modal .cr-qna-new-q-form-input .cr-qna-new-q-form-s-b').attr("data-nonce");
-		var cr_post_id = jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form.cr-q-modal .cr-qna-new-q-form-input .cr-qna-new-q-form-s-b').attr("data-post");
-		var cr_current_post_id = jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form.cr-q-modal .cr-qna-new-q-form-input .cr-qna-new-q-form-s-b').attr("data-product");
-		var cr_text = jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form.cr-q-modal .cr-qna-new-q-form-q').val().trim();
-		var cr_name = jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form.cr-q-modal .cr-qna-new-q-form-name').val().trim();
-		var cr_email = jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form.cr-q-modal .cr-qna-new-q-form-email').val().trim();
-		var cr_question_id = jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form.cr-q-modal .cr-qna-new-q-form-input .cr-qna-new-q-form-s-b').attr("data-question");
-		var cr_data = {
-			"action": "cr_new_qna",
-			"productID": cr_post_id,
-			"currentPostID": cr_current_post_id,
-			"questionID": cr_question_id,
-			"text": cr_text,
-			"name": cr_name,
-			"email": cr_email,
-			"security": cr_nonce,
-			"cptcha": token
-		};
-		jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form.cr-q-modal .cr-qna-new-q-form-input .cr-qna-new-q-form-s-b').css( 'display', 'none' );
-		jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form.cr-q-modal .cr-qna-new-q-form-input .cr-qna-new-q-form-s-p').css( 'display', 'inline-block' );
-		jQuery.post(cr_ajax_object.ajax_url, cr_data, function(response) {
-			if( 0 === response.code ) {
-				jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form.cr-q-modal .cr-qna-new-q-form-error').css( 'display', 'none' );
-				jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form.cr-q-modal .cr-qna-new-q-form-input').css( 'display', 'none' );
-				jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form.cr-q-modal .cr-qna-new-q-form-ok').css( 'display', 'block' );
-			} else {
-				if( response.description && response.description.length > 0 ) {
-					jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form.cr-q-modal .cr-qna-new-q-form-error p.cr-qna-new-q-form-text span.cr-qna-new-q-form-text-additional').text( response.description );
-				}
-				jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form.cr-q-modal .cr-qna-new-q-form-ok').css( 'display', 'none' );
-				jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form.cr-q-modal .cr-qna-new-q-form-input').css( 'display', 'none' );
-				jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form.cr-q-modal .cr-qna-new-q-form-error').css( 'display', 'block' );
-			}
-			jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form.cr-q-modal .cr-qna-new-q-form-q').val('');
-			jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form.cr-q-modal .cr-qna-new-q-form-q, #cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form .cr-qna-new-q-form-name, #cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form .cr-qna-new-q-form-email').removeClass( 'cr-qna-new-q-form-notinit' );
-			jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form.cr-q-modal .cr-qna-new-q-form-input .cr-qna-new-q-form-s-b').css( 'display', 'inline-block' );
-			jQuery('#cr_qna.cr-qna-block .cr-qna-new-q-overlay .cr-qna-new-q-form.cr-q-modal .cr-qna-new-q-form-input .cr-qna-new-q-form-s-p').css( 'display', 'none' );
-		}, "json");
-	}
-
 	function cr_keyup_delay(fn, ms) {
 		let timer = 0;
 		return function(...args) {
@@ -1395,12 +1610,42 @@
 		};
 	}
 
-	function cr_filter_all_reviews( cr_data, refElement, show_more = false ) {
+	function cr_filter_all_reviews( refElement, show_more = false ) {
+		let attributes = refElement.parents(".cr-all-reviews-shortcode").data("attributes"),
+		cr_rating = refElement.parents(".cr-all-reviews-shortcode").find(".ivole-summaryBox .ivole-histogramRow.ivole-histogramRow-s .cr-histogram-a").attr("data-rating"),
+		cr_search = refElement.parents(".cr-all-reviews-shortcode").find(".cr-ajax-search input").val(),
+		cr_sort = refElement.parents(".cr-all-reviews-shortcode").find(".cr-ajax-reviews-sort").children("option:selected").val();
+		let cr_tags = [];
+		refElement.parents(".cr-all-reviews-shortcode").find(".cr-review-tags-filter .cr-tags-filter.cr-tag-selected").each(
+			function() {
+				cr_tags.push( jQuery(this).attr("data-crtagid") );
+			}
+		);
+		let cr_media = refElement.parents(".cr-all-reviews-shortcode").find(".cr-review-tags-filter .cr-media-pill.cr-tag-selected").length ? 1 : 0;
+		let cr_data = {
+			"action": "cr_show_more_all_reviews",
+			"attributes": attributes,
+			"rating": cr_rating,
+			"page": 0,
+			"search": cr_search,
+			"sort": cr_sort,
+			"tags": cr_tags,
+			"media": cr_media
+		};
+		//
 		if( show_more ) {
-			// click on 'show more' button or filters by rating in the summary box
+			cr_data.page = refElement.data( "page" );
+			// click on 'show more' button
 			jQuery(".cr-search-no-reviews").hide();
 			jQuery('.cr-show-more-button').hide();
-			refElement.closest( ".cr-all-reviews-shortcode" ).find( ".cr-show-more-review-spinner" ).show();
+
+			// dim the list of comments when dealing with the pagination
+			if ( refElement.hasClass( "cr-page-numbers-a" ) ) {
+				refElement.closest( ".cr-all-reviews-shortcode" ).find( ".commentlist" ).addClass( "cr-pagination-load" );
+				refElement.closest( ".cr-all-reviews-shortcode" ).find( ".cr-all-reviews-pagination" ).addClass( "cr-pagination-load" );
+			} else {
+				refElement.closest( ".cr-all-reviews-shortcode" ).find( ".cr-show-more-review-spinner" ).show();
+			}
 
 			jQuery.post(
 				{
@@ -1408,57 +1653,74 @@
 					data: cr_data,
 					context: refElement,
 					success: function(response) {
-						jQuery( this ).closest( ".cr-all-reviews-shortcode" ).find( ".cr-show-more-review-spinner" ).hide();
+						let shcode = jQuery(this).closest( ".cr-all-reviews-shortcode" );
+						shcode.find( ".cr-show-more-review-spinner" ).hide();
 						if( response.html !== "" ) {
-							jQuery( this ).closest( ".cr-all-reviews-shortcode" ).find(".commentlist").append(response.html);
-							if( ! response.last_page ) {
-								jQuery(".cr-all-reviews-shortcode .cr-show-more-button").text( response.show_more_label );
-								jQuery("#cr-show-more-all-reviews").show();
+							if ( jQuery(this).hasClass( "cr-page-numbers-a" ) ) {
+								shcode.find(".commentlist").find("*").not(".cr-pagination-review-spinner-li").not(".cr-pagination-review-spinner").remove();
+								shcode.find(".commentlist").prepend(response.html);
+							} else {
+								shcode.find(".commentlist").append(response.html);
 							}
-							jQuery("#cr-show-more-all-reviews").data( "page", response.page );
-							jQuery(".cr-all-reviews-shortcode .cr-count-row .cr-count-row-count").html( response.count_row );
+							if( ! response.last_page ) {
+								shcode.find(".cr-show-more-button").text( response.show_more_label );
+								shcode.find(".cr-show-more-button").show();
+							}
+							shcode.find(".cr-show-more-button").data( "page", response.page );
+							shcode.find(".cr-count-row .cr-count-row-count").html( response.count_row );
+							if ( response.pagination !== "" ) {
+								shcode.find(".cr-all-reviews-pagination").html(response.pagination);
+							}
 						} else {
-							jQuery( "#cr-show-more-all-reviews" ).hide();
+							shcode.find(".cr-show-more-button").hide();
 						}
 						if( response.html == "" && response.page === 1 ){
-							jQuery( this ).closest( ".cr-all-reviews-shortcode" ).find( ".cr-search-no-reviews" ).show();
+							shcode.find( ".cr-search-no-reviews" ).show();
 						}
+						shcode.find( ".commentlist" ).removeClass( "cr-pagination-load" );
+						shcode.find( ".cr-all-reviews-pagination" ).removeClass( "cr-pagination-load" );
 					},
 					dataType: "json"
 				}
 			);
 		} else {
 			// click on 'search' button
-			jQuery(".cr-search-no-reviews").hide();
-			jQuery("#cr-show-more-all-reviews").hide();
-			jQuery("#cr_all_reviews_shortcode .commentlist").hide();
-			refElement.closest( ".cr-all-reviews-shortcode" ).find( ".cr-show-more-review-spinner" ).show();
-			jQuery("div.ivole-summaryBox").addClass("cr-summaryBar-updating");
-			jQuery(".cr-seeAllReviews").addClass("cr-seeAll-updating");
-			jQuery(".cr-ajax-reviews-sort").addClass("cr-sort-updating");
+			refElement.closest(".cr-all-reviews-shortcode").find(".cr-search-no-reviews").hide();
+			refElement.closest(".cr-all-reviews-shortcode").find(".cr-show-more-button").hide();
+			refElement.closest(".cr-all-reviews-shortcode").find(".commentlist").hide();
+			refElement.closest(".cr-all-reviews-shortcode").find(".cr-show-more-review-spinner").show();
+			refElement.closest(".cr-all-reviews-shortcode").find(".ivole-summaryBox").addClass("cr-summaryBar-updating");
+			refElement.closest(".cr-all-reviews-shortcode").find(".cr-seeAllReviews").addClass("cr-seeAll-updating");
+			refElement.closest(".cr-all-reviews-shortcode").find(".cr-ajax-reviews-sort").addClass("cr-sort-updating");
+			refElement.closest(".cr-all-reviews-shortcode").find(".cr-review-tags-filter").addClass("cr-tags-updating");
+			refElement.closest(".cr-all-reviews-shortcode").find(".cr-all-reviews-pagination").hide();
 			jQuery.post(
 				{
 					url: cr_ajax_object.ajax_url,
 					data: cr_data,
 					context: refElement,
 					success: function(response) {
-						jQuery( this ).closest( ".cr-all-reviews-shortcode" ).find( ".cr-show-more-review-spinner" ).hide();
-						jQuery("div.ivole-summaryBox").removeClass("cr-summaryBar-updating");
-						jQuery(".cr-seeAllReviews").removeClass("cr-seeAll-updating");
-						jQuery(".cr-ajax-reviews-sort").removeClass("cr-sort-updating");
+						let shcode = jQuery(this).closest( ".cr-all-reviews-shortcode" );
+						shcode.find( ".cr-show-more-review-spinner" ).hide();
+						shcode.find(".ivole-summaryBox").removeClass("cr-summaryBar-updating");
+						shcode.find(".cr-seeAllReviews").removeClass("cr-seeAll-updating");
+						shcode.find(".cr-ajax-reviews-sort").removeClass("cr-sort-updating");
+						shcode.find(".cr-review-tags-filter").removeClass("cr-tags-updating");
 						if(response.html !== ""){
-							jQuery("#cr_all_reviews_shortcode .commentlist").empty();
-							jQuery("#cr_all_reviews_shortcode .commentlist").append(response.html);
-							jQuery("#cr_all_reviews_shortcode .commentlist").show();
-							jQuery("#cr-show-more-all-reviews").data("page",response.page);
+							shcode.find(".commentlist").empty();
+							shcode.find(".commentlist").append(response.html);
+							shcode.find(".commentlist").show();
+							shcode.find(".cr-show-more-button").data("page",response.page);
 							if( !response.last_page ){
-								jQuery(".cr-all-reviews-shortcode .cr-show-more-button").text( response.show_more_label );
-								jQuery("#cr-show-more-all-reviews").show();
+								shcode.find(".cr-show-more-button").text( response.show_more_label );
+								shcode.find(".cr-show-more-button").show();
 							}
 						} else {
-							jQuery(".cr-search-no-reviews").show();
+							shcode.find(".cr-search-no-reviews").show();
 						}
-						jQuery(".cr-all-reviews-shortcode .cr-count-row .cr-count-row-count").html( response.count_row );
+						shcode.find(".cr-count-row .cr-count-row-count").html( response.count_row );
+						shcode.find(".cr-all-reviews-pagination").html(response.pagination);
+						shcode.find(".cr-all-reviews-pagination").show();
 					},
 					dataType: "json"
 				}
@@ -1479,13 +1741,11 @@
 		});
 	}
 
-	function cr_validate_review_form( submitBtn ) {
-		const validateEmail = (email) => {
-			return email.match(
-				/^(([^<>()[\]\\.,;:\s@\"]+(\.[^<>()[\]\\.,;:\s@\"]+)*)|(\".+\"))@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}))$/
-			);
-		};
+	function crCaptchaEnabled() {
+		return "undefined" !== typeof crCaptcha && crCaptcha.isEnabled();
+	}
 
+	function cr_validate_review_form( submitBtn ) {
 		let validationResult = true;
 
 		submitBtn.closest( ".cr-review-form-wrap" ).find( ".cr-review-form-rating-cont.cr-review-form-rating-req" ).each( function( index ) {
@@ -1502,7 +1762,7 @@
 			submitBtn.closest( ".cr-review-form-wrap" ).find( ".cr-review-form-name" ).addClass( "cr-review-form-error" );
 			validationResult = false;
 		}
-		if( ! validateEmail( submitBtn.closest( ".cr-review-form-wrap" ).find( ".cr-review-form-email .cr-review-form-txt" ).val().trim() ) ) {
+		if( ! crValidateEmail( submitBtn.closest( ".cr-review-form-wrap" ).find( ".cr-review-form-email .cr-review-form-txt" ).val().trim() ) ) {
 			submitBtn.closest( ".cr-review-form-wrap" ).find( ".cr-review-form-email" ).addClass( "cr-review-form-error" );
 			validationResult = false;
 		}
@@ -1525,7 +1785,69 @@
 				}
 			}
 		} );
+		// validate terms and conditions if available
+		if ( 0 < submitBtn.closest( ".cr-review-form-wrap" ).find( '.cr-review-form-terms' ).length ) {
+			if ( ! submitBtn.closest( ".cr-review-form-wrap" ).find( '.cr-review-form-terms .cr-review-form-checkbox' ).is(':checked') ) {
+				submitBtn.closest( ".cr-review-form-wrap" ).find( ".cr-review-form-terms" ).addClass( "cr-review-form-error" );
+				validationResult = false;
+			}
+		}
+		if ( crCaptchaEnabled() && ! crCaptcha.isInvisible() ) {
+			const captchaForm = submitBtn.closest( ".cr-review-form-wrap" );
+			if ( 0 < captchaForm.find( '.cr-review-form-captcha .cr-captcha-widget' ).length ) {
+				if ( "" === crCaptcha.getResponse( captchaForm ) ) {
+					captchaForm.find( ".cr-review-form-captcha" ).addClass( "cr-review-form-error" );
+					validationResult = false;
+				}
+			}
+		}
 
+		return validationResult;
+	}
+
+	function cr_validate_qna( submitBtn ) {
+		let validationResult = true;
+		if( 1 > submitBtn.closest( ".cr-qna-new-q-form" ).find( ".cr-review-form-comment-txt" ).val().trim().length ) {
+			submitBtn.closest( ".cr-qna-new-q-form" ).find( ".cr-review-form-comment" ).addClass( "cr-review-form-error" );
+			validationResult = false;
+		}
+		if( 1 > submitBtn.closest( ".cr-qna-new-q-form" ).find( ".cr-review-form-name .cr-review-form-txt" ).val().trim().length ) {
+			submitBtn.closest( ".cr-qna-new-q-form" ).find( ".cr-review-form-name" ).addClass( "cr-review-form-error" );
+			validationResult = false;
+		}
+		if( ! crValidateEmail( submitBtn.closest( ".cr-qna-new-q-form" ).find( ".cr-review-form-email .cr-review-form-txt" ).val().trim() ) ) {
+			submitBtn.closest( ".cr-qna-new-q-form" ).find( ".cr-review-form-email" ).addClass( "cr-review-form-error" );
+			validationResult = false;
+		}
+		if ( 0 < submitBtn.closest( ".cr-qna-new-q-form" ).find( '.cr-review-form-terms' ).length ) {
+			if ( ! submitBtn.closest( ".cr-qna-new-q-form" ).find( '.cr-review-form-terms .cr-review-form-checkbox' ).is(':checked') ) {
+				submitBtn.closest( ".cr-qna-new-q-form" ).find( ".cr-review-form-terms" ).addClass( "cr-review-form-error" );
+				validationResult = false;
+			}
+		}
+		return validationResult;
+	}
+
+	function cr_validate_ans( submitBtn ) {
+		let validationResult = true;
+		if( 1 > submitBtn.closest( ".cr-qna-list-inl-answ" ).find( ".cr-review-form-comment-txt" ).val().trim().length ) {
+			submitBtn.closest( ".cr-qna-list-inl-answ" ).find( ".cr-review-form-comment" ).addClass( "cr-review-form-error" );
+			validationResult = false;
+		}
+		if( 1 > submitBtn.closest( ".cr-qna-list-inl-answ" ).find( ".cr-review-form-name .cr-review-form-txt" ).val().trim().length ) {
+			submitBtn.closest( ".cr-qna-list-inl-answ" ).find( ".cr-review-form-name" ).addClass( "cr-review-form-error" );
+			validationResult = false;
+		}
+		if( ! crValidateEmail( submitBtn.closest( ".cr-qna-list-inl-answ" ).find( ".cr-review-form-email .cr-review-form-txt" ).val().trim() ) ) {
+			submitBtn.closest( ".cr-qna-list-inl-answ" ).find( ".cr-review-form-email" ).addClass( "cr-review-form-error" );
+			validationResult = false;
+		}
+		if ( 0 < submitBtn.closest( ".cr-qna-list-inl-answ" ).find( '.cr-review-form-terms' ).length ) {
+			if ( ! submitBtn.closest( ".cr-qna-list-inl-answ" ).find( '.cr-review-form-terms .cr-review-form-checkbox' ).is(':checked') ) {
+				submitBtn.closest( ".cr-qna-list-inl-answ" ).find( ".cr-review-form-terms" ).addClass( "cr-review-form-error" );
+				validationResult = false;
+			}
+		}
 		return validationResult;
 	}
 
@@ -1554,16 +1876,155 @@
 		refElement.closest( ".cr-review-form-wrap" ).find( ".cr-onsite-questions .cr-onsite-question input[type = 'text']" ).val('');
 		refElement.closest( ".cr-review-form-wrap" ).find( ".cr-onsite-questions .cr-onsite-question input[type = 'number']" ).val('');
 
+		// reset the key custom questions
+		refElement.closest( ".cr-review-form-wrap" ).find( ".cr-onsite-key-question" ).removeClass( "cr-review-form-error" );
+		refElement.closest( ".cr-review-form-wrap" ).find( ".cr-onsite-key-question input[type = 'text']" ).val('');
+		refElement.closest( ".cr-review-form-wrap" ).find( ".cr-onsite-key-question input[type = 'number']" ).val('');
+
 		// reset the media files
 		refElement.closest( ".cr-review-form-wrap" ).find( ".cr-form-item-media .cr-upload-images-containers" ).remove();
 		refElement.closest( ".cr-review-form-wrap" ).find( ".cr-form-item-media .cr-form-item-media-preview" ).removeClass( "cr-form-visible" );
 		refElement.closest( ".cr-review-form-wrap" ).find( ".cr-form-item-media .cr-form-item-media-preview" ).parents( ".cr-form-item-subcontainer" ).removeClass( "cr-form-visible" );
+
+		// reset the terms and conditions checkbox
+		refElement.closest( ".cr-review-form-wrap" ).find( ".cr-review-form-terms .cr-review-form-checkbox" ).prop( 'checked', false );
+		refElement.closest( ".cr-review-form-wrap" ).find( ".cr-review-form-terms" ).removeClass( "cr-review-form-error" );
+
+		// reset captcha
+		refElement.closest( ".cr-review-form-wrap" ).find( ".cr-review-form-captcha" ).removeClass( "cr-review-form-error" );
+		if ( crCaptchaEnabled() ) {
+			crCaptcha.reset( refElement.closest( ".cr-review-form-wrap" ) );
+		}
+	}
+
+	function cr_reset_qna_form( refElement ) {
+		if ( window.crCaptcha ) {
+			crCaptcha.reset( refElement.closest( ".cr-qna-new-q-form" ) );
+		}
+		// reset the comment field
+		refElement.closest( ".cr-qna-new-q-form" ).find( ".cr-review-form-comment-txt" ).val('');
+		refElement.closest( ".cr-qna-new-q-form" ).find( ".cr-review-form-comment" ).removeClass( "cr-review-form-error" );
+
+		// reset the name field
+		const nameField = refElement.closest( ".cr-qna-new-q-form" ).find( ".cr-review-form-name" );
+		nameField.find( ".cr-review-form-txt" ).val(nameField.find( ".cr-review-form-txt" ).data('defval'));
+		nameField.removeClass( "cr-review-form-error" );
+
+		// reset the email field
+		const emailField = refElement.closest( ".cr-qna-new-q-form" ).find( ".cr-review-form-email" );
+		emailField.find( ".cr-review-form-txt" ).val(emailField.find( ".cr-review-form-txt" ).data('defval'));
+		emailField.removeClass( "cr-review-form-error" );
+
+		// reset the terms and conditions checkbox
+		refElement.closest( ".cr-qna-new-q-form" ).find( ".cr-review-form-terms .cr-review-form-checkbox" ).prop( 'checked', false );
+		refElement.closest( ".cr-qna-new-q-form" ).find( ".cr-review-form-terms" ).removeClass( "cr-review-form-error" );
+	}
+
+	function cr_reset_ans_form( refElement ) {
+		if ( window.crCaptcha ) {
+			crCaptcha.reset( refElement.closest( ".cr-qna-list-inl-answ" ) );
+		}
+		// reset the comment field
+		refElement.closest( ".cr-qna-list-inl-answ" ).find( ".cr-review-form-comment-txt" ).val("");
+		refElement.closest( ".cr-qna-list-inl-answ" ).find( ".cr-review-form-comment" ).removeClass( "cr-review-form-error" );
+
+		// reset the name field
+		const nameField = refElement.closest( ".cr-qna-list-inl-answ" ).find( ".cr-review-form-name" );
+		nameField.find( ".cr-review-form-txt" ).val("");
+		nameField.removeClass( "cr-review-form-error" );
+
+		// reset the email field
+		const emailField = refElement.closest( ".cr-qna-list-inl-answ" ).find( ".cr-review-form-email" );
+		emailField.find( ".cr-review-form-txt" ).val("");
+		emailField.removeClass( "cr-review-form-error" );
+
+		// reset the terms and conditions checkbox
+		refElement.closest( ".cr-qna-list-inl-answ" ).find( ".cr-review-form-terms .cr-review-form-checkbox" ).prop( 'checked', false );
+		refElement.closest( ".cr-qna-list-inl-answ" ).find( ".cr-review-form-terms" ).removeClass( "cr-review-form-error" );
+	}
+
+	function crDebounce(callback, wait) {
+		let timeout;
+		return (...args) => {
+			clearTimeout(timeout);
+			if ( 0 < args.length && 13 === args[0].keyCode ) {
+				wait = 0;
+			} else {
+				wait = 1000;
+			}
+			timeout = setTimeout(function () { callback.apply(this, args); }, wait);
+		};
+	}
+
+	function crShowMoreReviewsPrd( refElement ) {
+		let cr_product_id = refElement.parents(".cr-reviews-ajax-comments").find(".commentlist.cr-ajax-reviews-list").attr("data-product");
+		let cr_nonce = refElement.parents(".cr-reviews-ajax-comments").attr("data-nonce");
+		let cr_page = refElement.parents(".cr-reviews-ajax-comments").attr("data-page");
+		let cr_sort = refElement.parents(".cr-reviews-ajax-comments").find(".cr-ajax-reviews-sort").children("option:selected").val();
+		let cr_rating = refElement.parents(".cr-reviews-ajax-comments").find(".cr-summaryBox-ajax .ivole-histogramRow.ivole-histogramRow-s a.cr-histogram-a").attr("data-rating");
+		let cr_search = refElement.parents(".cr-reviews-ajax-comments").find(".cr-ajax-search input").val();
+		let cr_tags = [];
+		refElement.parents(".cr-reviews-ajax-comments").find(".cr-review-tags-filter .cr-tags-filter.cr-tag-selected").each(
+			function() {
+				cr_tags.push( jQuery(this).attr("data-crtagid") );
+			}
+		);
+		let cr_media = refElement.parents(".cr-reviews-ajax-comments").find(".cr-review-tags-filter .cr-media-pill.cr-tag-selected").length ? 1 : 0;
+		if ( ! cr_rating ){
+			cr_rating = 0;
+		}
+		let cr_data = {
+			"action": "cr_show_more_reviews",
+			"productID": cr_product_id,
+			"page": cr_page,
+			"sort": cr_sort,
+			"rating": cr_rating,
+			"search": cr_search,
+			"tags": cr_tags,
+			"media": cr_media,
+			"security": cr_nonce
+		};
+		refElement.parents(".cr-reviews-ajax-comments").find(".cr-summaryBox-ajax").addClass("cr-summaryBar-updating");
+		refElement.parents(".cr-reviews-ajax-comments").find(".cr-ajax-reviews-sort").addClass("cr-sort-updating");
+		refElement.parents(".cr-reviews-ajax-comments").find(".cr-review-tags-filter").addClass("cr-review-tags-filter-disabled");
+		refElement.parents(".cr-reviews-ajax-comments").find(".cr-search-no-reviews").hide();
+		refElement.parents(".cr-reviews-ajax-comments").find(".cr-show-more-reviews-prd").hide();
+		refElement.parents(".cr-reviews-ajax-comments").find(".cr-show-more-review-spinner").show();
+		jQuery.post( {
+			url: cr_ajax_object.ajax_url,
+			data: cr_data,
+			context: refElement,
+			success: function(response) {
+				jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-show-more-review-spinner").hide();
+				jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-summaryBox-ajax").removeClass("cr-summaryBar-updating");
+				jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-ajax-reviews-sort").removeClass("cr-sort-updating");
+				jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-review-tags-filter").removeClass("cr-review-tags-filter-disabled");
+				if( response.page > 0 ) {
+					jQuery(this).parents(".cr-reviews-ajax-comments").find(".commentlist.cr-ajax-reviews-list").append( response.html );
+					jQuery(this).parents(".cr-reviews-ajax-comments").attr("data-page",response.page);
+					if ( response.show_more_label ) {
+						jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-show-more-reviews-prd").text( response.show_more_label );
+					}
+					if ( response.count_row ) {
+						jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-count-row .cr-count-row-count").html( response.count_row );
+					}
+					if ( ! response.last_page ) {
+						jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-show-more-reviews-prd").show();
+					}
+					cr_maybe_download_media_frontend();
+				}
+				if ( response.html == null && response.page === 1 ) {
+					jQuery(this).parents(".cr-reviews-ajax-comments").find(".cr-search-no-reviews").show();
+				}
+			},
+			dataType: "json"
+		} );
 	}
 
 })();
 
-function crResizeAllGridItems() {
-	jQuery(".cr-reviews-grid-inner").each( function() {
+function crResizeAllGridItemsUtil(grids) {
+	jQuery(grids).each( function() {
 		if(800 > jQuery(this).width()) {
 			jQuery(this).find(".cr-reviews-grid-col3").addClass("cr-reviews-grid-col-none");
 		}
@@ -1575,6 +2036,22 @@ function crResizeAllGridItems() {
 			items: ".cr-review-card"
 		} );
 	} );
+}
+
+function crResizeAllGridItems() {
+	if (
+		typeof Colcade !== "undefined" &&
+		typeof Colcade.makeJQueryPlugin !== "undefined" &&
+		typeof Colcade.makeJQueryPlugin === "function"
+	) {
+		if (
+			! typeof jQuery.fn.colcade === "function" ||
+			typeof jQuery.fn.colcade === "undefined"
+		) {
+			Colcade.makeJQueryPlugin();
+		}
+	}
+	crResizeAllGridItemsUtil( jQuery(".cr-reviews-grid-inner") );
 }
 
 function crResizeTrustBadges() {

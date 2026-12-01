@@ -28,7 +28,7 @@ if ( ! class_exists( 'CR_Settings_Admin_Menu' ) ):
 				$this->current_tab = $_GET['tab'];
 			}
 
-			$this->download_api = 'https://api.cusrev.com/v1/production/wp-download/';
+			$this->download_api = CR_Utils::cr_api_url() . '/v2/wp-download/';
 
 			add_action( 'admin_init', array( $this, 'save_settings' ) );
 			add_action( 'admin_menu', array( $this, 'register_settings_menu' ), 11 );
@@ -38,8 +38,10 @@ if ( ! class_exists( 'CR_Settings_Admin_Menu' ) ):
 			add_action( 'woocommerce_admin_field_htmltext', array( $this, 'show_htmltext' ) );
 			add_action( 'woocommerce_admin_field_emailtest', array( $this, 'show_emailtest' ) );
 			add_action( 'woocommerce_admin_field_watest', array( $this, 'show_watest' ) );
+			add_action( 'woocommerce_admin_field_waapitest', array( $this, 'show_waapitest' ) );
 			add_action( 'woocommerce_admin_field_license_status', array( $this, 'show_license_status' ) );
 			add_action( 'woocommerce_admin_field_textvars', array( $this, 'show_textvars' ) );
+			add_action( 'woocommerce_admin_field_exteditable', array( $this, 'show_exteditable' ) );
 			add_action( 'cr_admin_settings_footer', array( $this, 'display_features_banner' ) );
 
 			add_action( 'woocommerce_admin_settings_sanitize_option_ivole_enabled_categories', array( $this, 'save_cselect' ), 10, 3 );
@@ -51,6 +53,7 @@ if ( ! class_exists( 'CR_Settings_Admin_Menu' ) ):
 
 			add_action( 'wp_ajax_ivole_send_test_email', array( $this, 'send_test_email' ) );
 			add_action( 'wp_ajax_cr_send_test_wa', array( $this, 'send_test_wa' ) );
+			add_action( 'wp_ajax_cr_send_test_waapi', array( $this, 'send_test_waapi' ) );
 			add_action( 'wp_ajax_ivole_check_license_ajax', array( $this, 'check_license_ajax' ) );
 			add_action( 'wp_ajax_cr_settings_download_addon', array( $this, 'download_addon' ) );
 			add_action( 'wp_ajax_cr_settings_hide_banner', array( $this, 'hide_banner' ) );
@@ -63,7 +66,7 @@ if ( ! class_exists( 'CR_Settings_Admin_Menu' ) ):
 				'cr-reviews',
 				__( 'Settings', 'customer-reviews-woocommerce' ),
 				__( 'Settings', 'customer-reviews-woocommerce' ),
-				'manage_options',
+				apply_filters( 'cr_settings_permissions', 'manage_options' ),
 				$this->menu_slug,
 				array( $this, 'display_settings_admin_page' )
 			);
@@ -100,7 +103,7 @@ if ( ! class_exists( 'CR_Settings_Admin_Menu' ) ):
 						<?php if ( empty( $GLOBALS['hide_save_button'] ) ) : ?>
 							<button name="save" class="button-primary woocommerce-save-button" type="submit" value="<?php esc_attr_e( 'Save changes', 'woocommerce' ); ?>"><?php esc_html_e( 'Save changes', 'woocommerce' ); ?></button>
 						<?php endif; ?>
-						<?php wp_nonce_field( 'ivole-settings' ); ?>
+						<?php wp_nonce_field( 'cr-settings' ); ?>
 					</p>
 				</div>
 			</form>
@@ -111,7 +114,7 @@ if ( ! class_exists( 'CR_Settings_Admin_Menu' ) ):
 
 		public function save_settings() {
 			if ( $this->is_this_page() && ! empty( $_POST ) ) {
-				check_admin_referer( 'ivole-settings' );
+				check_admin_referer( 'cr-settings' );
 
 				do_action( 'cr_save_settings_' . $this->current_tab );
 
@@ -132,6 +135,7 @@ if ( ! class_exists( 'CR_Settings_Admin_Menu' ) ):
 					'cr-admin-settings',
 					'cr_settings_object',
 					array(
+						'settings_nonce' => wp_create_nonce( 'cr-settings-ajax' ),
 						'checking' => __( 'Checking...', 'customer-reviews-woocommerce' ),
 						'checking_license' => __( 'Checking license...', 'customer-reviews-woocommerce' ),
 						'yes' => __( 'Yes', 'customer-reviews-woocommerce' ),
@@ -145,6 +149,7 @@ if ( ! class_exists( 'CR_Settings_Admin_Menu' ) ):
 						'no_ratings' => CR_Forms_Settings_Rating::$no_atts,
 						'wa_prepare_test' => __( 'Starting a test...', 'customer-reviews-woocommerce' ),
 						'wa_ready_test' => __( 'A test review form is ready. Click on the button to send a WhatsApp message.', 'customer-reviews-woocommerce' ),
+						'sending' => __( 'Sending...', 'customer-reviews-woocommerce' ),
 						'footer_status' => sprintf( __( 'While editing the footer text please make sure to keep the unsubscribe link markup: %s', 'customer-reviews-woocommerce' ), '<a href="{{unsubscribeLink}}" style="color:#555555; text-decoration: underline; line-height: 12px; font-size: 10px;">unsubscribe</a>.' ),
 						'info_from' => 'Review reminders are sent by CusRev from \'feedback@cusrev.com\'. This indicates to customers that review process is independent and trustworthy. \'From Address\' can be modified with the <a href="' . admin_url( 'admin.php?page=cr-reviews-settings&tab=license-key' ) . '">Pro license</a> for CusRev.',
 						'info_from_name' => 'Since review invitations are sent via CusRev, \'From Name\' will be based on \'Shop Name\' (see above) with a reference to CusRev. This field can be modified with the <a href="' . admin_url( 'admin.php?page=cr-reviews-settings&tab=license-key' ) . '">Pro license</a> for CusRev.',
@@ -154,7 +159,14 @@ if ( ! class_exists( 'CR_Settings_Admin_Menu' ) ):
 						'dns_copied' => __( 'DNS record copied', 'customer-reviews-woocommerce' ),
 						'dns_enabled' => __( 'Enabled', 'customer-reviews-woocommerce' ),
 						'dns_disabled' => __( 'Disabled', 'customer-reviews-woocommerce' ),
-						'dns_pending' => __( 'Pending', 'customer-reviews-woocommerce' )
+						'dns_pending' => __( 'Pending', 'customer-reviews-woocommerce' ),
+						'view_email_template' => __( 'View template', 'customer-reviews-woocommerce' ),
+						'hide_email_template' => __( 'Hide template', 'customer-reviews-woocommerce' ),
+						'email_template_delete' => __( 'Are you sure you want to delete this template file?', 'customer-reviews-woocommerce' ),
+						/* translators: keep %s as is, it will be automatically replaced with a name of the selected captcha service */
+						'captcha_site_key' => __( '%s site key', 'customer-reviews-woocommerce' ),
+						/* translators: keep %s as is, it will be automatically replaced with a name of the selected captcha service */
+						'captcha_secret_key' => __( '%s secret key', 'customer-reviews-woocommerce' )
 					)
 				);
 				wp_enqueue_script( 'cr-admin-settings' );
@@ -213,13 +225,13 @@ if ( ! class_exists( 'CR_Settings_Admin_Menu' ) ):
 					}
 					do_action( 'wpml_switch_language', $current_lang );
 				}
-				$ph = 'categories';
-				$label = 'Category';
+				$ph = __( 'Choose categories...', 'customer-reviews-woocommerce' );
+				$label = __( 'Category', 'customer-reviews-woocommerce' );
 			} elseif ($value['id'] == 'ivole_enabled_roles' || $value['id'] == 'ivole_coupon_enabled_roles') {
 				global $wp_roles;
 				$all_options = $wp_roles->get_names();
-				$ph = 'user roles';
-				$label = 'Role';
+				$ph = __( 'Choose user roles...', 'customer-reviews-woocommerce' );
+				$label = __( 'Role', 'customer-reviews-woocommerce' );
 			}
 
 			$selections = (array) WC_Admin_Settings::get_option( $value['id'] );
@@ -230,7 +242,7 @@ if ( ! class_exists( 'CR_Settings_Admin_Menu' ) ):
 					<?php echo $tooltip_html; ?>
 				</th>
 				<td class="forminp">
-					<select multiple="multiple" name="<?php echo esc_attr( $value['id'] ); ?>[]" style="min-width:350px;"  data-placeholder="<?php esc_attr_e( 'Choose '.$ph.'&hellip;', 'customer-reviews-woocommerce' ); ?>" aria-label="<?php esc_attr_e( $label, 'customer-reviews-woocommerce' ) ?>" class="wc-enhanced-select">
+					<select multiple="multiple" name="<?php echo esc_attr( $value['id'] ); ?>[]" style="min-width:350px;"  data-placeholder="<?php echo esc_attr( $ph ); ?>" aria-label="<?php echo esc_attr( $label ); ?>" class="wc-enhanced-select">
 						<option value="" selected="selected"></option>
 						<?php
 						if ( ! empty( $all_options ) ) {
@@ -362,17 +374,13 @@ if ( ! class_exists( 'CR_Settings_Admin_Menu' ) ):
 		}
 
 		/**
-		* Custom field type for WhatsApp test
+		* Custom field type for WhatsApp test (click to chat)
 		*/
 		public function show_watest( $value ) {
 			$tmp = CR_Admin::cr_get_field_description( $value );
 			$tooltip_html = $tmp['tooltip_html'];
 			$description = $tmp['description'];
-			$coupon_class = '';
 
-			if( false !== strpos( $value['class'], 'coupon_mail' )  ) {
-				$coupon_class='coupon_mail';
-			}
 			?>
 			<tr valign="top">
 				<th scope="row" class="titledesc">
@@ -390,7 +398,7 @@ if ( ! class_exists( 'CR_Settings_Admin_Menu' ) ):
 					<?php echo $description; ?>
 					<div class="cr-test-wa-cont">
 						<a href="" data-nonce="<?php echo wp_create_nonce( 'cr-send-test-wa' ); ?>"
-						class="cr-test-wa-button button-primary <?php echo $coupon_class; ?>">
+						class="cr-test-wa-button button-primary">
 							<span class="cr-test-wa-prep"><?php _e( 'Send Test', 'customer-reviews-woocommerce' ); ?></span>
 							<span class="cr-test-wa-send"><?php _e( 'Send', 'customer-reviews-woocommerce' ); ?></span>
 							<img src="<?php echo plugin_dir_url( dirname( dirname( __FILE__ ) ) ) . 'img/spinner-dots.svg'; ?>" alt="Loading" />
@@ -398,6 +406,39 @@ if ( ! class_exists( 'CR_Settings_Admin_Menu' ) ):
 						<span class="dashicons dashicons-external cr-test-wa-ext"></span>
 					</div>
 					<p class="cr-test-wa-status" style="font-style:italic;visibility:hidden;"></p>
+				</td>
+			</tr>
+			<?php
+		}
+
+		/**
+		* Custom field type for WhatsApp test (API)
+		*/
+		public function show_waapitest( $value ) {
+			$tmp = CR_Admin::cr_get_field_description( $value );
+			$tooltip_html = $tmp['tooltip_html'];
+			$description = $tmp['description'];
+
+			?>
+			<tr valign="top">
+				<th scope="row" class="titledesc cr-send-test-th">
+					<div style="position:relative;">
+						<?php echo esc_html( $value['title'] ); ?>
+						<?php echo $tooltip_html; ?>
+					</div>
+				</th>
+				<td class="forminp forminp-<?php echo sanitize_title( $value['type'] ) ?>">
+					<input
+					type="text"
+					style="<?php echo esc_attr( $value['css'] ); ?>"
+					class="<?php echo esc_attr( $value['class'] ); ?>"
+					placeholder="<?php echo esc_attr( $value['placeholder'] ); ?>" />
+					<?php echo $description; ?>
+					<input type="button" value="<?php _e( 'Send Test', 'customer-reviews-woocommerce' ); ?>"
+					data-nonce="<?php echo wp_create_nonce( 'cr-send-test-waapi' ); ?>"
+					data-testtype="<?php echo ( 'cr-test-wa-coupon-input' === $value['class'] ? 1 : 0 ); ?>"
+					class="cr-test-waapi-button button-primary" />
+					<p class="cr-test-waapi-status" style="font-style:italic;visibility:hidden;"></p>
 				</td>
 			</tr>
 			<?php
@@ -428,6 +469,29 @@ if ( ! class_exists( 'CR_Settings_Admin_Menu' ) ):
 					readonly />
 					<?php echo $description; ?>
 					<p id="ivole_test_email_status" style="font-style:italic;visibility:hidden;">A</p>
+				</td>
+			</tr>
+			<?php
+		}
+
+		/**
+		* Custom field type for an externally editable field
+		*/
+		public function show_exteditable( $value ) {
+			$tmp = CR_Admin::cr_get_field_description( $value );
+			$tooltip_html = $tmp['tooltip_html'];
+			$description = $tmp['description'];
+
+			?>
+			<tr valign="top">
+				<th scope="row" class="titledesc cr-send-test-th">
+					<div style="position:relative;">
+						<?php echo esc_html( $value['title'] ); ?>
+						<?php echo $tooltip_html; ?>
+					</div>
+				</th>
+				<td class="forminp forminp-<?php echo sanitize_title( $value['type'] ) ?>">
+					<p class="cr-exteditable-p"><?php echo $description; ?></p>
 				</td>
 			</tr>
 			<?php
@@ -477,14 +541,15 @@ if ( ! class_exists( 'CR_Settings_Admin_Menu' ) ):
 
 						switch( $_POST['type'] ) {
 							case 'review_reminder':
-								$e = new Ivole_Email();
-								$result = $e->trigger2( null, $email );
+								$e = new Ivole_Email( 0, 1 );
+								$result = $e->trigger2( null, $email, false );
 								break;
 							case 'qna_reply':
 								$qe = new CR_Qna_Email( $_POST['type'] );
 								$result = $qe->send_test( $email );
 								break;
 							default:
+								$result = apply_filters( 'cr_settings_send_test', null, $_POST['type'], $email );
 								break;
 						}
 
@@ -581,39 +646,140 @@ if ( ! class_exists( 'CR_Settings_Admin_Menu' ) ):
 			wp_send_json( array( 'code' => 98, 'message' => '' ) );
 		}
 
+		public function send_test_waapi() {
+			if( ! check_ajax_referer( 'cr-send-test-waapi', 'nonce', false ) ) {
+				wp_send_json(
+					array(
+						'code' => 96,
+						'message' => __( 'Error: nonce expired, please reload the page and try again', 'customer-reviews-woocommerce' )
+					)
+				);
+			}
+
+			$phone = strval( $_POST['phone'] );
+
+			$shop_country = '';
+			$base_location = wc_get_base_location();
+			if (
+				$base_location &&
+				is_array( $base_location ) &&
+				$base_location['country']
+			) {
+				$shop_country = $base_location['country'];
+			}
+
+			// check if customer phone number is valid
+			$vldtr = new CR_Phone_Vldtr();
+			$phone = $vldtr->parse_phone_number( $phone, $shop_country );
+			if ( ! $phone ) {
+				wp_send_json(
+					array(
+						'code' => 95,
+						'message' => __( 'Error: phone number is not valid. Use a full phone number in international format. Omit any zeroes, brackets, or dashes.', 'customer-reviews-woocommerce' )
+					)
+				);
+			}
+
+			// determine which WhatsApp template needs to be tested
+			$test_type = intval( $_POST['test_type'] );
+
+			// check if media files count was provided for simulation
+			$media_count = 0;
+			if ( isset( $_POST['media_count'] ) ) {
+				$media_count = intval( $_POST['media_count'] );
+			}
+
+			// create a test review form
+			$wa = new CR_Wtsap();
+			$res = $wa->send_test( $phone, $test_type, $media_count, $shop_country );
+			if (
+				is_array( $res ) &&
+				1 < count( $res )
+			) {
+				if ( 0 === $res[0] ) {
+					wp_send_json(
+						array(
+							'code' => $res[0],
+							'message' => $res[1]
+						)
+					);
+				} else {
+					wp_send_json(
+						array(
+							'code' => $res[0],
+							'message' => $res[1]
+						)
+					);
+				}
+			} else {
+				wp_send_json(
+					array(
+						'code' => 96,
+						'message' => __( 'Error: a test message could not be sent.', 'customer-reviews-woocommerce' )
+					)
+				);
+			}
+
+			wp_send_json( array( 'code' => 98, 'message' => 'Generic error (code 98)' ) );
+		}
+
 		/**
 		* Function to check status of the license
 		*/
 		public function check_license_ajax() {
+			// capability check
+			if ( ! current_user_can( apply_filters( 'cr_settings_permissions', 'manage_options' ) ) ) {
+				wp_send_json( array( 'code' => -10, 'message' => __( 'Permission denied', 'customer-reviews-woocommerce' ) ) );
+				wp_die();
+			}
+
+			// nonce verification
+			if ( ! check_ajax_referer( 'cr-settings-ajax', 'nonce', false ) ) {
+				wp_send_json( array( 'code' => -11, 'message' => __( 'Error: nonce expired, please reload the page and try again', 'customer-reviews-woocommerce' ) ) );
+				wp_die();
+			}
+
 			$license = new CR_License();
 			$lval = $license->check_license();
 			wp_send_json( array( 'code' => $lval['code'], 'message' => $lval['info'] ) );
 		}
 
 		public function download_addon() {
-			$res = array(
-				'url' => ''
-			);
+			$res = array( 'url' => '' );
+
+			// capability check
+			if ( ! current_user_can( apply_filters( 'cr_settings_permissions', 'manage_options' ) ) ) {
+				wp_send_json( $res );
+				wp_die();
+			}
+
+			// nonce verification
+			if ( ! check_ajax_referer( 'cr-settings-ajax', 'nonce', false ) ) {
+				wp_send_json( $res );
+				wp_die();
+			}
 
 			$license_key = trim( get_option( 'ivole_license_key', '' ) );
-			$download_res = wp_remote_get(
-				$this->download_api . $license_key,
-				array(
-					'timeout' => 10,
-					'headers' => array(
-						'Accept' => 'application/json'
+			if ( $license_key ) {
+				$download_res = wp_remote_get(
+					$this->download_api . $license_key,
+					array(
+						'timeout' => 10,
+						'headers' => array(
+							'Accept' => 'application/json'
+						)
 					)
-				)
-			);
+				);
 
-			if(
-				! is_wp_error( $download_res )
-				&& 200 === wp_remote_retrieve_response_code( $download_res )
-				&& ! empty( wp_remote_retrieve_body( $download_res ) )
-			) {
-				$download_res = json_decode( wp_remote_retrieve_body( $download_res ) );
-				if( 'ok' === $download_res->status ) {
-					$res['url'] = $download_res->downloadUrl;
+				if(
+					! is_wp_error( $download_res )
+					&& 200 === wp_remote_retrieve_response_code( $download_res )
+					&& ! empty( wp_remote_retrieve_body( $download_res ) )
+				) {
+					$download_res = json_decode( wp_remote_retrieve_body( $download_res ) );
+					if( 'ok' === $download_res->status ) {
+						$res['url'] = $download_res->downloadUrl;
+					}
 				}
 			}
 
@@ -621,9 +787,9 @@ if ( ! class_exists( 'CR_Settings_Admin_Menu' ) ):
 		}
 
 		public function display_features_banner( $current_tab ) {
-			if( 'review_reminder' === $current_tab ) {
-				if( ! $this->is_pro_addon_activated() ) {
-					if( $this->is_banner_hidden( 'review_reminder' ) ) {
+			if ( 'review_reminder' === $current_tab ) {
+				if ( ! $this->is_pro_addon_activated() ) {
+					if ( $this->is_banner_hidden( 'review_reminder' ) ) {
 						return;
 					}
 					?>
@@ -639,11 +805,13 @@ if ( ! class_exists( 'CR_Settings_Admin_Menu' ) ):
 											<li>An advanced editor for review forms templates</li>
 											<li>Customize colors and texts on review forms</li>
 											<li>Show or hide prices and display stars on rating bars</li>
+											<li>Automatic sending of a second review reminder</li>
 										</ul>
 										<ul class="cr-features-bnr-ul">
 											<li>Set specific times of day for review reminders</li>
 											<li>Set delays for reminders per destination country</li>
 											<li>Exclude certain emails from review reminders</li>
+											<li>Limit review invitations to one per customer</li>
 										</ul>
 									</div>
 									<div class="cr-features-bnr-other">And other powerful features...</div>
@@ -655,15 +823,91 @@ if ( ! class_exists( 'CR_Settings_Admin_Menu' ) ):
 						</div>
 					<?php
 				}
-			} elseif( 'emails' === $current_tab ) {
-				if( isset( $_GET['section'] ) ) {
+			} elseif ( 'review_extensions' === $current_tab ) {
+				if ( ! $this->is_pro_addon_activated() ) {
+					if ( $this->is_banner_hidden( 'review_extensions' ) ) {
+						return;
+					}
+					?>
+						<div class="cr-features-banner">
+								<div class="cr-features-bnr-col1">
+									<img src="<?php echo plugins_url( 'img/reminders-banner.svg', dirname( dirname( __FILE__ ) ) ) ; ?>">
+								</div>
+								<div class="cr-features-bnr-col2">
+									<div class="cr-features-bnr-title">Get more with a Pro version</div>
+									<div class="cr-features-bnr-subtitle">Install a Pro add-on to extend product reviews and customize review forms</div>
+									<div class="cr-features-bnr-uls">
+										<ul class="cr-features-bnr-ul">
+											<li>Share reviews across similar products</li>
+											<li>Add titles to on-site reviews</li>
+										</ul>
+										<ul class="cr-features-bnr-ul">
+											<li>Enable reviewer geolocation on on-site review forms</li>
+											<li>Customize locally hosted aggregated review forms</li>
+										</ul>
+									</div>
+									<div class="cr-features-bnr-other">And other powerful features...</div>
+									<div class="cr-features-bnr-buttons">
+										<a class="button cr-features-bnr-pricing" href="https://www.cusrev.com/business/pricing.html?utm_source=wp_plugin&utm_medium=review_extensions" target="_blank" rel="noopener noreferrer">See pricing<img src="<?php esc_attr_e( untrailingslashit( plugin_dir_url( dirname( dirname( __FILE__ ) ) ) ) . '/img/external-link-2.svg' ); ?>"></a>
+										<a class="cr-features-bnr-hide" href="#" data-banner="review_extensions">Hide this message</a>
+									</div>
+								</div>
+						</div>
+					<?php
+				}
+			} elseif ( 'forms' === $current_tab ) {
+				if ( ! $this->is_pro_addon_activated() ) {
+					if ( $this->is_banner_hidden( 'forms' ) ) {
+						return;
+					}
+					?>
+						<div class="cr-features-banner">
+								<div class="cr-features-bnr-col1">
+									<img src="<?php echo plugins_url( 'img/reminders-banner.svg', dirname( dirname( __FILE__ ) ) ) ; ?>">
+								</div>
+								<div class="cr-features-bnr-col2">
+									<div class="cr-features-bnr-title">Get more with a Pro version</div>
+									<div class="cr-features-bnr-subtitle">Install a Pro add-on to get advanced customization options and dedicated email support</div>
+									<div class="cr-features-bnr-sec">On-site review forms</div>
+									<div class="cr-features-bnr-uls">
+										<ul class="cr-features-bnr-ul">
+											<li>Add unlimited rating criteria and questions to on-site review forms</li>
+											<li>Enable automated geolocation determination to display location proof on published reviews</li>
+										</ul>
+									</div>
+									<div class="cr-features-bnr-sec">Aggregated review forms</div>
+									<div class="cr-features-bnr-uls">
+										<ul class="cr-features-bnr-ul">
+											<li>Add single, multiple-choice and comment questions</li>
+											<li>Add shop logo to aggregated review forms</li>
+											<li>Customize labels and colors on aggregated forms</li>
+											<li>Limit products on review forms for large orders</li>
+										</ul>
+										<ul class="cr-features-bnr-ul">
+											<li>Set default display name format</li>
+											<li>Customize anonymous display names</li>
+											<li>Show or hide product prices</li>
+											<li>Customize label of the "Submit" button</li>
+										</ul>
+									</div>
+									<div class="cr-features-bnr-other">And other powerful features...</div>
+									<div class="cr-features-bnr-buttons">
+										<a class="button cr-features-bnr-pricing" href="https://www.cusrev.com/business/pricing.html?utm_source=wp_plugin&utm_medium=forms" target="_blank" rel="noopener noreferrer">See pricing<img src="<?php esc_attr_e( untrailingslashit( plugin_dir_url( dirname( dirname( __FILE__ ) ) ) ) . '/img/external-link-2.svg' ); ?>"></a>
+										<a class="cr-features-bnr-hide" href="#" data-banner="forms">Hide this message</a>
+									</div>
+								</div>
+						</div>
+					<?php
+				}
+			} elseif ( 'emails' === $current_tab ) {
+				if ( isset( $_GET['section'] ) ) {
 					$section = $_GET['section'];
-					if(
+					if (
 						'review_reminder' === $section ||
 						'review_discount' === $section
 					) {
-						if( ! $this->is_pro_addon_activated() ) {
-							if( $this->is_banner_hidden( 'emails_' . $section ) ) {
+						if ( ! $this->is_pro_addon_activated() ) {
+							if ( $this->is_banner_hidden( 'emails_' . $section ) ) {
 								return;
 							}
 							?>
@@ -678,11 +922,12 @@ if ( ! class_exists( 'CR_Settings_Admin_Menu' ) ):
 												<ul class="cr-features-bnr-ul">
 													<li>A visual editor for email templates</li>
 													<li>Customize colors and fonts</li>
-													<li>Multiple email templates for different languages</li>
+													<li>Create email templates for different languages</li>
+													<li>Embed review form in emails</li>
 												</ul>
 												<ul class="cr-features-bnr-ul">
-													<li>Add an unsubscribe link to emails</li>
-													<li>A shortcode to display an unsubscribe form</li>
+													<li>Include an unsubscribe link to emails</li>
+													<li>Display an unsubscribe form with a shortcode</li>
 													<li>Add a custom logo and images</li>
 												</ul>
 											</div>
@@ -702,9 +947,22 @@ if ( ! class_exists( 'CR_Settings_Admin_Menu' ) ):
 
 		public function hide_banner() {
 			$res = 1;
+
+			// capability check
+			if ( ! current_user_can( apply_filters( 'cr_settings_permissions', 'manage_options' ) ) ) {
+				wp_send_json( $res );
+				wp_die();
+			}
+
+			// nonce verification
+			if ( ! check_ajax_referer( 'cr-settings-ajax', 'nonce', false ) ) {
+				wp_send_json( $res );
+				wp_die();
+			}
+
 			$hidden_banners = get_option( 'ivole_hidden_banners', array() );
-			if( isset( $_POST['banner'] ) && $_POST['banner'] ) {
-				$hidden_banners[$_POST['banner']] = 1;
+			if ( isset( $_POST['banner'] ) && $_POST['banner'] ) {
+				$hidden_banners[sanitize_text_field( wp_unslash( $_POST['banner'] ) )] = 1;
 				update_option( 'ivole_hidden_banners', $hidden_banners, false );
 				$res = 0;
 			}
@@ -725,8 +983,8 @@ if ( ! class_exists( 'CR_Settings_Admin_Menu' ) ):
 
 		private function is_banner_hidden( $banner ) {
 			$hidden_banners = get_option( 'ivole_hidden_banners', array() );
-			if( $hidden_banners && is_array( $hidden_banners ) ) {
-				if( isset( $hidden_banners[$banner] ) && 1 === $hidden_banners[$banner] ) {
+			if ( $hidden_banners && is_array( $hidden_banners ) ) {
+				if ( isset( $hidden_banners[$banner] ) && 1 === $hidden_banners[$banner] ) {
 					return true;
 				}
 			}

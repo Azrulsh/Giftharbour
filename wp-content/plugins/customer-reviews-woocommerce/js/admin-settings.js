@@ -13,6 +13,34 @@
 			return false;
 		});
 
+		[
+			[ 'cr_captcha_type', 'cr_captcha_site_key', 'cr_captcha_secret_key' ],
+			[ 'ivole_qna_captcha_type', 'ivole_qna_captcha_site_key', 'ivole_qna_captcha_secret_key' ]
+		].forEach( function( fields ) {
+			const crCaptchaType = jQuery( '#' + fields[0] );
+			if ( ! crCaptchaType.length ) {
+				return;
+			}
+			const crCaptchaKeys = jQuery( '#' + fields[1] + ', #' + fields[2] ).closest( 'tr' );
+			const crSetLabelText = function( fieldId, text ) {
+				jQuery( 'label[for="' + fieldId + '"]' ).contents().filter( function() {
+					return 3 === this.nodeType;
+				} ).first().replaceWith( document.createTextNode( text + ' ' ) );
+			};
+			const crToggleCaptchaKeys = function() {
+				if ( crCaptchaType.val() ) {
+					const captchaName = crCaptchaType.find( 'option:selected' ).text();
+					crSetLabelText( fields[1], cr_settings_object.captcha_site_key.replace( '%s', captchaName ) );
+					crSetLabelText( fields[2], cr_settings_object.captcha_secret_key.replace( '%s', captchaName ) );
+					crCaptchaKeys.show();
+				} else {
+					crCaptchaKeys.hide();
+				}
+			};
+			crToggleCaptchaKeys();
+			crCaptchaType.on( 'change', crToggleCaptchaKeys );
+		} );
+
 		jQuery( '#cr_check_duplicate_site_url' ).on( 'click', function() {
 			let button = jQuery( this );
 			button.next( 'span' ).addClass( 'is-active' );
@@ -38,14 +66,138 @@
 			} );
 		} );
 
-		jQuery(".cr-trustbadgea").each(function() {
-			let badge = jQuery(this).find(".cr-badge").eq(0);
-			let scale = jQuery(this).width() / badge.outerWidth();
-			if( 1 > scale ) {
-				badge.css("transform", "scale(" + scale + ")");
+		const scaleTrustBadge = function( container ) {
+			let badge = container.find( '.cr-badge' ).eq( 0 );
+			container.css( 'height', 'auto' );
+			badge.css( 'transform', 'none' );
+			let scale = Math.min( 1, container.width() / badge.outerWidth() );
+			if ( 1 > scale ) {
+				badge.css( 'transform', 'scale(' + scale + ')' );
 			}
-			badge.css("visibility", "visible");
-		});
+			container.height( badge.outerHeight() * scale );
+			badge.css( 'visibility', 'visible' );
+			return {
+				badge: badge,
+				container: container,
+				height: badge.outerHeight() * scale,
+				scale: scale
+			};
+		};
+
+		const normalizeTrustBadgeBrowser = function( browser ) {
+			const scrollTop = window.pageYOffset;
+			const scrollLeft = window.pageXOffset;
+			const preview = browser.find( '.cr-trustbadges-preview' );
+			// percentage widths on an absolutely positioned element resolve against its containing block's padding
+			// edge (not the content edge), so a plain '100%' below would overestimate the available width; use the
+			// actual content-box pixel width instead, which stays consistent once the element is back in normal flow
+			const previewContentWidth = preview.width();
+
+			browser.find( '.cr-trustbadge-panel' ).each( function() {
+				const panel = jQuery( this );
+				const panelWasHidden = panel.is( '[hidden]' );
+				const activeVariation = panel.find( '.cr-trustbadge-variation.is-active' );
+				const panelWasActive = panel.hasClass( 'is-active' );
+				// normalize heights within this panel only, so different badge types can have different heights
+				let commonBadgeHeight = 0;
+				const badgeEntries = [];
+
+				panel.removeAttr( 'hidden' ).removeClass( 'is-active' ).css( {
+					visibility: 'hidden',
+					position: 'absolute',
+					display: 'block',
+					width: previewContentWidth
+				} );
+				panel.find( '.cr-trustbadge-variation' ).removeClass( 'is-active' ).removeAttr( 'hidden' ).css( {
+					display: 'block',
+					visibility: 'hidden',
+					position: 'absolute',
+					width: previewContentWidth
+				} );
+				panel.find( '.cr-trustbadge-variation' ).each( function() {
+					const variation = jQuery( this );
+					const container = variation.find( '.cr-trustbadgea' );
+					const badgeEntry = scaleTrustBadge( container );
+					badgeEntries.push( badgeEntry );
+					commonBadgeHeight = 0 === commonBadgeHeight ? badgeEntry.height : Math.min( commonBadgeHeight, badgeEntry.height );
+				} );
+
+				badgeEntries.forEach( function( badgeEntry ) {
+					const heightScale = commonBadgeHeight / badgeEntry.height;
+					badgeEntry.badge.css( 'transform', 'scale(' + ( badgeEntry.scale * heightScale ) + ')' );
+					badgeEntry.container.height( commonBadgeHeight );
+				} );
+
+				panel.find( '.cr-trustbadge-variation' ).css( {
+					display: '',
+					visibility: '',
+					position: '',
+					width: ''
+				} );
+				panel.css( {
+					visibility: '',
+					position: '',
+					display: '',
+					width: ''
+				} );
+				panel.toggleClass( 'is-active', panelWasActive );
+				if ( panelWasHidden ) {
+					panel.attr( 'hidden', true );
+				}
+				panel.find( '.cr-trustbadge-variation' ).attr( 'hidden', true ).removeClass( 'is-active' );
+				activeVariation.removeAttr( 'hidden' ).addClass( 'is-active' );
+			} );
+
+			preview.css( 'height', 'auto' );
+			window.scrollTo( scrollLeft, scrollTop );
+		};
+
+		const renormalizeAllTrustBadgeBrowsers = function() {
+			jQuery( '.cr-trustbadges-browser' ).each( function() {
+				normalizeTrustBadgeBrowser( jQuery( this ) );
+			} );
+		};
+
+		jQuery( '.cr-trustbadgea:visible' ).each( function() {
+			scaleTrustBadge( jQuery( this ) );
+		} );
+		renormalizeAllTrustBadgeBrowsers();
+		jQuery( window ).on( 'resize', renormalizeAllTrustBadgeBrowsers );
+		// widths measured on ready can be stale once web fonts/images finish loading (common on mobile Safari), so recheck them
+		jQuery( window ).on( 'load', renormalizeAllTrustBadgeBrowsers );
+		if ( document.fonts && document.fonts.ready ) {
+			document.fonts.ready.then( renormalizeAllTrustBadgeBrowsers );
+		}
+
+		jQuery( '.cr-trustbadges-browser' ).on( 'click', '.cr-trustbadge-selector', function() {
+			const selector = jQuery( this );
+			const browser = selector.closest( '.cr-trustbadges-browser' );
+			const badge = selector.data( 'badge' );
+
+			browser.find( '.cr-trustbadge-selector' ).removeClass( 'is-active' ).attr( 'aria-selected', 'false' );
+			browser.find( '.cr-trustbadge-panel' ).removeClass( 'is-active' ).attr( 'hidden', true );
+			selector.addClass( 'is-active' ).attr( 'aria-selected', 'true' );
+			const panel = browser.find( '#cr-trustbadge-panel-' + badge );
+			panel.addClass( 'is-active' ).removeAttr( 'hidden' );
+			scaleTrustBadge( panel.find( '.cr-trustbadgea:visible' ) );
+			normalizeTrustBadgeBrowser( browser );
+		} );
+
+		jQuery( '.cr-trustbadges-browser' ).on( 'change', '.cr-trustbadge-option', function() {
+			const option = jQuery( this );
+			const smallPanel = option.closest( '.cr-trustbadge-panel' );
+			const includeStoreRating = smallPanel.find( '[data-option="store-rating"]' ).prop( 'checked' ) || false;
+			const darkMode = smallPanel.find( '[data-option="dark-mode"]' ).prop( 'checked' );
+			const variation = smallPanel.find( '.cr-trustbadge-variation' ).filter( function() {
+				return String( includeStoreRating ) === jQuery( this ).attr( 'data-store-rating' ) &&
+					String( darkMode ) === jQuery( this ).attr( 'data-dark-mode' );
+			} );
+
+			smallPanel.find( '.cr-trustbadge-variation' ).attr( 'hidden', true ).removeClass( 'is-active' );
+			variation.removeAttr( 'hidden' ).addClass( 'is-active' );
+			scaleTrustBadge( variation.find( '.cr-trustbadgea' ) );
+			normalizeTrustBadgeBrowser( option.closest( '.cr-trustbadges-browser' ) );
+		} );
 
 		jQuery('.cr-test-email-button').on( "click", function() {
 			var is_coupon = '';
@@ -77,7 +229,7 @@
 				};
 			}
 
-			jQuery('#ivole_test_email_status').text('Sending...');
+			jQuery('#ivole_test_email_status').text(cr_settings_object.sending);
 			jQuery('#ivole_test_email_status').css('visibility', 'visible');
 			jQuery('.cr-test-email-button').prop('disabled', true);
 			jQuery.post(ajaxurl, data, function(response) {
@@ -92,6 +244,8 @@
 					jQuery('#ivole_test_email_status').text('Error: cannot connect to the email server (' + response.message + ').');
 				} else if ( response.code === 13 ) {
 					jQuery('#ivole_test_email_status').text('Error: "Email Subject" is empty. Please enter a string for the subject line of emails.');
+				} else if ( response.code === 96 ) {
+					jQuery('#ivole_test_email_status').html( response.message );
 				} else if ( response.code === 97 ) {
 					jQuery('#ivole_test_email_status').text('Error: "Shop Name" is empty. Please enter name of your shop in the corresponding field.');
 				} else if ( response.code === 99 ) {
@@ -136,7 +290,8 @@
 			jQuery(this).addClass( "cr-settings-button-spinner" );
 
 			const data = {
-				'action': 'cr_settings_download_addon'
+				'action': 'cr_settings_download_addon',
+				'nonce': cr_settings_object.settings_nonce
 			};
 			jQuery.post(
 				{
@@ -159,7 +314,8 @@
 			jQuery(this).closest( '.cr-features-banner' ).fadeTo( 500, 0.6 );
 			const data = {
 				'action': 'cr_settings_hide_banner',
-				'banner': jQuery(this).data( 'banner' )
+				'banner': jQuery(this).data( 'banner' ),
+				'nonce': cr_settings_object.settings_nonce
 			};
 			jQuery.post(
 				{
@@ -539,6 +695,36 @@
 			}
 		} );
 
+		jQuery('.cr-test-waapi-button').on( "click", function(e) {
+			let data = {
+				'action': 'cr_send_test_waapi',
+				'test_type': jQuery(this).data('testtype'),
+				'phone': jQuery(this).closest('td').find('input[type=text]').val(),
+				'media_count': jQuery('#cr_wa_test_media_count').val(),
+				'nonce': jQuery(this).data('nonce')
+			};
+
+			jQuery(this).parent().addClass('cr-test-wa-cont-validation');
+			jQuery(this).closest('td').find('.cr-test-waapi-status').text(cr_settings_object.sending);
+			jQuery(this).closest('td').find('.cr-test-waapi-status').css('visibility', 'visible');
+			jQuery(this).prop('disabled', true);
+
+			jQuery.post(
+				{
+					url: ajaxurl,
+					data: data,
+					context: this,
+					success: function(response) {
+						jQuery(this).parent().removeClass('cr-test-wa-cont-validation');
+						jQuery(this).prop('disabled', false);
+						jQuery(this).closest('td').find('.cr-test-waapi-status').text(response.message);
+					}
+				}
+			);
+
+			return false;
+		} );
+
 		function crUpdateCusAttsInput() {
 			let cusAttsInput = [];
 			jQuery('.cr-cus-atts-table tbody tr.cr-cus-atts-tr').each( function( i ) {
@@ -572,7 +758,8 @@
 
 		if ( 0 < jQuery('#ivole_license_status').length ) {
 			let data = {
-				'action': 'ivole_check_license_ajax'
+				'action': 'ivole_check_license_ajax',
+				'nonce': cr_settings_object.settings_nonce
 			};
 
 			jQuery('#ivole_license_status').val( cr_settings_object.checking );
@@ -589,7 +776,8 @@
 		// Load of Review Reminder page and check of From Email verification
 		if( jQuery('#ivole_email_from.cr-email-from-input').length > 0 || jQuery('#ivole_form_rating_bar_status').length > 0 ) {
 			var data = {
-				'action': 'ivole_check_license_email_ajax'
+				'action': 'ivole_check_license_email_ajax',
+				'nonce': cr_settings_object.settings_nonce
 			};
 			jQuery('#ivole_email_from_status').text( cr_settings_object.checking_license );
 			jQuery('#ivole_email_from_name_status').text( cr_settings_object.checking_license );
@@ -663,7 +851,8 @@
 		jQuery('#ivole_email_from_verify_button').click(function() {
 			let data = {
 				'action': 'cr_verify_email_ajax',
-				'email': jQuery('#ivole_email_from').val()
+				'email': jQuery('#ivole_email_from').val(),
+				'nonce': cr_settings_object.settings_nonce
 			};
 			jQuery('#ivole_email_from_verify_button').prop('disabled', true);
 			jQuery('#ivole_email_from_status').text( 'Sending a verification email...' );
@@ -693,7 +882,8 @@
 			jQuery('#ivole_email_from_status').show();
 			let data = {
 				'action': 'cr_verify_dkim_ajax',
-				'email': jQuery('#ivole_email_from').val()
+				'email': jQuery('#ivole_email_from').val(),
+				'nonce': cr_settings_object.settings_nonce
 			};
 			jQuery.post(ajaxurl, data, function(response) {
 				if ( 1 === response.verification ) {
@@ -705,6 +895,28 @@
 					jQuery('.cr-dkim-enable-button').prop('disabled', false);
 				}
 			});
+		} );
+
+		if ( 0 < jQuery('#ivole_age_restriction').length ) {
+			let data = {
+				'action': 'cr_check_age_restriction_ajax',
+				'nonce': cr_settings_object.settings_nonce
+			};
+			jQuery('.cr-verified-badge-status').text('Checking settings...');
+			jQuery('.cr-verified-badge-status').css('visibility', 'visible');
+			jQuery.post(ajaxurl, data, function(response) {
+				jQuery('.cr-verified-badge-status').css('visibility', 'hidden');
+				jQuery('.cr-disabled-checkbox').prop( 'disabled', false );
+				jQuery('#ivole_age_restriction').prop( 'checked', 1 === response.status );
+			}, 'json');
+		}
+
+		jQuery('.cr-help-tip' ).tipTip( {
+			attribute: 'data-tip',
+			fadeIn: 50,
+			fadeOut: 50,
+			delay: 200,
+			keepAlive: false,
 		} );
 
 		function crDNSRecordsTableAdd( tokens, actv ) {
@@ -733,6 +945,67 @@
 				} );
 			}
 		}
+
+		// fetch tracking stats for the reminders
+		if ( 0 < jQuery('.cr-reminders-log-table').length ) {
+			let orderIds = jQuery('.cr-reminders-log-table .column-order').map( function() {
+				return jQuery(this).data('orderid');
+			} ).get();
+			let data = {
+				'action': 'cr_get_reminders_tracking_stats',
+				'orderIds': orderIds,
+				'nonce': jQuery('.cr-reminders-log-table').data('noncetr')
+			};
+			jQuery('.cr-reminders-log-table-loader').addClass('cr-fetch-in-progress');
+			jQuery.post( ajaxurl, data, function(response) {
+				jQuery('.cr-reminders-log-table-loader').removeClass('cr-fetch-in-progress');
+				response.forEach( ( el ) => {
+					jQuery('.cr-reminders-log-table .column-status[data-extid="' + el.extId + '"]').text(el.status);
+				} );
+			} );
+		}
+
+		// email templates show / hide
+		jQuery( 'select.email_type' ).on( 'change', function() {
+
+			var val = jQuery( this ).val();
+
+			jQuery( '.template_plain, .template_html' ).show();
+
+			if ( val != 'multipart' && val != 'html' ) {
+				jQuery('.template_html').hide();
+			}
+
+			if ( val != 'multipart' && val != 'plain' ) {
+				jQuery('.template_plain').hide();
+			}
+
+		}).trigger( 'change' );
+
+		jQuery( 'a.toggle_editor' ).text( cr_settings_object.view_email_template ).on( 'click', function() {
+			var label = cr_settings_object.hide_email_template;
+
+			if ( jQuery( this ).closest(' .template' ).find( '.editor' ).is(':visible') ) {
+				label = cr_settings_object.view_email_template;
+			}
+
+			jQuery( this ).text( label ).closest(' .template' ).find( '.editor' ).slideToggle();
+			return false;
+		} );
+
+		jQuery( 'a.delete_template' ).on( 'click', function() {
+			if ( window.confirm( cr_settings_object.email_template_delete ) ) {
+				return true;
+			}
+			return false;
+		});
+
+		jQuery( '.editor textarea' ).on( 'change', function() {
+			var name = jQuery( this ).attr( 'data-name' );
+			if ( name ) {
+				jQuery( this ).attr( 'name', name );
+			}
+		});
 
 	} );
 } () );

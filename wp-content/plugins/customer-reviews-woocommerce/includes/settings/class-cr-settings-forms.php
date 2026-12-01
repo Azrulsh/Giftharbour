@@ -10,19 +10,8 @@ if ( ! class_exists( 'CR_Forms_Settings' ) ) :
 
 	class CR_Forms_Settings {
 
-		/**
-		* @var CR_Settings_Admin_Menu The instance of the settings admin menu
-		*/
 		protected $settings_menu;
-
-		/**
-		* @var string The slug of this tab
-		*/
 		protected $tab;
-
-		/**
-		* @var array The fields for this tab
-		*/
 		protected $settings;
 		protected $current_section;
 		protected $templates;
@@ -61,6 +50,8 @@ if ( ! class_exists( 'CR_Forms_Settings' ) ) :
 			add_action( 'cr_save_settings_' . $this->tab, array( $this, 'save' ) );
 			add_action( 'woocommerce_admin_field_cr_customer_attributes', array( $this, 'display_customer_attributes' ) );
 			add_action( 'woocommerce_admin_field_cr_rating_criteria', array( 'CR_Forms_Settings_Rating', 'display_rating_criteria' ) );
+			add_action( 'woocommerce_admin_field_cr_review_permissions', array( $this, 'display_review_permissions' ) );
+			add_action( 'woocommerce_admin_field_cr_text_w_links', array( $this, 'display_text_w_links' ) );
 
 			new CR_Forms_Settings_Rating();
 		}
@@ -111,27 +102,69 @@ if ( ! class_exists( 'CR_Forms_Settings' ) ) :
 				$ivole_review_forms = array(
 					array(
 						'rtn_crta' => '',
-						'cus_atts' => ''
+						'cus_atts' => '',
+						'rev_perm' => ''
 					)
 				);
-				$update_ivole_review_forms = false;
 				// save the additional ratings
 				if ( ! empty( $_POST ) && isset( $_POST['ivole_rating_criteria'] ) ) {
 					$rtn_crta = json_decode( stripslashes( $_POST['ivole_rating_criteria'] ), true );
 					$rtn_crta = array_slice( $rtn_crta, 0, CR_Forms_Settings_Rating::get_max_rating_criteria() );
 					$ivole_review_forms[0]['rtn_crta'] = $rtn_crta;
-					$update_ivole_review_forms = true;
 				}
 				// save the customer attributes
 				if ( ! empty( $_POST ) && isset( $_POST['ivole_customer_attributes'] ) ) {
 					$cus_atts = json_decode( stripslashes( $_POST['ivole_customer_attributes'] ), true );
 					$cus_atts = array_slice( $cus_atts, 0, self::get_max_cus_atts() );
 					$ivole_review_forms[0]['cus_atts'] = $cus_atts;
-					$update_ivole_review_forms = true;
 				}
-				if ( $update_ivole_review_forms ) {
-					$_POST['ivole_review_forms'] = $ivole_review_forms;
+				// save the review permissions
+				if ( ! empty( $_POST ) && isset( $_POST['ivole_review_permissions'] ) ) {
+					$rev_perm = strval( $_POST['ivole_review_permissions'] );
+					$ivole_review_forms[0]['rev_perm'] = $rev_perm;
 				}
+				// save the terms and privacy checkbox
+				if ( ! empty( $_POST ) ) {
+					if (
+						isset( $_POST['ivole_onsite_form_checkbox'] ) &&
+						1 == $_POST['ivole_onsite_form_checkbox']
+					) {
+						$ivole_review_forms[0]['chbx'] = '1';
+					} else {
+						$ivole_review_forms[0]['chbx'] = '';
+					}
+				}
+				// save the terms and privacy text
+				if ( ! empty( $_POST ) && isset( $_POST['ivole_onsite_form_checkbox_text'] ) ) {
+					$ivole_review_forms[0]['chbx_text'] = esc_html( $_POST['ivole_onsite_form_checkbox_text'] );
+				}
+				// save the captcha settings
+				if ( ! empty( $_POST ) ) {
+					$captcha_type = isset( $_POST['cr_captcha_type'] ) ? strval( $_POST['cr_captcha_type'] ) : CR_Captcha::TYPE_NONE;
+					if ( ! array_key_exists( $captcha_type, CR_Captcha::get_types() ) ) {
+						$captcha_type = CR_Captcha::TYPE_NONE;
+					}
+					$captcha_site_key = isset( $_POST['cr_captcha_site_key'] ) ? trim( sanitize_text_field( wp_unslash( $_POST['cr_captcha_site_key'] ) ) ) : '';
+					$captcha_secret_key = isset( $_POST['cr_captcha_secret_key'] ) ? trim( sanitize_text_field( wp_unslash( $_POST['cr_captcha_secret_key'] ) ) ) : '';
+					// validate that both the site and the secret keys are populated
+					if (
+						CR_Captcha::TYPE_NONE !== $captcha_type &&
+						( ! $captcha_site_key || ! $captcha_secret_key )
+					) {
+						WC_Admin_Settings::add_error(
+							__( 'Error: Both the Site Key and the Secret Key are required for a captcha to function properly', 'customer-reviews-woocommerce' )
+						);
+					}
+					$ivole_review_forms[0]['captcha'] = array(
+						'type'       => $captcha_type,
+						'site_key'   => $captcha_site_key,
+						'secret_key' => $captcha_secret_key
+					);
+				}
+				//
+				$ivole_review_forms = apply_filters( 'cr_settings_save_onsite_form', $ivole_review_forms );
+				//
+				$_POST['ivole_review_forms'] = $ivole_review_forms;
 				// save the geolocation setting
 				if( ! empty( $_POST ) ) {
 					if( isset( $_POST['ivole_form_geolocation'] ) ) {
@@ -181,6 +214,8 @@ if ( ! class_exists( 'CR_Forms_Settings' ) ) :
 					}
 				}
 				WC_Admin_Settings::save_fields( $this->settings );
+				CR_Captcha::reset_settings();
+				CR_Local_Forms::delete_old_forms();
 			}
 		}
 
@@ -212,7 +247,7 @@ if ( ! class_exists( 'CR_Forms_Settings' ) ) :
 					'id'    => 'cr_options_onsite_forms'
 				),
 				3 => array(
-					'title'   => __( 'Rating Criteria', 'customer-reviews-woocommerce' ),
+					'title'   => __( 'Rating criteria', 'customer-reviews-woocommerce' ),
 					'desc'    => __( 'Set up additional rating criteria for on-site review forms. Use the additional criteria to let your customers rate various features of products. For example, if you are selling footwear, you might want to ask customers to rate features like comfort, value for money, and style.', 'customer-reviews-woocommerce' ),
 					'id'      => 'ivole_review_forms_rating',
 					'type'    => 'cr_rating_criteria'
@@ -224,14 +259,14 @@ if ( ! class_exists( 'CR_Forms_Settings' ) ) :
 					'type'    => 'cr_customer_attributes'
 				),
 				10 => array(
-					'title'   => __( 'Attach Images/Videos', 'customer-reviews-woocommerce' ),
+					'title'   => __( 'Attach images/videos', 'customer-reviews-woocommerce' ),
 					'desc'    => __( 'Enable attachment of images and videos to reviews left on WooCommerce product pages.', 'customer-reviews-woocommerce' ),
 					'id'      => 'ivole_attach_image',
 					'default' => 'no',
 					'type'    => 'checkbox'
 				),
 				15 => array(
-					'title'    => __( 'Quantity of Media Files', 'customer-reviews-woocommerce' ),
+					'title'    => __( 'Quantity of media files', 'customer-reviews-woocommerce' ),
 					'desc'     => __( 'Specify the maximum number of images and videos that can be uploaded for a single review. This setting applies only to reviews submitted on single product pages.', 'customer-reviews-woocommerce' ),
 					'id'       => 'ivole_attach_image_quantity',
 					'default'  => 5,
@@ -239,34 +274,84 @@ if ( ! class_exists( 'CR_Forms_Settings' ) ) :
 					'desc_tip' => true
 				),
 				20 => array(
-					'title'    => __( 'Maximum Size of Media File', 'customer-reviews-woocommerce' ),
+					'title'    => __( 'Maximum size of media file', 'customer-reviews-woocommerce' ),
 					'desc'     => __( 'Specify the maximum size (in MB) of an image or a video that can be uploaded with a review. This setting applies only to reviews submitted on single product pages.', 'customer-reviews-woocommerce' ),
 					'id'       => 'ivole_attach_image_size',
 					'default'  => 25,
 					'type'     => 'number',
 					'desc_tip' => true
 				),
+				23 => array(
+					'title'    => __( 'Review permissions', 'customer-reviews-woocommerce' ),
+					'desc'     => __( 'Specify review permissions for on-site review forms. This setting applies to review forms on single product pages when CusRev visual style is enabled and to review forms added via shortcodes.', 'customer-reviews-woocommerce' ),
+					'id'       => 'ivole_review_permissions',
+					'type'     => 'cr_review_permissions',
+					'desc_tip' => true,
+					'options'  => array(
+						'nobody'  => __( 'Nobody can submit reviews', 'customer-reviews-woocommerce' ),
+						'registered' => __( 'Reviewers must be registered and logged in', 'customer-reviews-woocommerce' ),
+						'verified' => __( 'Reviewers must be verified owners', 'customer-reviews-woocommerce' ),
+						'anybody' => __( 'Anyone can submit reviews', 'customer-reviews-woocommerce' )
+					),
+					'is_option' => false
+				),
+				24 => array(
+					'title'    => __( 'Login URL', 'customer-reviews-woocommerce' ),
+					'type'     => 'text',
+					/* translators: keep %1$s and %2$s as is, they will be automatically replaced with a name of a WordPress function and a standard login URL correspondingly */
+					'desc'     => sprintf(
+						__( 'Customize the URL for the login button on on-site review forms. You can override the default URL returned by the WordPress %1$s function with a custom URL specified in this field. If left blank, the standard URL %2$s will be used.', 'customer-reviews-woocommerce' ),
+						'\'wp_login_url\'',
+						wp_login_url()
+					),
+					'default'  => '',
+					'id'       => 'ivole_review_login_url',
+					'desc_tip' => true,
+					'autoload' => false
+				),
 				25 => array(
-					'title'   => __( 'reCAPTCHA V2 for Reviews', 'customer-reviews-woocommerce' ),
-					'desc'    => __( 'Enable reCAPTCHA to eliminate fake reviews. You must enter Site Key and Secret Key in the fields below if you want to use reCAPTCHA. You will receive Site Key and Secret Key after registration at reCAPTCHA website.', 'customer-reviews-woocommerce' ),
-					'id'      => 'ivole_enable_captcha',
-					'default' => 'no',
-					'type'    => 'checkbox'
+					'title'     => __( 'Captcha for reviews', 'customer-reviews-woocommerce' ),
+					'desc'      => __( 'Select a captcha service to eliminate fake reviews. You must enter the Site Key and the Secret Key in the fields below if you want to use a captcha. You will receive these keys after registration at the website of the selected captcha service.', 'customer-reviews-woocommerce' ),
+					'id'        => 'cr_captcha_type',
+					'type'      => 'select',
+					'options'   => CR_Captcha::get_types(),
+					'default'   => CR_Captcha::TYPE_NONE,
+					'desc_tip'  => true,
+					'is_option' => false
 				),
 				30 => array(
-					'title'    => __( 'reCAPTCHA V2 Site Key', 'customer-reviews-woocommerce' ),
-					'type'     => 'text',
-					'desc'     => __( 'If you want to use reCAPTCHA V2, insert here Site Key that you will receive after registration at reCAPTCHA website.', 'customer-reviews-woocommerce' ),
-					'default'  => '',
-					'id'       => 'ivole_captcha_site_key',
-					'desc_tip' => true
+					'title'     => __( 'Captcha site key', 'customer-reviews-woocommerce' ),
+					'type'      => 'text',
+					'desc'      => __( 'Insert here the Site Key that you will receive after registration at the website of the selected captcha service.', 'customer-reviews-woocommerce' ),
+					'default'   => '',
+					'id'        => 'cr_captcha_site_key',
+					'desc_tip'  => true,
+					'is_option' => false
 				),
 				35 => array(
-					'title'    => __( 'reCAPTCHA V2 Secret Key', 'customer-reviews-woocommerce' ),
-					'type'     => 'text',
-					'desc'     => __( 'If you want to use reCAPTCHA V2, insert here Secret Key that you will receive after registration at reCAPTCHA website.', 'customer-reviews-woocommerce' ),
-					'default'  => '',
-					'id'       => 'ivole_captcha_secret_key',
+					'title'     => __( 'Captcha secret key', 'customer-reviews-woocommerce' ),
+					'type'      => 'text',
+					'desc'      => __( 'Insert here the Secret Key that you will receive after registration at the website of the selected captcha service.', 'customer-reviews-woocommerce' ),
+					'default'   => '',
+					'id'        => 'cr_captcha_secret_key',
+					'desc_tip'  => true,
+					'is_option' => false
+				),
+				37 => array(
+					'title'    => __( 'Terms and privacy checkbox', 'customer-reviews-woocommerce' ),
+					'type'     => 'checkbox',
+					'desc'     => self::get_default_form_onsite_checkbox_text(),
+					'default'  => 'no',
+					'id'       => 'ivole_onsite_form_checkbox',
+					'is_option' => false
+				),
+				38 => array(
+					'title'    => __( 'Terms and privacy checkbox label', 'customer-reviews-woocommerce' ),
+					'type'     => 'cr_text_w_links',
+					'desc'     => __( 'Tailor the text to be shown alongside the Terms and Privacy checkbox. Incorporate links directing users to the Terms and Conditions and Privacy Policy pages on your website.', 'customer-reviews-woocommerce' ),
+					'default'  => 'I have read and agree to the Terms and Conditions and Privacy Policy.',
+					'id'       => 'ivole_onsite_form_checkbox_text',
+					'is_option' => false,
 					'desc_tip' => true
 				),
 				40 => array(
@@ -280,7 +365,7 @@ if ( ! class_exists( 'CR_Forms_Settings' ) ) :
 					'id'    => 'cr_options_aggregated_forms'
 				),
 				50 => array(
-					'title'    => __( 'Form Header', 'customer-reviews-woocommerce' ),
+					'title'    => __( 'Form header', 'customer-reviews-woocommerce' ),
 					'type'     => 'text',
 					'desc'     => __( 'Header of the review form that will be sent to customers.', 'customer-reviews-woocommerce' ),
 					'default'  => 'How did we do?',
@@ -290,7 +375,7 @@ if ( ! class_exists( 'CR_Forms_Settings' ) ) :
 					'autoload' => false
 				),
 				55 => array(
-					'title'    => __( 'Form Body', 'customer-reviews-woocommerce' ),
+					'title'    => __( 'Form body', 'customer-reviews-woocommerce' ),
 					'type'     => 'textarea',
 					'desc'     => __( 'Body of the review form that will be sent to customers.', 'customer-reviews-woocommerce' ),
 					'default'  => 'Please review your experience with products and services that you purchased at {site_title}.',
@@ -301,7 +386,7 @@ if ( ! class_exists( 'CR_Forms_Settings' ) ) :
 					'autoload' => false
 				),
 				60 => array(
-					'title'    => __( 'Shop Rating', 'customer-reviews-woocommerce' ),
+					'title'    => __( 'Shop rating', 'customer-reviews-woocommerce' ),
 					'type'     => 'checkbox',
 					'id'       => 'ivole_form_shop_rating',
 					'default'  => 'no',
@@ -309,7 +394,7 @@ if ( ! class_exists( 'CR_Forms_Settings' ) ) :
 					'autoload' => false
 				),
 				65 => array(
-					'title'    => __( 'Comment Required', 'customer-reviews-woocommerce' ),
+					'title'    => __( 'Comment required', 'customer-reviews-woocommerce' ),
 					'type'     => 'checkbox',
 					'id'       => 'ivole_form_comment_required',
 					'default'  => 'no',
@@ -317,7 +402,7 @@ if ( ! class_exists( 'CR_Forms_Settings' ) ) :
 					'autoload' => false
 				),
 				70 => array(
-					'title'    => __( 'Attach Media', 'customer-reviews-woocommerce' ),
+					'title'    => __( 'Attach media', 'customer-reviews-woocommerce' ),
 					'type'     => 'checkbox',
 					'id'       => 'ivole_form_attach_media',
 					'default'  => 'no',
@@ -325,7 +410,7 @@ if ( ! class_exists( 'CR_Forms_Settings' ) ) :
 					'autoload' => false
 				),
 				90 => array(
-					'title'    => __( 'Form Color 1', 'customer-reviews-woocommerce' ),
+					'title'    => __( 'Form color 1', 'customer-reviews-woocommerce' ),
 					'type'     => 'text',
 					'id'       => 'ivole_form_color_bg',
 					'default'  => '#2C5E66',
@@ -334,7 +419,7 @@ if ( ! class_exists( 'CR_Forms_Settings' ) ) :
 					'autoload' => false
 				),
 				95 => array(
-					'title'    => __( 'Form Color 2', 'customer-reviews-woocommerce' ),
+					'title'    => __( 'Form color 2', 'customer-reviews-woocommerce' ),
 					'type'     => 'text',
 					'id'       => 'ivole_form_color_text',
 					'default'  => '#FFFFFF',
@@ -343,7 +428,7 @@ if ( ! class_exists( 'CR_Forms_Settings' ) ) :
 					'autoload' => false
 				),
 				100 => array(
-					'title'    => __( 'Form Color 3', 'customer-reviews-woocommerce' ),
+					'title'    => __( 'Form color 3', 'customer-reviews-woocommerce' ),
 					'type'     => 'text',
 					'id'       => 'ivole_form_color_el',
 					'default'  => '#1AB394',
@@ -351,7 +436,7 @@ if ( ! class_exists( 'CR_Forms_Settings' ) ) :
 					'desc_tip' => true,
 					'autoload' => false
 				),
-				105 => array(
+				110 => array(
 					'type' => 'sectionend',
 					'id'   => 'cr_options_aggregated_forms'
 				)
@@ -382,9 +467,54 @@ if ( ! class_exists( 'CR_Forms_Settings' ) ) :
 					'css'     => 'display:none;',
 					'autoload' => false
 				);
+			} else {
+				// and some features of review forms are available only for local forms
+				$wc_terms_page = wc_get_page_id( 'terms' );
+				$wc_terms_page = $wc_terms_page ? $wc_terms_page : '';
+				$this->settings[75] = array(
+					'title'   => __( 'Terms and privacy page', 'customer-reviews-woocommerce' ),
+					'type' => 'single_select_page_with_search',
+					'id'      => 'ivole_form_terms_page',
+					'default' => $wc_terms_page,
+					'class'    => 'wc-page-search',
+					'css'      => 'min-width:300px;',
+					'desc' => __( 'Select the page customers will be directed to when clicking the Terms and Conditions link on aggregated review forms.', 'customer-reviews-woocommerce' ),
+					'desc_tip' => true,
+					'args'     => array(
+						'exclude' =>
+							array(
+								wc_get_page_id( 'checkout' ),
+								wc_get_page_id( 'myaccount' ),
+							),
+					),
+					'autoload' => false
+				);
+				$this->settings[105] = array(
+					'title'   => __( 'Expiry period', 'customer-reviews-woocommerce' ),
+					'type'    => 'number',
+					'id'      => 'ivole_form_expiry_period',
+					'default' => 0,
+					'desc_tip' => __( 'Aggregated review forms will be automatically deleted after the specified number of days, or kept indefinitely if set to 0.', 'customer-reviews-woocommerce' ),
+					'autoload' => false
+				);
 			}
 
-			$this->settings = apply_filters( 'cr_settings_forms', $this->settings );
+			// captcha settings are stored in the 'ivole_review_forms' option
+			$captcha_settings = CR_Captcha::get_settings();
+			$this->settings[25]['value'] = $captcha_settings['type'];
+			$this->settings[30]['value'] = $captcha_settings['site_key'];
+			$this->settings[35]['value'] = $captcha_settings['secret_key'];
+
+			$form_settings = self::get_default_form_settings();
+			if ( $form_settings ) {
+				$this->settings[37]['value'] = self::get_onsite_form_checkbox( $form_settings );
+				$onsite_form_checkbox_text = self::get_onsite_form_checkbox_text( $form_settings );
+				if ( false !== $onsite_form_checkbox_text ) {
+					$this->settings[38]['value'] = $onsite_form_checkbox_text;
+				}
+			}
+
+			$this->settings = apply_filters( 'cr_settings_forms', $this->settings, $form_settings );
 			ksort( $this->settings );
 		}
 
@@ -423,7 +553,7 @@ if ( ! class_exists( 'CR_Forms_Settings' ) ) :
 							<?php _e( 'Add Question', 'customer-reviews-woocommerce' ); ?>
 						</button>
 						<span>
-							<?php echo esc_html( 'The free version of the plugin supports up to 2 questions' ); ?>
+							<?php esc_html_e( 'The free version of the plugin supports up to 2 questions', 'customer-reviews-woocommerce' ); ?>
 						</span>
 					</div>
 					<input type="hidden" name="ivole_customer_attributes" id="ivole_customer_attributes" value="<?php echo esc_attr( json_encode( $cus_atts ) ); ?>" />
@@ -625,6 +755,121 @@ if ( ! class_exists( 'CR_Forms_Settings' ) ) :
 
 		public static function get_max_cus_atts() {
 			return apply_filters( 'cr_onsite_questions', 2 );
+		}
+
+		public static function get_default_review_permissions() {
+			$form_settings = self::get_default_form_settings();
+			$permissions = '';
+			if ( $form_settings ) {
+				if (
+					is_array( $form_settings ) &&
+					isset( $form_settings['rev_perm'] )
+				) {
+					$permissions = $form_settings['rev_perm'];
+				}
+			}
+			if ( ! $permissions ) {
+				$ivole_ajax_reviews_form = get_option( 'ivole_ajax_reviews_form' );
+				$permissions = $ivole_ajax_reviews_form === 'yes' ? 'registered' : 'nobody';
+			}
+			return $permissions;
+		}
+
+		public function display_review_permissions( $value ) {
+			$option_value = self::get_default_review_permissions();
+			$tooltip_html = CR_Admin::ivole_wc_help_tip( $value['desc'] );
+			?>
+				<tr valign="top">
+					<th scope="row" class="titledesc">
+						<label for="<?php echo esc_attr( $value['id'] ); ?>"><?php echo esc_html( $value['title'] ); ?> <?php echo $tooltip_html; // WPCS: XSS ok. ?></label>
+					</th>
+					<td class="forminp forminp-<?php echo esc_attr( sanitize_title( $value['type'] ) ); ?>">
+						<select
+							name="<?php echo esc_attr( $value['field_name'] ); ?><?php echo ( 'multiselect' === $value['type'] ) ? '[]' : ''; ?>"
+							id="<?php echo esc_attr( $value['id'] ); ?>"
+							style="<?php echo esc_attr( $value['css'] ); ?>"
+							class="<?php echo esc_attr( $value['class'] ); ?>"
+							<?php echo 'multiselect' === $value['type'] ? 'multiple="multiple"' : ''; ?>
+							>
+							<?php
+							foreach ( $value['options'] as $key => $val ) {
+								?>
+								<option value="<?php echo esc_attr( $key ); ?>"
+									<?php
+
+									if ( is_array( $option_value ) ) {
+										selected( in_array( (string) $key, $option_value, true ), true );
+									} else {
+										selected( $option_value, (string) $key );
+									}
+
+									?>
+								><?php echo esc_html( $val ); ?></option>
+								<?php
+							}
+							?>
+						</select>
+					</td>
+				</tr>
+			<?php
+		}
+
+		public function display_text_w_links( $value ) {
+			$tooltip_html = CR_Admin::ivole_wc_help_tip( $value['desc'] );
+			?>
+				<tr valign="top">
+					<th scope="row" class="titledesc">
+						<label for="<?php echo esc_attr( $value['id'] ); ?>"><?php echo esc_html( $value['title'] ); ?> <?php echo $tooltip_html; // WPCS: XSS ok. ?></label>
+					</th>
+					<td class="forminp forminp-<?php echo esc_attr( sanitize_title( $value['type'] ) ); ?> cr-text-w-links">
+						<?php
+							$quicktags_settings = array( 'buttons' => 'strong,link' );
+							wp_editor(
+								$value['value'],
+								$value['id'],
+								array(
+									'media_buttons' => false,
+									'tinymce'       => false,
+									'quicktags'     => $quicktags_settings,
+									'textarea_rows' => 2
+								)
+							);
+						?>
+					</td>
+				</tr>
+			<?php
+		}
+
+		public static function get_onsite_form_checkbox( $form_settings ) {
+			$checkbox = 'no';
+			if ( $form_settings ) {
+				if (
+					is_array( $form_settings ) &&
+					isset( $form_settings['chbx'] )
+				) {
+					$checkbox = ( $form_settings['chbx'] == 1 ) ? 'yes' : 'no';
+				}
+			}
+			return $checkbox;
+		}
+
+		public static function get_default_form_onsite_checkbox_text() {
+			return __( 'Add a checkbox for people to accept your Terms and Conditions, Privacy Policy, and any other legal agreements required in your jurisdiction before submitting a review via an on-site review form.', 'customer-reviews-woocommerce' );
+		}
+
+		public static function get_onsite_form_checkbox_text( $form_settings ) {
+			$checkbox_text = '';
+			if ( $form_settings ) {
+				if (
+					is_array( $form_settings ) &&
+					isset( $form_settings['chbx_text'] )
+				) {
+					$checkbox_text = $form_settings['chbx_text'];
+				} else {
+					$checkbox_text = false;
+				}
+			}
+			return $checkbox_text;
 		}
 
 	}

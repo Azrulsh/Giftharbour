@@ -216,6 +216,18 @@ if ( ! class_exists( 'CR_Admin' ) ) :
 		}
 
 		/**
+		 * Function to show media count update notice in admin area
+		 */
+		public function admin_notice_update8() {
+			if ( current_user_can( 'manage_options' ) ) {
+				$class = 'notice notice-info is-dismissible ivole-updated';
+				$settings_url = admin_url( 'admin.php?page=cr-reviews-settings&tab=forms' );
+				$message = sprintf( '<strong>Customer Reviews for WooCommerce</strong> plugin has been updated. This update includes a new setting \'Review Permissions\' that determines whether a user is eligible to submit a review via on-site review forms. Please check this setting <a href="%s">here</a> and verify that it is configured according to your requirements.', $settings_url );
+				printf( '<div class="%1$s"><p>%2$s</p></div>', esc_attr( $class ), $message );
+			}
+		}
+
+		/**
 		 * Function to show milestone in collected reviews notice in admin area
 		 */
 		public function admin_notice_reviews() {
@@ -284,6 +296,16 @@ if ( ! class_exists( 'CR_Admin' ) ) :
 			return '<span class="woocommerce-help-tip" data-tip="' . $tip . '"></span>';
 		}
 
+		public static function cr_help_tip( $tip, $allow_html = false ) {
+			if ( $allow_html ) {
+				$tip = wc_sanitize_tooltip( $tip );
+			} else {
+				$tip = esc_attr( $tip );
+			}
+
+			return '<span class="cr-help-tip" data-tip="' . $tip . '"></span>';
+		}
+
 		public function check_notices() {
 			$no_notices = true;
 			if( 1 == get_option( 'ivole_activation_notice', 0 ) ) {
@@ -331,6 +353,25 @@ if ( ! class_exists( 'CR_Admin' ) ) :
 						update_option( 'ivole_verified_reviews', 'yes', false );
 						update_option( 'ivole_mailer_review_reminder', 'cr', false );
 						update_option( 'ivole_version', $this->ver );
+					} elseif ( version_compare( $version, '5.39.0', '<' ) ) {
+						add_action( 'admin_notices', array( $this, 'admin_notice_update8' ) );
+						$no_notices = false;
+					} elseif ( version_compare( $version, '5.43.1', '<' ) ) {
+						$log = new CR_Reminders_Log();
+						$log->check_create_table();
+						update_option( 'ivole_version', $this->ver );
+					} elseif ( version_compare( $version, '5.83.3', '<' ) ) {
+						$log = new CR_Reminders_Log();
+						$log->check_create_table();
+						update_option( 'ivole_version', $this->ver );
+					} elseif ( version_compare( $version, '5.90.0', '<' ) ) {
+						if ( CR_Ajax_Reviews::update_reviews_meta2() ) {
+							update_option( 'ivole_version', $this->ver );
+						}
+						// notice about updating review media count meta
+						if ( get_option( 'ivole_update_media_meta', false ) ) {
+							add_action( 'admin_notices', array( $this, 'admin_notice_update7' ) );
+						}
 					} else {
 						update_option( 'ivole_version', $this->ver );
 					}
