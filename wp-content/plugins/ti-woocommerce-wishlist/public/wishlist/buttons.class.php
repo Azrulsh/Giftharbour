@@ -236,14 +236,15 @@ class TInvWL_Public_Wishlist_Buttons {
 	 * @return array
 	 */
 	public static function get_current_products( ?array $wishlist = null, ?int $per_page = null ): array {
-		if ( empty( $wishlist ) ) {
+		$wl = new TInvWL_Wishlist();
+		if ( ! $wl->can_view( $wishlist ) ) {
 			return [];
 		}
 
 		if ( $wishlist['ID'] === 0 ) {
-			$wlp = TInvWL_Product_Local::instance();
+			$wlp = TInvWL_Product_Local::instance( TINVWL_PREFIX, true );
 		} else {
-			$wlp = new TInvWL_Product( $wishlist );
+			$wlp = new TInvWL_Product( $wishlist, TINVWL_PREFIX, true );
 		}
 
 		if ( empty( $wlp ) ) {

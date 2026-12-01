@@ -28,6 +28,8 @@ class TInvWL_Product_Legacy {
 	 * @var array
 	 */
 	private $products;
+	/** Original cookie entries for the current migration, before display filters run. */
+	private $transfer_snapshot = array();
 	/**
 	 * Autoincremet
 	 *
@@ -232,6 +234,40 @@ class TInvWL_Product_Legacy {
 		return $this->get( $data );
 	}
 
+	/** Read every legacy entry for migration without changing ordinary query pagination. */
+	function get_transfer_products() {
+		$snapshot = $this->products;
+		$products = $this->get_wishlist( array(
+			'count'    => count( $snapshot ),
+			'external' => false,
+		) );
+		$this->transfer_snapshot = $snapshot;
+		$keys = array_keys( $snapshot );
+		$transfer = array();
+		foreach ( array_values( $products ) as $index => $product ) {
+			// array_slice() reindexes numeric keys; filter-provided IDs are not source identities.
+			$transfer[ $keys[ $index ] ] = $product;
+		}
+		return $transfer;
+	}
+
+	/** Consume only acknowledged original entries, retaining any entry changed by an extension. */
+	function consume_transferred( $keys ) {
+		$changed = false;
+		foreach ( $keys as $key ) {
+			if ( array_key_exists( $key, $this->products ) && array_key_exists( $key, $this->transfer_snapshot )
+				&& $this->products[ $key ] === $this->transfer_snapshot[ $key ] ) {
+				unset( $this->products[ $key ] );
+				$changed = true;
+			}
+		}
+		$this->transfer_snapshot = array();
+		if ( $changed ) {
+			$this->update_cookie();
+		}
+		return $changed;
+	}
+
 	/**
 	 * Check existing product
 	 *
@@ -363,8 +399,6 @@ class TInvWL_Product_Legacy {
 		if ( ! $product_data || 'trash' === get_post( $product_data->get_id() )->post_status ) {
 			return null;
 		}
-
-		$product_data->variation_id = absint( ( $product_data->is_type( 'variation' ) ? $product_data->get_id() : 0 ) );
 
 		return $product_data;
 	}

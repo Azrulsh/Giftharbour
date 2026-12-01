@@ -4,7 +4,7 @@
  *
  * @name WooCommerce Square
  *
- * @version 2.3.4
+ * @version 5.5.2
  *
  * @slug woocommerce-square
  *

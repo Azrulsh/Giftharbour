@@ -4,7 +4,7 @@
  *
  * @name WP Rocket
  *
- * @version 3.5.4
+ * @version 3.22.0.1
  *
  * @slug wp-rocket
  *
@@ -32,6 +32,35 @@ $tinvwl_integrations[$slug] = array(
 	'name' => $name,
 	'available' => $available,
 );
+
+// Authorization cookies must bypass page cache even when optional compatibility is disabled.
+if ( $available ) {
+	if ( ! function_exists( 'tinvwl_rocket_reject_owner_cookie' ) ) {
+		function tinvwl_rocket_reject_owner_cookie( $cookies = array() ) {
+			$cookies[] = 'tinv_wishlist_owner';
+			return array_values( array_unique( $cookies ) );
+		}
+	}
+	add_filter( 'rocket_cache_reject_cookies', 'tinvwl_rocket_reject_owner_cookie' );
+
+	if ( ! function_exists( 'tinvwl_rocket_upgrade_owner_cache_policy' ) ) {
+		function tinvwl_rocket_upgrade_owner_cache_policy() {
+			$option = 'tinvwl_rocket_owner_cache_policy';
+			if ( 1 === (int) get_option( $option ) || ! function_exists( 'flush_rocket_htaccess' ) || ! function_exists( 'rocket_generate_config_file' ) || ! function_exists( 'rocket_clean_domain' ) ) {
+				return;
+			}
+			flush_rocket_htaccess();
+			rocket_generate_config_file();
+			// Old files were keyed only by the public share cookie and cannot retain owner HTML.
+			$before = did_action( 'after_rocket_clean_domain' );
+			$result = rocket_clean_domain();
+			if ( false !== $result && did_action( 'after_rocket_clean_domain' ) > $before ) {
+				update_option( $option, 1, false );
+			}
+		}
+	}
+	add_action( 'init', 'tinvwl_rocket_upgrade_owner_cache_policy', 20 );
+}
 
 if (!tinv_get_option('integrations', $slug)) {
 	return;
@@ -106,7 +135,18 @@ if (defined('WP_ROCKET_VERSION')) {
 	 */
 	function tinvwl_rocket_clean_dynamic_cache()
 	{
+		// A bulk mutation can emit many events; purge once after its successful writes.
+		add_action('shutdown', 'tinvwl_rocket_flush_dynamic_cache', PHP_INT_MAX);
+	}
 
+	/** Apply the existing dynamic-cache purge once at the end of this request. */
+	function tinvwl_rocket_flush_dynamic_cache()
+	{
+		static $flushed = false;
+		if ($flushed) {
+			return;
+		}
+		$flushed = true;
 		$key = filter_input(INPUT_COOKIE, 'tinv_wishlistkey', FILTER_VALIDATE_REGEXP, array(
 			'options' => array(
 				'regexp' => '/^[A-Fa-f0-9]{6}$/',

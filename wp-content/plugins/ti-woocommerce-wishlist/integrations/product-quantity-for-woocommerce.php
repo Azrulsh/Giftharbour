@@ -4,7 +4,7 @@
  *
  * @name All in One Product Quantity for WooCommerce
  *
- * @version 4.4.1
+ * @version 5.4.5
  *
  * @slug product-quantity-for-woocommerce
  *
@@ -24,7 +24,7 @@ $slug = "product-quantity-for-woocommerce";
 
 $name = "All in One Product Quantity for WooCommerce";
 
-$available = class_exists( 'Alg_WC_PQ' );
+$available = class_exists( 'Alg_WC_PQ' ) || class_exists( 'WPFMMSQ' );
 
 $tinvwl_integrations = is_array( $tinvwl_integrations ) ? $tinvwl_integrations : [];
 
@@ -46,16 +46,20 @@ if ( ! function_exists( 'tinv_wishlist_cart_quantity_alg_wc_pq' ) ) {
 	/**
 	 * Set description for meta All in One Product Quantity for WooCommerce
 	 *
-	 * @param int $qty product quantity.
+	 * @param int|float $qty Product quantity.
 	 * @param array $wl_product Wishlist product data.
 	 *
-	 * @return array
+	 * @return int|float
 	 */
 	function tinv_wishlist_cart_quantity_alg_wc_pq( $qty, $wl_product ) {
 
-		$qty = alg_wc_pq()->core->get_product_qty_min_max( $wl_product['product_id'], 0, 'min', $wl_product['variation_id'] );
+		$quantity_plugin = function_exists( 'wpfmmsq' ) ? wpfmmsq() : alg_wc_pq();
 
-		return $qty;
+		// Free supplies one when no quantity is chosen; retain its configured default.
+		$default_quantity = 1 == $qty ? $quantity_plugin->core->get_product_qty_default( $wl_product['product_id'] ) : $qty;
+		$minimum = $quantity_plugin->core->get_product_qty_min_max( $wl_product['product_id'], $default_quantity, 'min', $wl_product['variation_id'] );
+
+		return max( $qty, $minimum );
 	}
 
 	add_filter( 'tinvwl_wishlist_product_add_cart_qty', 'tinv_wishlist_cart_quantity_alg_wc_pq', 10, 2 );

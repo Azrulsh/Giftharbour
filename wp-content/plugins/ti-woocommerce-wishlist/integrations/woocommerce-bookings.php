@@ -4,7 +4,7 @@
  *
  * @name WooCommerce Bookings
  *
- * @version 1.15.5
+ * @version 3.13.0
  *
  * @slug woocommerce-bookings
  *
@@ -156,7 +156,7 @@ if (class_exists('WC_Bookings')) {
 				$booking_form = (version_compare(WC_BOOKINGS_VERSION, '1.15.0', '<')) ? new WC_Booking_Form($product) : new WC_Bookings_Cost_Calculation();
 				$cost = (version_compare(WC_BOOKINGS_VERSION, '1.15.0', '<')) ? $booking_form->calculate_booking_cost($wl_product['meta']) : $booking_form->calculate_booking_cost(wc_bookings_get_posted_data($wl_product['meta'], $product), $product);
 				if (is_wp_error($cost)) {
-					return '<p class="stock out-of-stock"><span><i class="ftinvwl ftinvwl-times"></i></span><span>' . $cost->get_error_message() . '</span></p>';
+					return '<p class="stock out-of-stock"><span><i class="ftinvwl ftinvwl-times"></i></span><span>' . wp_kses_post($cost->get_error_message()) . '</span></p>';
 				}
 			}
 
@@ -166,15 +166,13 @@ if (class_exists('WC_Bookings')) {
 		add_filter('tinvwl_wishlist_item_status', 'tinvwl_item_status_woocommerce_bookings', 10, 4);
 	}
 
-	add_filter('woocommerce_product_object_query_args', 'tinvwl_item_product_type_woocommerce_bookings');
+	add_filter('tinvwl_wishlist_product_query_args', 'tinvwl_item_product_type_woocommerce_bookings');
 
 	function tinvwl_item_product_type_woocommerce_bookings($args)
 	{
-		if (!is_array($args['type'])) {
-			$args['type'] = [$args['type']];
-		}
-
-		$args['type'][] = 'booking';
+		// Extend only wishlist product lookups; other callers keep their requested types.
+		$types = isset($args['type']) ? (array) $args['type'] : array_keys(wc_get_product_types());
+		$args['type'] = array_values(array_unique(array_merge($types, array('booking'))));
 
 		return $args;
 	}

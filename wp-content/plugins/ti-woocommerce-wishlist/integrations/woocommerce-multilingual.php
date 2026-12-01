@@ -4,7 +4,7 @@
  *
  * @name WooCommerce Multilingual
  *
- * @version 4.10.2
+ * @version 5.6.3
  *
  * @slug woocommerce-multilingual
  *

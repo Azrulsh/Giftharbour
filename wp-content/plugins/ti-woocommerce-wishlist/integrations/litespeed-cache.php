@@ -4,7 +4,7 @@
  *
  * @name LiteSpeed Cache
  *
- * @version 5.4
+ * @version 7.9.3
  *
  * @slug litespeed-cache
  *

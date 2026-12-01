@@ -4,7 +4,7 @@
  *
  * @name WooCommerce Product Bundles
  *
- * @version 6.15.1
+ * @version 8.5.17
  *
  * @slug woocommerce-product-bundles
  *
@@ -64,6 +64,66 @@ if ( ! function_exists( 'tinv_wishlist_metasupport_woocommerce_product_bundles' 
 	add_filter( 'tinvwl_wishlist_item_meta_post', 'tinv_wishlist_metasupport_woocommerce_product_bundles', 10, 2 );
 } // End if().
 
+/** Return null for an unconfigured catalog bundle, false for invalid saved choices, or resolved components. */
+function tinvwl_bundle_saved_components( $wl_product, $product ) {
+	if ( ! TInvWL_Product::can_read_product( $product ) ) { return false; }
+	$meta = $wl_product['meta'] ?? array();
+	$meta = is_string( $meta ) ? json_decode( $meta, true ) : $meta;
+	if ( ! is_array( $meta ) ) { return false; }
+	$prefix = apply_filters( 'woocommerce_product_bundle_field_prefix', '', $product->get_id() );
+	$items = $product->get_bundled_items();
+	if ( ! is_array( $items ) ) { return false; }
+	$configured = false;
+	foreach ( $meta as $key => $value ) {
+		if ( preg_match( '/^' . preg_quote( $prefix, '/' ) . 'bundle_(?:variation_id|quantity|selected_optional)_(\d+)$/D', $key ) ) { $configured = true; }
+		if ( preg_match( '/^' . preg_quote( $prefix, '/' ) . 'bundle_(?:variation_id|quantity|selected_optional)_(\d+)$/D', $key, $match ) && ! isset( $items[ $match[1] ] ) ) {
+			$quantity = $meta[ $prefix . 'bundle_quantity_' . $match[1] ] ?? 1;
+			if ( ! is_numeric( $quantity ) || 0.0 !== (float) $quantity ) { return false; }
+		}
+	}
+	$components = array();
+	$requires_selection = false;
+	foreach ( $items as $id => $item ) {
+		$quantity = $meta[ $prefix . 'bundle_quantity_' . $id ] ?? $item->get_quantity( 'default' );
+		if ( ! is_numeric( $quantity ) || ! is_finite( (float) $quantity ) || (float) $quantity < 0 ) { return false; }
+		if ( $item->is_optional() && ! array_key_exists( $prefix . 'bundle_selected_optional_' . $id, $meta ) ) { continue; }
+		$minimum = $item->get_quantity( 'min' );
+		$maximum = $item->get_quantity( 'max' );
+		if ( (float) $quantity < $minimum || ( $maximum && (float) $quantity > $maximum ) ) { return false; }
+		if ( 0.0 === (float) $quantity ) { continue; }
+		$base_id = filter_var( $item->get_product_id(), FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 1 ) ) );
+		if ( false === $base_id ) { return false; }
+		$base = wc_get_product( $base_id );
+		if ( ! TInvWL_Product::can_read_product( $base ) ) { return false; }
+		$selected = $meta[ $prefix . 'bundle_variation_id_' . $id ] ?? 0;
+		$selected = is_int( $selected ) || is_string( $selected ) ? filter_var( $selected, FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 0 ) ) ) : false;
+		if ( false === $selected ) { return false; }
+		$component = $selected ? wc_get_product( (int) $selected ) : $base;
+		if ( ! TInvWL_Product::can_read_product( $component ) ) { return false; }
+		if ( $selected && ( ! $component instanceof WC_Product_Variation || (int) $component->get_parent_id() !== (int) $item->get_product_id() ) ) { return false; }
+		if ( $component instanceof WC_Product_Variation && ! TInvWL_Product::can_read_product( wc_get_product( $component->get_parent_id() ) ) ) { return false; }
+		if ( $selected && is_callable( array( $item, 'has_filtered_variations' ) ) && $item->has_filtered_variations()
+			&& ! in_array( $selected, array_map( 'intval', (array) $item->get_filtered_variations() ), true ) ) { return false; }
+		if ( ! $selected && in_array( $base->get_type(), array( 'variable', 'variable-subscription' ), true ) ) {
+			if ( $configured ) { return false; }
+			$requires_selection = true;
+			continue;
+		}
+		$components[ $id ] = array( 'item' => $item, 'product' => $component, 'quantity' => (float) $quantity );
+	}
+	return $requires_selection ? null : $components;
+}
+
+function tinvwl_bundle_configuration_available( $available, $wl_product, $product ) {
+	return $available && ( ! $product->is_type( 'bundle' ) || is_array( tinvwl_bundle_saved_components( $wl_product, $product ) ) );
+}
+add_filter( 'tinvwl_wishlist_item_configuration_available', 'tinvwl_bundle_configuration_available', 10, 3 );
+add_filter( 'tinvwl_wishlist_product_configuration_valid', 'tinvwl_bundle_configuration_available', 10, 3 );
+function tinvwl_bundle_configuration_readable( $readable, $wl_product, $product ) {
+	return $readable && ( ! $product->is_type( 'bundle' ) || false !== tinvwl_bundle_saved_components( $wl_product, $product ) );
+}
+add_filter( 'tinvwl_wishlist_item_configuration_readable', 'tinvwl_bundle_configuration_readable', 10, 3 );
+
 if ( ! function_exists( 'tinvwl_row_woocommerce_product_bundles' ) ) {
 
 	/**
@@ -73,37 +133,20 @@ if ( ! function_exists( 'tinvwl_row_woocommerce_product_bundles' ) ) {
 	 * @param \WC_Product $product Woocommerce Product.
 	 * @param int $discount_extra possible discount on bundle row.
 	 */
-	function tinvwl_row_woocommerce_product_bundles( $wl_product, $product, $discount_extra = 0 ) {
+	function tinvwl_row_woocommerce_product_bundles( $wl_product, $product, $discount_extra = 0, $quantity_multiplier = 1 ) {
 		if ( is_object( $product ) && $product->is_type( 'bundle' ) ) {
 
-			$product_id    = WC_PB_Core_Compatibility::get_id( $product );
-			$bundled_items = $product->get_bundled_items();
-			if ( ! empty( $bundled_items ) ) {
-				foreach ( $bundled_items as $bundled_item_id => $bundled_item ) {
-
-					$bundled_item_variation_id_request_key = apply_filters( 'woocommerce_product_bundle_field_prefix', '', $product_id ) . 'bundle_variation_id_' . $bundled_item_id;
-					$bundled_variation_id                  = absint( isset( $wl_product['meta'][ $bundled_item_variation_id_request_key ] ) ? $wl_product['meta'][ $bundled_item_variation_id_request_key ] : 0 );
-					if ( ! empty( $bundled_variation_id ) ) {
-						$bundled_item->product = wc_get_product( $bundled_variation_id );
-					}
-
-					$is_optional = $bundled_item->is_optional();
-
-					$bundled_item_quantity_request_key = apply_filters( 'woocommerce_product_bundle_field_prefix', '', $product_id ) . 'bundle_quantity_' . $bundled_item_id;
-					$bundled_product_qty               = isset( $wl_product['meta'][ $bundled_item_quantity_request_key ] ) ? absint( $wl_product['meta'][ $bundled_item_quantity_request_key ] ) : $bundled_item->get_quantity();
-
-					if ( $is_optional ) {
-
-						/** Documented in method 'get_posted_bundle_configuration'. */
-						$bundled_item_selected_request_key = apply_filters( 'woocommerce_product_bundle_field_prefix', '', $product_id ) . 'bundle_selected_optional_' . $bundled_item_id;
-
-						if ( ! array_key_exists( $bundled_item_selected_request_key, $wl_product['meta'] ) ) {
-							$bundled_product_qty = 0;
-						}
-					}
-					if ( 0 === $bundled_product_qty || 'visible' != $bundled_item->cart_visibility ) {
-						continue;
-					}
+			$components = tinvwl_bundle_saved_components( $wl_product, $product );
+			if ( false === $components ) {
+				echo '<tr class="tinvwl-unavailable-configuration"><td colspan="20">' . esc_html__( 'Saved configuration is unavailable.', 'ti-woocommerce-wishlist' ) . '</td></tr>';
+				return;
+			}
+			if ( $components ) {
+				foreach ( $components as $component ) {
+					$bundled_item = clone $component['item'];
+					$bundled_item->product = $component['product'];
+					$bundled_product_qty = $component['quantity'] * $quantity_multiplier;
+					if ( ! $bundled_item->is_visible( 'cart' ) ) { continue; }
 
 					$product_url   = $bundled_item->product->get_permalink();
 					$product_image = $bundled_item->product->get_image();
@@ -113,10 +156,11 @@ if ( ! function_exists( 'tinvwl_row_woocommerce_product_bundles' ) ) {
 					) ) ? $bundled_item->get_name() : $bundled_item->get_title() : $bundled_item->get_raw_title();
 
 					$product_price     = $bundled_item->product->get_price_html();
-					$product_price_raw = $bundled_item->product->get_regular_price();
-					$discount          = $bundled_item->get_discount();
-					$discount          = empty( $discount ) ? $discount_extra : ( 100 - $discount ) / $discount_extra + $discount;
-					$product_price     = empty( $discount ) ? $product_price : wc_price( WC_PB_Product_Prices::get_discounted_price( $product_price_raw, $discount ) );
+					$product_price_raw = $bundled_item->is_discount_allowed_on_sale_price() ? $bundled_item->product->get_price() : $bundled_item->product->get_regular_price();
+					$discount          = (float) $bundled_item->get_discount();
+					// Match Product Bundles' composition of item and component discounts.
+					$discount          = $discount + (float) $discount_extra - $discount * (float) $discount_extra / 100;
+					$product_price     = empty( $discount ) ? $product_price : wc_price( wc_get_price_to_display( $bundled_item->product, array( 'price' => WC_PB_Product_Prices::get_discounted_price( $product_price_raw, $discount ), 'qty' => 1 ) ) );
 
 					if ( $bundled_item->product->is_visible() ) {
 						$product_image = sprintf( '<a href="%s">%s</a>', esc_url( $product_url ), $product_image );
@@ -145,7 +189,9 @@ if ( ! function_exists( 'tinvwl_row_woocommerce_product_bundles' ) ) {
 					if ( tinv_get_option( 'product_table', 'colm_stock' ) ) {
 						$row_string .= '<td class="product-stock">%4$s</td>';
 					}
-
+					if ( tinv_get_option( 'product_table', 'colm_quantity' ) ) {
+						$row_string .= '<td class="product-quantity">&nbsp;</td>';
+					}
 					if ( tinv_get_option( 'product_table', 'add_to_cart' ) ) {
 						$row_string .= '<td class="product-action">&nbsp;</td>';
 					}
@@ -159,6 +205,33 @@ if ( ! function_exists( 'tinvwl_row_woocommerce_product_bundles' ) ) {
 
 	add_action( 'tinvwl_wishlist_row_after', 'tinvwl_row_woocommerce_product_bundles', 10, 2 );
 } // End if().
+
+/** Keep configured prices in raw WooCommerce units; display each taxable component separately. */
+function tinvwl_bundle_configured_price( $row, $product, $display = false, $quantity = 1, $discount = 0 ) {
+	$components = tinvwl_bundle_saved_components( $row, $product );
+	if ( ! is_array( $components ) ) { return NAN; }
+	$base = (float) $product->get_price();
+	if ( $discount ) { $base = round( $base * ( 100 - $discount ) / 100, wc_cp_price_num_decimals( 'extended' ) ); }
+	$total = $display ? wc_get_price_to_display( $product, array( 'price' => $base, 'qty' => $quantity ) ) : $base * $quantity;
+	foreach ( $components as $component ) {
+		if ( ! $component['item']->is_priced_individually() ) { continue; }
+		$price = (float) $component['item']->get_raw_price( $component['product'] );
+		if ( $discount ) { $price = round( $price * ( 100 - $discount ) / 100, wc_cp_price_num_decimals( 'extended' ) ); }
+		$qty = $component['quantity'] * $quantity;
+		$total += $display ? wc_get_price_to_display( $component['product'], array( 'price' => $price, 'qty' => $qty ) ) : $price * $qty;
+	}
+	return $total;
+}
+
+function tinvwl_bundle_display_subtotal( $subtotal, $row, $product ) {
+	if ( $product->is_type( 'bundle' ) && is_array( tinvwl_bundle_saved_components( $row, $product ) ) ) {
+		$raw = tinvwl_bundle_configured_price( $row, $product );
+		$assumed = wc_get_price_to_display( $product, array( 'price' => $raw, 'qty' => $row['quantity'] ) );
+		return $subtotal - $assumed + tinvwl_bundle_configured_price( $row, $product, true, $row['quantity'] );
+	}
+	return $subtotal;
+}
+add_filter( 'tinvwl_wishlist_item_display_subtotal', 'tinvwl_bundle_display_subtotal', 10, 3 );
 
 if ( ! function_exists( 'tinvwl_item_price_woocommerce_product_bundles' ) ) {
 
@@ -174,60 +247,15 @@ if ( ! function_exists( 'tinvwl_item_price_woocommerce_product_bundles' ) ) {
 	function tinvwl_item_price_woocommerce_product_bundles( $price, $wl_product, $product, $raw = false ) {
 		if ( is_object( $product ) && $product->is_type( 'bundle' ) ) {
 
-			$bundle_price  = $product->get_price();
-			$product_id    = WC_PB_Core_Compatibility::get_id( $product );
-			$bundled_items = $product->get_bundled_items();
-
-			if ( ! empty( $bundled_items ) ) {
-
-				$bundled_items_price = 0.0;
-
-				foreach ( $bundled_items as $bundled_item_id => $bundled_item ) {
-
-					$bundled_item_variation_id_request_key = apply_filters( 'woocommerce_product_bundle_field_prefix', '', $product_id ) . 'bundle_variation_id_' . $bundled_item_id;
-					$bundled_variation_id                  = absint( isset( $wl_product['meta'][ $bundled_item_variation_id_request_key ] ) ? $wl_product['meta'][ $bundled_item_variation_id_request_key ] : 0 );
-					if ( ! empty( $bundled_variation_id ) ) {
-						$_bundled_product = wc_get_product( $bundled_variation_id );
-					} else {
-						$_bundled_product = $bundled_item->product;
-					}
-
-					$is_optional = $bundled_item->is_optional();
-
-					$bundled_item_quantity_request_key = apply_filters( 'woocommerce_product_bundle_field_prefix', '', $product_id ) . 'bundle_quantity_' . $bundled_item_id;
-					$bundled_product_qty               = isset( $wl_product['meta'][ $bundled_item_quantity_request_key ] ) ? absint( $wl_product['meta'][ $bundled_item_quantity_request_key ] ) : $bundled_item->get_quantity();
-
-					if ( $is_optional ) {
-
-						/** Documented in method 'get_posted_bundle_configuration'. */
-						$bundled_item_selected_request_key = apply_filters( 'woocommerce_product_bundle_field_prefix', '', $product_id ) . 'bundle_selected_optional_' . $bundled_item_id;
-
-						if ( ! array_key_exists( $bundled_item_selected_request_key, $wl_product['meta'] ) ) {
-							$bundled_product_qty = 0;
-						}
-					}
-
-					if ( $bundled_item->is_priced_individually() ) {
-						$product_price = $_bundled_product->get_price();
-
-						$discount      = $bundled_item->get_discount();
-						$product_price = empty( $discount ) ? $product_price : WC_PB_Product_Prices::get_discounted_price( $product_price, $discount );
-
-						$bundled_item_price = (double) $product_price * (int) $bundled_product_qty;
-
-						$bundled_items_price += (double) $bundled_item_price;
-					}
-
-				} // End foreach().
-				$price = (double) $bundle_price + $bundled_items_price;
-				if ( ! $raw ) {
-					$price = apply_filters( 'woocommerce_get_price_html', wc_price( $price ), $product );
-				}
-			} // End if().
+			$components = tinvwl_bundle_saved_components( $wl_product, $product );
+			if ( false === $components || ! apply_filters( 'tinvwl_wishlist_item_configuration_readable', true, $wl_product, $product ) ) { return $raw ? NAN : __( 'Unavailable', 'ti-woocommerce-wishlist' ); }
+			if ( null === $components ) { return $price; }
+			$amount = tinvwl_bundle_configured_price( $wl_product, $product, ! $raw );
+			return $raw ? $amount : apply_filters( 'woocommerce_get_price_html', wc_price( $amount ), $product );
 		} // End if().
 
 		return $price;
 	}
 
-	add_filter( 'tinvwl_wishlist_item_price', 'tinvwl_item_price_woocommerce_product_bundles', 10, 3 );
+	add_filter( 'tinvwl_wishlist_item_price', 'tinvwl_item_price_woocommerce_product_bundles', 10, 4 );
 } // End if().

@@ -4,7 +4,7 @@
  *
  * @name WooCommerce Product Add-Ons Ultimate
  *
- * @version 3.9.4
+ * @version 4.3.14
  *
  * @slug product-extras-for-woocommerce
  *
@@ -41,19 +41,40 @@ if ( ! $available ) {
 	return;
 }
 
+/** Selection fields have containers; a text field that looks like JSON remains literal text. */
+function tinvwl_pewc_value( $value, $field ) {
+	if ( ! in_array( $field['field_type'] ?? '', array( 'radio', 'image_swatch', 'checkbox_group', 'upload' ), true ) ) { return $value; }
+	foreach ( $field['field_options'] ?? array() as $option ) {
+		if ( is_string( $value ) && ( ( $option['value'] ?? null ) === $value || ( $option['key'] ?? null ) === $value ) ) { return array( $value ); }
+	}
+	if ( is_string( $value ) ) { $decoded = json_decode( $value, true ); if ( is_array( $decoded ) ) { $value = $decoded; } }
+	return is_array( $value ) ? array_values( $value ) : array( $value );
+}
+
+function tinvwl_pewc_prepare_request( $meta, $row ) {
+	foreach ( (array) pewc_get_extra_fields( $row['product_id'] ) as $group ) {
+		foreach ( $group['items'] ?? array() as $field ) {
+			if ( isset( $field['id'] ) && array_key_exists( $field['id'], $meta ) ) { $meta[ $field['id'] ] = tinvwl_pewc_value( $meta[ $field['id'] ], $field ); }
+		}
+	}
+	return $meta;
+}
+add_filter( 'tinvwl_addproduct_tocart_prepare_meta', 'tinvwl_pewc_prepare_request', 10, 2 );
+
 if ( ! function_exists( 'tinv_wishlist_item_meta_pewc' ) ) {
 
 	/**
 	 * Set description for meta WooCommerce Product Add-Ons Ultimate
 	 *
-	 * @param array $meta Meta array.
-	 * @param array $wl_product Wishlist Product.
-	 * @param \WC_Product $product Woocommerce Product.
+	 * @param array $item_data Display metadata.
+	 * @param int $product_id Product ID.
+	 * @param int $variation_id Variation ID.
+	 * @param array $form_meta Original saved field values.
 	 *
 	 * @return array
 	 */
 
-	function tinv_wishlist_item_meta_pewc( $item_data, $product_id, $variation_id ) {
+	function tinv_wishlist_item_meta_pewc( $item_data, $product_id, $variation_id, $form_meta = array() ) {
 
 		if ( defined( 'PEWC_FILE' ) ) {
 			// Check for product_extra groups
@@ -63,7 +84,7 @@ if ( ! function_exists( 'tinv_wishlist_item_meta_pewc' ) ) {
 			$posted_data = array();
 
 			foreach ( $item_data as $values ) {
-				$posted_data[ $values['key'] ] = $values['display'];
+				$posted_data[ $values['key'] ] = array_key_exists( $values['key'], $form_meta ) ? $form_meta[ $values['key'] ] : $values['display'];
 			}
 
 			if ( $product_extra_groups ) {
@@ -113,13 +134,8 @@ if ( ! function_exists( 'tinv_wishlist_item_meta_pewc' ) ) {
 
 									} else {
 
-										/**
-										 * Removed in 3.7.1 because tax was getting doubled
-										 */
-										// $product_id = $cart_item['data']->get_id();
-										// $product = wc_get_product( $product_id );
-										// $price = pewc_maybe_include_tax( $product, $item['price'] );
-										$price = ' ' . wc_price( $item['field_price'] );
+										// These are raw field settings, rather than the vendor's display-priced cart metadata.
+										$price = ' ' . wc_price( pewc_maybe_include_tax( wc_get_product( $variation_id ?: $product_id ), $item['field_price'] ) );
 
 									}
 
@@ -134,18 +150,33 @@ if ( ! function_exists( 'tinv_wishlist_item_meta_pewc' ) ) {
 								$item['label'] = ! empty( $item['field_label'] ) ? sanitize_text_field( $item['field_label'] ) : '';
 
 								$value = ( isset( $item_data[ $item['id'] ] ) && isset( $item_data[ $item['id'] ]['display'] ) ) ? $item_data[ $item['id'] ]['display'] : '';
-
-								if ( $item['field_type'] == 'textarea' ) {
-									$value = sanitize_textarea_field( stripslashes( $value ) );
-								} else if ( in_array( $item['field_type'], array(
-									'image_swatch',
-									'radio',
-									'upload'
-								) ) ) {
-									$value = isset( $value[0] ) ? wp_kses_post( stripslashes( $value[0] ) ) : '';
-								} else {
-									$value = sanitize_text_field( stripslashes( $value ) );
+								if ( isset( $item_data[ $item['id'] ] ) && array_key_exists( $item['id'], $form_meta ) ) {
+									$value = $form_meta[ $item['id'] ];
 								}
+
+								$value = tinvwl_pewc_value( $value, $item );
+								$selections = is_array( $value ) ? $value : array( $value );
+								$values     = array();
+								foreach ( $selections as $selection ) {
+									if ( ! is_scalar( $selection ) ) {
+										continue;
+									}
+									foreach ( isset( $item['field_options'] ) ? $item['field_options'] : array() as $option ) {
+										if ( isset( $option['key'], $option['value'] ) && (string) $option['key'] === (string) $selection ) {
+											$selection = $option['value'];
+											break;
+										}
+									}
+									// Saved metadata is already unslashed; preserve literal backslashes.
+									if ( $item['field_type'] == 'textarea' ) {
+										$values[] = sanitize_textarea_field( (string) $selection );
+									} else if ( in_array( $item['field_type'], array( 'image_swatch', 'radio', 'upload' ), true ) ) {
+										$values[] = wp_kses_post( (string) $selection );
+									} else {
+										$values[] = sanitize_text_field( (string) $selection );
+									}
+								}
+								$value = implode( ' | ', $values );
 
 								$item['value'] = $value;
 
@@ -165,7 +196,7 @@ if ( ! function_exists( 'tinv_wishlist_item_meta_pewc' ) ) {
 									);
 								} else if ( $item['field_type'] == 'checkbox_group' ) {
 
-									$display = str_replace( ' | ', '<br>', $item['value'] );
+									$display = $item['value'];
 									if ( pewc_show_field_prices_in_cart( $item ) ) {
 										$display .= '<span class="pewc-price pewc-cart-item-price">' . sanitize_text_field( $price ) . '</span>';
 									}
@@ -215,7 +246,25 @@ if ( ! function_exists( 'tinv_wishlist_item_meta_pewc' ) ) {
 		return $item_data;
 	}
 
-	add_filter( 'tinvwl_wishlist_item_meta_post', 'tinv_wishlist_item_meta_pewc', 10, 3 );
+	add_filter( 'tinvwl_wishlist_item_meta_post', 'tinv_wishlist_item_meta_pewc', 10, 4 );
+}
+
+if ( ! function_exists( 'tinvwl_prepare_cart_data_pewc' ) ) {
+	/** Let native PEWC build cart identity from configured fields in the prepared request. */
+	function tinvwl_prepare_cart_data_pewc( $meta, $product ) {
+		if ( empty( $product['product_id'] ) ) {
+			return $meta;
+		}
+		foreach ( (array) pewc_get_extra_fields( $product['product_id'] ) as $group ) {
+			foreach ( isset( $group['items'] ) ? $group['items'] : array() as $item ) {
+				if ( ! empty( $item['id'] ) ) {
+					unset( $meta[ $item['id'] ] );
+				}
+			}
+		}
+		return $meta;
+	}
+	add_filter( 'tinvwl_addproduct_tocart_prepare_cart_data', 'tinvwl_prepare_cart_data_pewc', 10, 2 );
 }
 
 if ( ! function_exists( 'tinvwl_item_price_pewc' ) ) {
@@ -229,12 +278,14 @@ if ( ! function_exists( 'tinvwl_item_price_pewc' ) ) {
 	 *
 	 * @return string
 	 */
-	function tinvwl_item_price_pewc( $price, $wl_product, $product ) {
+	function tinvwl_item_price_pewc( $price, $wl_product, $product, $raw = false ) {
 
 		if ( defined( 'PEWC_FILE' ) ) {
 
 			$product_price = $product->get_price();
-			$product_id    = $product->get_id();
+			$product_id    = $product->is_type( 'variation' ) ? $product->get_parent_id() : $product->get_id();
+			$variation_id  = $product->is_type( 'variation' ) ? $product->get_id() : 0;
+			$quantity      = isset( $wl_product['quantity'] ) ? (float) $wl_product['quantity'] : 1;
 			$extra_price   = 0;
 
 			$product_extra_groups = pewc_get_extra_fields( $product_id );
@@ -258,7 +309,7 @@ if ( ! function_exists( 'tinvwl_item_price_pewc' ) ) {
 
 								$id    = $item['id'];
 								$price = 0;
-								$value = isset( $wl_product['meta'][ $id ] ) ? $wl_product['meta'][ $id ] : '';
+								$value = tinvwl_pewc_value( $wl_product['meta'][ $id ] ?? '', $item );
 
 
 								// If an extra is flat rate, it's not charged per product
@@ -268,20 +319,20 @@ if ( ! function_exists( 'tinvwl_item_price_pewc' ) ) {
 								$is_percentage = ! empty( $item['field_percentage'] ) ? true : false;
 
 								// Only add item if it's visible
-								if ( ! empty( $wl_product['meta'][ $id ] ) ) {
+								if ( ! empty( $wl_product['meta'][ $id ] ) || 0 === $value || '0' === $value ) {
+									// The vendor visibility helper needs a live cart; preserve no-cart export/cron pricing.
+									if ( WC()->cart instanceof WC_Cart && ! pewc_get_conditional_field_visibility( $id, $item, $group['items'], $product_id, $wl_product['meta'], $variation_id, array(), $quantity, $group_id, $group ) ) {
+										continue;
+									}
 
 									$field_price = pewc_get_field_price( $item, $product );
 
 									// Add the value of the field (not including the value of options)
-									if ( ! $is_flat_rate ) {
-										$price = floatval( $field_price );
-									}
+									$price = floatval( $field_price );
 
 									// Check for Name Your Price
-									if ( $field_type == 'name_price' ) {
-										if ( ! $is_flat_rate ) {
-											$price = $value;
-										}
+									if ( $field_type == 'name_price' && empty( $item['multiply'] ) ) {
+										$price = $value;
 									}
 
 									// Check for Calculation fields
@@ -289,9 +340,7 @@ if ( ! function_exists( 'tinvwl_item_price_pewc' ) ) {
 
 										if ( isset( $item['formula_action'] ) && $item['formula_action'] == 'cost' ) {
 
-											if ( ! $is_flat_rate ) {
-												$price = $value;
-											}
+											$price = $value;
 
 										}
 
@@ -305,24 +354,18 @@ if ( ! function_exists( 'tinvwl_item_price_pewc' ) ) {
 											$str_length -= absint( $item['field_freechars'] );
 											$str_length = max( 0, $str_length );
 										}
-										if ( ! $is_flat_rate ) {
-											$price = $str_length * $price;
-										}
+										$price = $str_length * $price;
 									}
 
 									// Calculate price for multiply fields
 									if ( ! empty( $item['multiply'] ) && ( $field_type == 'number' || $field_type == 'name_price' ) ) {
-										if ( ! $is_flat_rate ) {
-											$price = $value * $price;
-										}
+										$price = $value * $price;
 									}
 
 									// Calculate price for percentage fields
 									if ( $is_percentage && $field_type != 'calculation' ) {
-										if ( ! $is_flat_rate ) {
-											$price = pewc_calculate_percentage_price( $field_price, $product );
+										$price = pewc_calculate_percentage_price( $field_price, $product );
 											// $price = $value * $price;
-										}
 									}
 
 									// Filtered by Bookings to include per unit cost for extras
@@ -352,11 +395,9 @@ if ( ! function_exists( 'tinvwl_item_price_pewc' ) ) {
 														$option_price = pewc_calculate_percentage_price( $option_price, $product );
 													}
 
-													if ( ! $is_flat_rate ) {
-														$price                   += floatval( $option_price );
+													$price                   += floatval( $option_price );
 														$option_price            = pewc_maybe_include_tax( $product, $option_price );
 														$checkbox_group_values[] = $show_option_prices_in_cart === true ? $option['value'] . ' (' . wc_price( $option_price ) . ')' : $option['value'];
-													}
 												}
 
 											} else if ( ! empty( $option['price'] ) && $option['value'] == $option_value ) {
@@ -365,10 +406,8 @@ if ( ! function_exists( 'tinvwl_item_price_pewc' ) ) {
 													$option_price = pewc_calculate_percentage_price( $option_price, $product );
 												}
 
-												if ( ! $is_flat_rate ) {
-													$price += floatval( $option_price );
+												$price += floatval( $option_price );
 													break;
-												}
 											}
 
 										}
@@ -379,25 +418,21 @@ if ( ! function_exists( 'tinvwl_item_price_pewc' ) ) {
 									// Filter the price of the product extra
 									$price = apply_filters( 'pewc_add_cart_item_data_price', $price, $item, $product_id );
 
-									$extra_price += floatval( $price );
+									$extra_price += $is_flat_rate ? floatval( $price ) / ( $quantity > 0 ? $quantity : 1 ) : floatval( $price );
 								}
 							}
 						}
 
-						// Ensure price can't be less than 0
-						$new_price = floatval( $product_price ) + floatval( $extra_price );
-						if ( $new_price < 0 ) {
-							$new_price = 0;
-						}
-
-						return wc_price( $new_price );
 					}
 				}
+				// Calculate the unit price after every group has contributed.
+				$new_price = max( 0, floatval( $product_price ) + floatval( $extra_price ) );
+				return $raw ? $new_price : wc_price( wc_get_price_to_display( $product, array( 'price' => $new_price, 'qty' => 1 ) ) );
 			}
 		}
 
 		return $price;
 	}
 
-	add_filter( 'tinvwl_wishlist_item_price', 'tinvwl_item_price_pewc', 10, 3 );
+	add_filter( 'tinvwl_wishlist_item_price', 'tinvwl_item_price_pewc', 10, 4 );
 } // End if().
