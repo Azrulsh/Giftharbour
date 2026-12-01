@@ -3,15 +3,19 @@
  * Plugin Name:         Ocean Extra
  * Plugin URI:          https://oceanwp.org/extension/ocean-extra/
  * Description:         Add extra features and flexibility to your OceanWP theme for a turbocharged premium experience and full control over every aspect of your website.
- * Version:             2.2.3
+ * Version:             2.6.5
  * Author:              OceanWP
  * Author URI:          https://oceanwp.org/
- * Requires at least:   5.6
- * Tested up to:        6.4.1
+ * Requires at least:   5.9
+ * Tested up to:        7.1
+ * OceanWP requires at least: 4.2.2
  * Text Domain: ocean-extra
  * Domain Path: /languages
+ * License:             GPLv2 or later
+ * License URI:         https://www.gnu.org/licenses/gpl-2.0.html
  *
  * @package Ocean_Extra
+ * @copyright Copyright (C) 2016-2026, Ocean Extra by OceanWP LLC - https://oceanwp.org
  * @category Core
  * @author OceanWP
  */
@@ -87,6 +91,14 @@ final class Ocean_Extra {
 	 */
 	public $plugin_path;
 
+	/**
+	 * The plugin data.
+	 *
+	 * @var     array
+	 * @access  public
+	 */
+	public $plugin_data;
+
 	// Admin - Start
 	/**
 	 * The admin object.
@@ -108,7 +120,8 @@ final class Ocean_Extra {
 		$this->token       = 'ocean-extra';
 		$this->plugin_url  = plugin_dir_url( __FILE__ );
 		$this->plugin_path = plugin_dir_path( __FILE__ );
-		$this->version     = '2.2.3';
+		$this->plugin_data = get_file_data( __FILE__, array( 'Version' => 'Version' ), false );
+		$this->version     = $this->plugin_data['Version'];
 
 		define( 'OE_URL', $this->plugin_url );
 		define( 'OE_PATH', $this->plugin_path );
@@ -124,10 +137,11 @@ final class Ocean_Extra {
 
 		register_activation_hook( __FILE__, array( $this, 'install' ) );
 
-		add_action( 'init', array( $this, 'load_plugin_textdomain' ) );
-
 		// Setup all the things
 		add_action( 'init', array( $this, 'setup' ) );
+
+		// Log version when plugin loaded.
+		add_action( 'plugins_loaded',array( $this, 'oe_log_options' ) );
 
 		add_filter('register_post_type_args', array( $this, 'oe_custom_field_support_metabox' ), 10, 2 );
 
@@ -146,8 +160,11 @@ final class Ocean_Extra {
 			}
 			$required_theme_version = '3.3.3';
 
+			include_once $this->plugin_path . '/includes/update-message.php';
 
-			require_once OE_PATH . '/includes/panel/theme-panel.php';
+			if ( file_exists( OE_PATH . '/includes/panel/theme-panel.php' ) ) {
+				require_once OE_PATH . '/includes/panel/theme-panel.php';
+			}
 
 			$oe_library_active_status = get_option( 'oe_library_active_status', 'yes' );
 			if( $oe_library_active_status == 'yes' ) {
@@ -155,10 +172,9 @@ final class Ocean_Extra {
 			}
 			require_once OE_PATH . '/includes/panel/library-shortcode.php';
 			require_once OE_PATH . '/includes/menu-icons/menu-icons.php';
-			// require_once OE_PATH . '/includes/wizard/wizard.php';
+			require_once OE_PATH . '/includes/onboarding/start.php';
 
 			require_once OE_PATH . '/includes/themepanel/theme-panel.php';
-
 
 			if ( ! empty( $current_theme_version ) && ! empty( $required_theme_version ) && version_compare( $current_theme_version, $required_theme_version , '>' ) ) {
 				require_once OE_PATH . '/includes/compatibility/ocean.php';
@@ -210,16 +226,6 @@ final class Ocean_Extra {
 		return self::$_instance;
 	} // End instance()
 
-	/**
-	 * Load the localisation file.
-	 *
-	 * @access  public
-	 * @since   1.0.0
-	 * @return  void
-	 */
-	public function load_plugin_textdomain() {
-		load_plugin_textdomain( 'ocean-extra', false, dirname( plugin_basename( __FILE__ ) ) . '/languages' );
-	}
 
 	/**
 	 * Cloning is forbidden.
@@ -227,7 +233,7 @@ final class Ocean_Extra {
 	 * @since 1.0.0
 	 */
 	public function __clone() {
-		_doing_it_wrong( __FUNCTION__, __( 'Cheatin&#8217; huh?' ), '1.0.0' );
+		_doing_it_wrong( __FUNCTION__, __( 'Cheatin&#8217; huh?', 'ocean-extra' ), '1.0.0' );
 	}
 
 	/**
@@ -236,7 +242,7 @@ final class Ocean_Extra {
 	 * @since 1.0.0
 	 */
 	public function __wakeup() {
-		_doing_it_wrong( __FUNCTION__, __( 'Cheatin&#8217; huh?' ), '1.0.0' );
+		_doing_it_wrong( __FUNCTION__, __( 'Cheatin&#8217; huh?', 'ocean-extra' ), '1.0.0' );
 	}
 
 	/**
@@ -249,6 +255,18 @@ final class Ocean_Extra {
 	 */
 	public function install() {
 		$this->_log_version_number();
+		$this->_log_installed_version_number();
+	}
+
+	/**
+	 * Log Installed version.
+	 *
+	 * @access  public
+	 * @since   2.4.7
+	 * @return  void
+	 */
+	public function oe_log_options() {
+		$this->_log_installed_version_number();
 	}
 
 	/**
@@ -261,6 +279,22 @@ final class Ocean_Extra {
 	private function _log_version_number() {
 		// Log the version number.
 		update_option( $this->token . '-version', $this->version );
+	}
+
+	/**
+	 * Log the plugin version number.
+	 *
+	 * @access  private
+	 * @since   2.4.7
+	 * @return  void
+	 */
+	private function _log_installed_version_number() {
+
+		$option_name = $this->token . '-installed-version';
+
+		if (! get_option( $option_name ) ) {
+			update_option( $option_name, $this->version );
+		}
 	}
 
 	/**
@@ -295,6 +329,50 @@ final class Ocean_Extra {
 			return;
 
 		}
+	}
+
+	/**
+	 * Return post id
+	 *
+	 * @since 2.2.8
+	 * @return string Post id.
+	 */
+	public static function oe_post_id() {
+
+		if ( function_exists( 'oceanwp_post_id' ) ) {
+			return oceanwp_post_id();
+		} else {
+			// Default value.
+			$id = '';
+
+			// If singular get_the_ID.
+			if ( is_singular() ) {
+				$id = get_the_ID();
+			}
+
+			// Get ID of WooCommerce product archive.
+			elseif ( OCEANWP_WOOCOMMERCE_ACTIVE && is_shop() ) {
+				$shop_id = wc_get_page_id( 'shop' );
+				if ( isset( $shop_id ) ) {
+					$id = $shop_id;
+				}
+			}
+
+			// Posts page.
+			elseif ( is_home() && $page_for_posts = get_option( 'page_for_posts' ) ) {
+				$id = $page_for_posts;
+			}
+
+			// Apply filters.
+			$id = apply_filters( 'ocean_post_id', $id );
+
+			// Sanitize.
+			$id = $id ? $id : '';
+
+			// Return ID.
+			return $id;
+		}
+
 	}
 
 	/**
@@ -401,6 +479,7 @@ final class Ocean_Extra {
 		$theme = wp_get_theme();
 
 		if ( 'OceanWP' == $theme->name || 'oceanwp' == $theme->template ) {
+			require_once OE_PATH . '/includes/utils.php';
 			require_once OE_PATH . '/includes/metabox/butterbean/butterbean.php';
 			require_once OE_PATH . '/includes/metabox/metabox.php';
 			require_once OE_PATH . '/includes/post-settings/post-settings.php';
@@ -412,8 +491,10 @@ final class Ocean_Extra {
 			require_once OE_PATH . '/includes/panel/notice.php';
 			require_once OE_PATH . '/includes/walker.php';
 			require_once OE_PATH . '/includes/ocean-extra-strings.php';
+			require_once OE_PATH . '/includes/mautic.php';
 			require_once OE_PATH . '/includes/dashboard.php';
-			require_once OE_PATH . '/includes/panel/demos.php';
+			// require_once OE_PATH . '/includes/panel/demos.php';
+			require_once OE_PATH . '/includes/plugins-tab.php';
 			$oe_notification_active_status = get_option( 'oe_notification_active_status', 'no' );
 			if( $oe_notification_active_status == 'no' ) {
 				require_once OE_PATH . '/includes/admin-bar/admin-bar.php';
@@ -421,6 +502,7 @@ final class Ocean_Extra {
 			}
 			require_once OE_PATH . '/includes/adobe-font.php';
 			require_once OE_PATH . '/includes/preloader/customizer.php';
+			require_once OE_PATH . '/includes/customizer/customizer.php';
 
 			add_action( 'wp_enqueue_scripts', array( $this, 'scripts' ), 999 );
 		}
@@ -567,13 +649,19 @@ final class Ocean_Extra {
 			$output .= self::opengraph_tag( 'property', 'og:description', trim( $description ) );
 		}
 
-		if ( has_post_thumbnail( oceanwp_post_id() ) && true == $has_img ) {
+		if ( has_post_thumbnail( self::oe_post_id() ) && true == $has_img ) {
 			$output .= self::opengraph_tag( 'property', 'og:image', trim( $image ) );
 			$output .= self::opengraph_tag( 'property', 'og:image:width', absint( $get_image[1] ) );
 			$output .= self::opengraph_tag( 'property', 'og:image:height', absint( $get_image[2] ) );
 		}
 
-		$output .= self::opengraph_tag( 'property', 'og:url', trim( ocean_get_opengraph_url() ) );
+		$opengraph_url = ocean_get_opengraph_url();
+
+		// Avoid empty og:url tag generation.
+		if ( '' !== $opengraph_url ) {
+			$output .= self::opengraph_tag( 'property', 'og:url', $opengraph_url );
+		}
+
 		$output .= self::opengraph_tag( 'property', 'og:site_name', trim( get_bloginfo( 'name' ) ) );
 
 		if ( is_singular() && ! is_front_page() ) {
@@ -682,7 +770,14 @@ if ( ! function_exists( 'ocean_get_opengraph_url' ) ) {
 				$url = get_author_posts_url( get_query_var( 'author' ), get_query_var( 'author_name' ) );
 			} else if ( is_tax() || is_tag() || is_category() ) {
 				$term = get_queried_object();
-				$url = get_term_link( $term, $term->taxonomy );
+
+				if ( $term instanceof WP_Term ) {
+					$term_link = get_term_link( $term );
+
+					if ( ! is_wp_error( $term_link ) ) {
+						$url = $term_link;
+					}
+				}
 			} else if ( is_search() ) {
 				$url = get_search_link();
 			} else if ( is_front_page() ) {
@@ -709,6 +804,10 @@ if ( ! function_exists( 'ocean_get_opengraph_url' ) ) {
 		}
 
 		$url = apply_filters( 'ocean_seo_opengraph_tag_url', $url );
+
+		if ( is_wp_error( $url ) || ! is_string( $url ) ) {
+			return '';
+		}
 
 		return esc_url( $url );
 	}
@@ -759,6 +858,27 @@ function theme_version() {
 	// Return theme version.
 	return $theme->get( 'Version' );
 
+}
+
+function oe_get_theme_version() {
+
+	$theme = wp_get_theme();
+
+	$current_theme_version = '';
+
+	if ( 'OceanWP' == $theme->name || 'oceanwp' == $theme->template ) {
+
+		if ( get_template_directory() == get_stylesheet_directory() ) {
+			$current_theme_version  = $theme->get( 'Version' );
+		} else {
+			$parent = $theme->parent();
+			if ( ! empty( $parent) ) {
+				$current_theme_version = $parent->Version;
+			}
+		}
+	}
+
+	return $current_theme_version;
 }
 
 /**

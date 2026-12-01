@@ -28,75 +28,132 @@ if ( ! class_exists( 'OceanWP_Library_Shortcode' ) ) {
 		 */
 		public function library_shortcode( $atts, $content = null ) {
 
-			// Attributes
-			$atts = shortcode_atts( array(
-				'id' => '',
-			), $atts, 'oceanwp_library' );
+			static $rendering_ids = array();
+
+			// Attributes.
+			$atts = shortcode_atts(
+				array(
+					'id' => '',
+				),
+				$atts,
+				'oceanwp_library'
+			);
+
+			$id = absint( $atts['id'] );
+
+			if ( ! $id ) {
+				return '';
+			}
+
+			$owp_post_type   = get_post_type( $id );
+			$owp_post_status = get_post_status( $id );
+
+			if (
+				'oceanwp_library' !== $owp_post_type
+				|| 'publish' !== $owp_post_status
+			) {
+				return '';
+			}
+
+			/**
+			 * Prevent direct or indirect recursive rendering.
+			 *
+			 * Examples:
+			 * Library A -> Library A
+			 * Library A -> Library B -> Library A
+			 */
+			if ( isset( $rendering_ids[ $id ] ) ) {
+				return '';
+			}
+
+			$rendering_ids[ $id ] = true;
 
 			ob_start();
 
-			if ( $atts[ 'id' ] ) {
+			// Check if the template is created with Elementor.
+			$elementor = get_post_meta(
+				$id,
+				'_elementor_edit_mode',
+				true
+			);
 
-				$owp_post_type = get_post_type( intval( $atts[ 'id' ] ) );
-				$owp_post_status = get_post_status( intval( $atts[ 'id' ] ) );
+			// If Elementor.
+			if ( class_exists( 'Elementor\Plugin' ) && $elementor ) {
 
-				if ( $owp_post_type !== 'oceanwp_library' || $owp_post_status !== 'publish' ) {
-					return;
-				}
+				echo Elementor\Plugin::instance()
+					->frontend
+					->get_builder_content_for_display( $id );
 
-				// Check if the template is created with Elementor
-				$elementor  = get_post_meta( $atts[ 'id' ], '_elementor_edit_mode', true );
+			}
 
-				// If Elementor
-				if ( class_exists( 'Elementor\Plugin' ) && $elementor ) {
+			// If Beaver Builder.
+			elseif ( class_exists( 'FLBuilder' ) && ! empty( $id ) ) {
 
-					echo Elementor\Plugin::instance()->frontend->get_builder_content_for_display( $atts[ 'id' ] );
+				echo do_shortcode(
+					'[fl_builder_insert_layout id="' . esc_attr( $id ) . '"]'
+				);
 
-				}
+			}
 
-				// If Beaver Builder.
-				else if ( class_exists( 'FLBuilder' ) && ! empty( $atts[ 'id' ] ) ) {
+			// If SiteOrigin.
+			elseif (
+				class_exists( 'SiteOrigin_Panels' )
+				&& get_post_meta( $id, 'panels_data', true )
+			) {
 
-					echo do_shortcode( '[fl_builder_insert_layout id="' . $atts[ 'id' ] . '"]' );
+				echo SiteOrigin_Panels::renderer()->render( $id );
 
-				}
+			}
 
-				// if SiteOrigin.
-				else if ( class_exists( 'SiteOrigin_Panels' ) && get_post_meta( $atts[ 'id' ], 'panels_data', true ) ) {
+			// Else.
+			else {
 
-					echo SiteOrigin_Panels::renderer()->render( $atts[ 'id' ] );
+				$content = '';
 
-				}
+				if ( ! empty( $id ) ) {
 
-				// Else
-				else {
+					$template = get_post( $id );
 
-					// Get template content
-					$content = $atts[ 'id' ];
-
-					if ( ! empty( $content ) ) {
-
-						$template = get_post( intval( $content ) );
-
-						if ( is_object( $template ) && ! is_wp_error( $template ) ) {
-							$content = $template->post_content;
-						}
-
+					if (
+						is_object( $template )
+						&& ! is_wp_error( $template )
+					) {
+						$content = $template->post_content;
 					}
 
 					// If Gutenberg.
-					if ( ocean_is_block_template( $atts[ 'id' ] ) ) {
-						$content = apply_filters( 'oe_library_shortcode_template_content', do_blocks( $content ) );
+					$is_block_template = (
+						function_exists( 'ocean_is_block_template' )
+						&& ocean_is_block_template( $id )
+					);
+
+					if ( $is_block_template ) {
+						/*
+						 * Process shortcodes from the stored Library template before
+						 * rendering dynamic blocks. This prevents shortcode syntax
+						 * introduced by dynamic block output (for example comments)
+						 * from being executed in a second pass.
+						 */
+						$content = do_shortcode( $content );
+
+						$content = apply_filters(
+							'oe_library_shortcode_template_content',
+							do_blocks( $content )
+						);
 					}
+				}
 
-					// Display template content.
-					echo do_shortcode( $content );
-
+				// Display template content.
+				if ( ! empty( $content ) ) {
+					echo $is_block_template ? $content : do_shortcode( $content );
 				}
 			}
 
-			return ob_get_clean();
+			$output = ob_get_clean();
 
+			unset( $rendering_ids[ $id ] );
+
+			return $output;
 		}
 
 	}
