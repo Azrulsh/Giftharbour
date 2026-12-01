@@ -136,7 +136,7 @@ class Single implements PaymentsViewsInterface {
 
 		wp_enqueue_script(
 			'wpforms-admin-payments-single',
-			WPFORMS_PLUGIN_URL . "assets/js/components/admin/payments/single{$min}.js",
+			WPFORMS_PLUGIN_URL . "assets/js/admin/payments/single{$min}.js",
 			[ 'tooltipster' ],
 			WPFORMS_VERSION,
 			true
@@ -160,7 +160,7 @@ class Single implements PaymentsViewsInterface {
 	 *
 	 * @since 1.8.2
 	 */
-	private function setup() { // phpcs:ignore Generic.Metrics.CyclomaticComplexity.TooHigh
+	private function setup() {
 
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$payment_id = ! empty( $_GET['payment_id'] ) ? absint( $_GET['payment_id'] ) : 0;
@@ -172,7 +172,7 @@ class Single implements PaymentsViewsInterface {
 			return;
 		}
 
-		$this->payment = wpforms()->get( 'payment' )->get( $payment_id );
+		$this->payment = wpforms()->obj( 'payment' )->get( $payment_id );
 
 		// No payment was found.
 		if ( empty( $this->payment ) ) {
@@ -190,15 +190,15 @@ class Single implements PaymentsViewsInterface {
 			return;
 		}
 
-		$this->payment_meta = wpforms()->get( 'payment_meta' )->get_all( $payment_id );
+		$this->payment_meta = wpforms()->obj( 'payment_meta' )->get_all( $payment_id );
 
 		// Retrieve the subscription renewal payments, if applicable.
 		if ( ! empty( $this->payment->subscription_id ) ) {
 			// Assign renewals to reduce queries and reuse later.
-			list( $this->subscription, $this->renewals ) = wpforms()->get( 'payment_queries' )->get_subscription_payment_history( $this->payment->subscription_id, $this->payment->currency );
+			list( $this->subscription, $this->renewals ) = wpforms()->obj( 'payment_queries' )->get_subscription_payment_history( $this->payment->subscription_id, $this->payment->currency );
 
 			if ( ! empty( $this->subscription ) ) {
-				$this->subscription_meta = wpforms()->get( 'payment_meta' )->get_all( $this->subscription->id );
+				$this->subscription_meta = wpforms()->obj( 'payment_meta' )->get_all( $this->subscription->id );
 			}
 		}
 	}
@@ -226,8 +226,8 @@ class Single implements PaymentsViewsInterface {
 			return;
 		}
 
-		$payment_prev = wpforms()->get( 'payment_queries' )->get_prev( $this->payment->id, [ 'mode' => $this->payment->mode ] );
-		$payment_next = wpforms()->get( 'payment_queries' )->get_next( $this->payment->id, [ 'mode' => $this->payment->mode ] );
+		$payment_prev = wpforms()->obj( 'payment_queries' )->get_prev( $this->payment->id, [ 'mode' => $this->payment->mode ] );
+		$payment_next = wpforms()->obj( 'payment_queries' )->get_next( $this->payment->id, [ 'mode' => $this->payment->mode ] );
 		$prev_url     = ! empty( $payment_prev ) ? add_query_arg(
 			[
 				'page'       => 'wpforms-payments',
@@ -249,8 +249,8 @@ class Single implements PaymentsViewsInterface {
 		echo wpforms_render(
 			'admin/payments/single/heading-navigation',
 			[
-				'count'        => (int) wpforms()->get( 'payment_queries' )->count_all( [ 'mode' => $this->payment->mode ] ),
-				'prev_count'   => (int) wpforms()->get( 'payment_queries' )->get_prev_count( $this->payment->id, [ 'mode' => $this->payment->mode ] ),
+				'count'        => (int) wpforms()->obj( 'payment_queries' )->count_all( [ 'mode' => $this->payment->mode ] ),
+				'prev_count'   => (int) wpforms()->obj( 'payment_queries' )->get_prev_count( $this->payment->id, [ 'mode' => $this->payment->mode ] ),
 				'prev_url'     => $prev_url,
 				'prev_class'   => empty( $payment_prev ) ? 'inactive' : '',
 				'next_url'     => $next_url,
@@ -327,6 +327,8 @@ class Single implements PaymentsViewsInterface {
 		echo wpforms_render(
 			'admin/payments/single/payment-details',
 			[
+				'id'                  => 'wpforms-payment-info',
+				'class'               => 'payment-details',
 				'title'               => __( 'Payment Details', 'wpforms-lite' ),
 				'payment_id'          => "#{$this->payment->id}",
 				'gateway_link'        => $this->get_gateway_transaction_link(),
@@ -341,7 +343,7 @@ class Single implements PaymentsViewsInterface {
 				'payment_id_raw'      => $this->payment->id,
 				'status'              => $this->payment->status,
 				'status_label'        => $this->get_status_label(),
-				'disabled'            => $this->payment->status === 'refunded',
+				'disabled'            => $this->payment->status === 'refunded' || $this->is_trial_signup(),
 				'stat_cards'          => [
 					'total'  => [
 						'label'          => esc_html__( 'Total', 'wpforms-lite' ),
@@ -396,6 +398,8 @@ class Single implements PaymentsViewsInterface {
 		echo wpforms_render(
 			'admin/payments/single/payment-details',
 			[
+				'id'                  => 'wpforms-subscription-details',
+				'class'               => 'subscription-details',
 				'title'               => __( 'Subscription Details', 'wpforms-lite' ),
 				'gateway_link'        => $this->get_gateway_subscription_link(),
 				'gateway_text'        => sprintf( /* translators: %s - payment gateway name. */
@@ -408,8 +412,8 @@ class Single implements PaymentsViewsInterface {
 				'gateway_action_link' => $this->get_gateway_action_link( 'cancel' ),
 				'payment_id_raw'      => $this->subscription->id,
 				'status'              => $this->subscription->subscription_status,
-				'status_label'        => ValueValidator::get_allowed_subscription_statuses()[ $this->subscription->subscription_status ],
-				'disabled'            => $this->subscription->subscription_status === 'cancelled',
+				'status_label'        => ValueValidator::get_allowed_subscription_statuses()[ $this->subscription->subscription_status ] ?? $this->subscription->subscription_status,
+				'disabled'            => in_array( $this->subscription->subscription_status, [ 'cancelled', 'completed' ], true ),
 				'stat_cards'          => [
 					'total'   => [
 						'label'          => esc_html__( 'Lifetime Total', 'wpforms-lite' ),
@@ -497,7 +501,7 @@ class Single implements PaymentsViewsInterface {
 		$allowed_intervals = ValueValidator::get_allowed_subscription_intervals();
 
 		if ( isset( $this->subscription_meta['subscription_period']->value, $allowed_intervals[ $this->subscription_meta['subscription_period']->value ] ) ) {
-			$amount   = wpforms_format_amount( wpforms_sanitize_amount( $this->payment->total_amount, $this->payment->currency ), true, $this->payment->currency );
+			$amount   = wpforms_format_amount( wpforms_sanitize_amount( $this->get_billed_amount(), $this->payment->currency ), true, $this->payment->currency );
 			$interval = $allowed_intervals[ $this->subscription_meta['subscription_period']->value ];
 
 			return "{$amount} / {$interval}";
@@ -538,7 +542,16 @@ class Single implements PaymentsViewsInterface {
 			$this->renewals[] = $this->subscription;
 		}
 
-		return count( $this->renewals );
+		// A trial signup is a payment record, but nothing was billed.
+		return count(
+			array_filter(
+				$this->renewals,
+				static function ( $row ) {
+
+					return strpos( (string) $row->transaction_id, 'seti_' ) !== 0;
+				}
+			)
+		);
 	}
 
 	/**
@@ -551,8 +564,9 @@ class Single implements PaymentsViewsInterface {
 	private function get_renewal_date() {
 
 		if (
-			$this->payment->subscription_status === 'cancelled'
-			|| $this->is_renewal_of_cancelled_subscription()
+			$this->is_renewal_of_finished_subscription()
+			|| in_array( $this->payment->subscription_status, $this->get_finished_subscription_statuses(), true )
+			|| $this->is_final_renewal_reached()
 		) {
 			return Helpers::get_placeholder_na_text( false );
 		}
@@ -566,24 +580,133 @@ class Single implements PaymentsViewsInterface {
 			'yearly'     => '+1 year',
 		];
 
+		// Until the first charge, the next payment is the one at the trial end.
+		if ( ! empty( $this->subscription_meta['subscription_trial_end']->value ) && ! $this->has_billed_renewal() ) {
+			return gmdate( 'M d, Y', (int) $this->subscription_meta['subscription_trial_end']->value );
+		}
+
 		if ( ! isset( $this->subscription_meta['subscription_period']->value, $converted_periods[ $this->subscription_meta['subscription_period']->value ] ) ) {
 			return '';
 		}
 
-		return gmdate( 'M d, Y', strtotime( $this->payment->date_updated_gmt . $converted_periods[ $this->subscription_meta['subscription_period']->value ] ) );
+		return gmdate( 'M d, Y', strtotime( $this->get_latest_subscription_payment_date() . $converted_periods[ $this->subscription_meta['subscription_period']->value ] ) );
 	}
 
 	/**
-	 * Is renewal of cancelled subscription.
+	 * Get the most recent billing date across the subscription and its renewals.
+	 *
+	 * The renewal date must reflect the latest billing in the subscription rather than the payment
+	 * currently being viewed, so it advances as renewals are processed regardless of which payment
+	 * page is open. The billing date is "date_created_gmt" (the Stripe period start), not
+	 * "date_updated_gmt" which only tracks when the row was last written.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return string GMT datetime string.
+	 */
+	private function get_latest_subscription_payment_date(): string {
+
+		$dates = [];
+
+		if ( ! empty( $this->subscription->date_created_gmt ) ) {
+			$dates[] = $this->subscription->date_created_gmt;
+		}
+
+		foreach ( $this->renewals as $renewal ) {
+			if ( ! empty( $renewal->date_created_gmt ) ) {
+				$dates[] = $renewal->date_created_gmt;
+			}
+		}
+
+		// Date strings in "Y-m-d H:i:s" format compare lexicographically as chronologically.
+		return $dates ? max( $dates ) : $this->payment->date_created_gmt;
+	}
+
+	/**
+	 * Whether the viewed payment is a trial signup: a saved card for a trialing subscription, nothing charged.
+	 *
+	 * @since 2.0.4
+	 *
+	 * @return bool
+	 */
+	private function is_trial_signup(): bool {
+
+		return strpos( (string) $this->payment->transaction_id, 'seti_' ) === 0;
+	}
+
+	/**
+	 * Get the amount the viewed payment bills: a trial signup collected nothing, so it is the plan price.
+	 *
+	 * @since 2.0.4
+	 *
+	 * @return string
+	 */
+	private function get_billed_amount(): string {
+
+		if ( (float) $this->payment->total_amount > 0 || empty( $this->subscription_meta['subscription_plan_amount']->value ) ) {
+			return (string) $this->payment->total_amount;
+		}
+
+		return (string) $this->subscription_meta['subscription_plan_amount']->value;
+	}
+
+	/**
+	 * Whether the subscription has had a renewal, i.e. a charge after the signup.
+	 *
+	 * @since 2.0.4
+	 *
+	 * @return bool
+	 */
+	private function has_billed_renewal(): bool {
+
+		foreach ( $this->renewals as $row ) {
+			if ( $row->type === 'renewal' ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Is renewal of a finished (cancelled or completed) subscription.
 	 *
 	 * @since 1.8.4
 	 *
 	 * @return bool
 	 */
-	private function is_renewal_of_cancelled_subscription() {
+	private function is_renewal_of_finished_subscription(): bool {
 
 		return $this->payment->type === 'renewal'
-			&& $this->subscription->subscription_status === 'cancelled';
+			&& ! empty( $this->subscription )
+			&& in_array( $this->subscription->subscription_status, $this->get_finished_subscription_statuses(), true );
+	}
+
+	/**
+	 * Get subscription statuses that represent a finished subscription with no future renewal.
+	 *
+	 * @since 1.10.2
+	 *
+	 * @return string[]
+	 */
+	private function get_finished_subscription_statuses(): array {
+
+		return [ 'cancelled', 'completed' ];
+	}
+
+	/**
+	 * Whether the subscription's final renewal has already been billed.
+	 *
+	 * Limited-cycle subscriptions stay active until their scheduled end date, so the next renewal date
+	 * must read N/A once the last cycle is processed instead of pointing to a period that never bills.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return bool
+	 */
+	private function is_final_renewal_reached(): bool {
+
+		return ! empty( $this->subscription_meta['subscription_final_renewal']->value );
 	}
 
 	/**
@@ -610,7 +733,7 @@ class Single implements PaymentsViewsInterface {
 	 *
 	 * @return string
 	 */
-	private function get_payment_method() {
+	private function get_payment_method(): string {
 
 		$method = isset( $this->payment_meta['credit_card_method'] ) ? ucfirst( $this->payment_meta['credit_card_method']->value ) : '';
 
@@ -618,7 +741,11 @@ class Single implements PaymentsViewsInterface {
 			return $method;
 		}
 
-		return isset( $this->payment_meta['method_type'] ) ? ucfirst( $this->payment_meta['method_type']->value ) : Helpers::get_placeholder_na_text( false );
+		if ( ! isset( $this->payment_meta['method_type'] ) ) {
+			return Helpers::get_placeholder_na_text( false );
+		}
+
+		return $this->get_formatted_payment_method();
 	}
 
 	/**
@@ -628,34 +755,64 @@ class Single implements PaymentsViewsInterface {
 	 *
 	 * @return string
 	 */
-	private function get_payment_method_details() {
+	private function get_payment_method_details(): string {
 
-		if (
-			! isset( $this->payment_meta['method_type'] ) ||
-			$this->payment_meta['method_type']->value !== 'card' ||
-			empty( $this->payment_meta['credit_card_last4'] ) ||
-			empty( $this->payment_meta['credit_card_expires'] )
-		) {
+		if ( empty( $this->payment_meta['credit_card_last4'] ) ) {
 			return '';
 		}
 
-		$credit_card_last = 'xxxx xxxx xxxx ' . $this->payment_meta['credit_card_last4']->value;
-		$expires_in       = sprintf( /* translators: %s - credit card expiry date. */
-			__( 'Expires %s', 'wpforms-lite' ),
-			$this->payment_meta['credit_card_expires']->value
-		);
+		$rows = [];
 
-		$output = '<div>';
-
-		if ( ! empty( $this->payment_meta['credit_card_name'] ) ) {
-			$output .= '<span>' . esc_html( $this->payment_meta['credit_card_name']->value ) . '</span></br>';
+		// 1. Credit Card Name.
+		if ( ! empty( $this->payment_meta['credit_card_name']->value ) ) {
+			$rows[] = $this->payment_meta['credit_card_name']->value;
 		}
 
-		$output .= '<span>' . esc_html( $credit_card_last ) . '</span></br>';
-		$output .= '<span>' . esc_html( $expires_in ) . '</span>';
-		$output .= '</div>';
+		// 2. Credit Card Last 4 digits.
+		$rows[] = "xxxx xxxx xxxx {$this->payment_meta['credit_card_last4']->value}";
 
-		return $output;
+		// 3. Credit Card Expiry Date.
+		if ( ! empty( $this->payment_meta['credit_card_expires']->value ) ) {
+			$rows[] = sprintf( /* translators: %s - credit card expiry date. */
+				__( 'Expires %s', 'wpforms-lite' ),
+				$this->payment_meta['credit_card_expires']->value
+			);
+		}
+
+		// 4. Payment Method Type.
+		if ( ! empty( $this->payment_meta['method_type']->value ) ) {
+			$rows[] = sprintf( /* translators: %s - credit card expiry date. */
+				__( 'Method: %s', 'wpforms-lite' ),
+				$this->get_formatted_payment_method()
+			);
+		}
+
+		// Escape all rows.
+		$rows = array_map( 'esc_html', $rows );
+		// Wrap each row in a span tag.
+		$output  = '<div><span>';
+		$output .= implode( '</span></br><span>', $rows );
+
+		return $output . '</span></div>';
+	}
+
+	/**
+	 * Retrieves the formatted payment method name.
+	 *
+	 * Converts the payment method type from a stored format (e.g., snake_case or kebab-case)
+	 * into a human-readable string with each word capitalized.
+	 *
+	 * @since 1.10.0
+	 *
+	 * @return string The formatted payment method name.
+	 */
+	private function get_formatted_payment_method(): string {
+
+		$method_type = $this->payment_meta['method_type']->value;
+		$parts       = preg_split( '/[-_]/', $method_type );
+		$parts       = array_map( 'ucfirst', $parts );
+
+		return implode( ' ', $parts );
 	}
 
 	/**
@@ -800,7 +957,7 @@ class Single implements PaymentsViewsInterface {
 
 		// Grab submitted values from the entry if it exists.
 		if ( ! empty( $this->payment->entry_id ) && wpforms()->is_pro() ) {
-			$entry = wpforms()->get( 'entry' )->get( $this->payment->entry_id );
+			$entry = wpforms()->obj( 'entry' )->get( $this->payment->entry_id );
 
 			if ( $entry ) {
 				$fields          = wpforms_decode( $entry->fields );
@@ -819,14 +976,38 @@ class Single implements PaymentsViewsInterface {
 			return;
 		}
 
-		$form_data = wpforms()->get( 'form' )->get( $this->payment->form_id, [ 'content_only' => true ] );
+		/**
+		 * Allow modifying the form data before rendering the entry details.
+		 *
+		 * @since 1.8.9
+		 *
+		 * @param array $form_data Form data.
+		 * @param array $fields    Entry fields.
+		 */
+		$form_data = apply_filters(
+			'wpforms_admin_payments_views_single_form_data',
+			wpforms()->obj( 'form' )->get( $this->payment->form_id, [ 'content_only' => true ] ),
+			$fields
+		);
 
-		add_filter( 'wp_kses_allowed_html', [ $this, 'modify_allowed_tags_payment_field_value' ], 10, 2 );
+		/**
+		 * Allow modifying the entry fields before rendering the entry details.
+		 *
+		 * @since 1.8.9
+		 *
+		 * @param array $entry_fields Entry fields.
+		 * @param array $form_data    Form data.
+		 */
+		$entry_fields = apply_filters(
+			'wpforms_admin_payments_views_single_fields',
+			$this->prepare_entry_fields( $fields, $form_data ),
+			$form_data
+		);
 
 		$entry_output = wpforms_render(
 			'admin/payments/single/entry-details',
 			[
-				'entry_fields'   => $this->prepare_entry_fields( $fields, $form_data ),
+				'entry_fields'   => $entry_fields,
 				'form_data'      => $form_data,
 				'entry_id_title' => $entry_id_title,
 				'entry_id'       => $this->payment->entry_id,
@@ -843,8 +1024,6 @@ class Single implements PaymentsViewsInterface {
 			true
 		);
 
-		remove_filter( 'wp_kses_allowed_html', [ $this, 'modify_allowed_tags_payment_field_value' ] );
-
 		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 		echo $entry_output;
 	}
@@ -859,22 +1038,35 @@ class Single implements PaymentsViewsInterface {
 	 *
 	 * @return array
 	 */
-	private function prepare_entry_fields( $fields, $form_data ) { // phpcs:ignore Generic.Metrics.CyclomaticComplexity.MaxExceeded, Generic.Metrics.CyclomaticComplexity.TooHigh
+	private function prepare_entry_fields( $fields, $form_data ) { // phpcs:ignore Generic.Metrics.CyclomaticComplexity.TooHigh
 
-		if ( empty( $fields ) ) {
+		if ( empty( $form_data['fields'] ) || empty( $fields ) ) {
 			return [];
 		}
 
 		$prepared_fields = [];
 
 		// Display the fields and their values.
-		foreach ( $fields as $key => $field ) {
+		foreach ( $form_data['fields'] as $key => $field_data ) {
 
-			if ( empty( $field['type'] ) ) {
+			if ( empty( $field_data['type'] ) ) {
 				continue;
 			}
 
-			$field_type = $field['type'];
+			$field_type = $field_data['type'];
+
+			// Add repeater and layout fields as is.
+			if ( in_array( $field_type, [ 'repeater', 'layout' ], true ) && wpforms()->is_pro() ) {
+				$prepared_fields[ $key ] = $field_data;
+
+				continue;
+			}
+
+			$field = $fields[ $field_data['id'] ] ?? [];
+
+			if ( empty( $field ) || ! isset( $field['id'] ) ) {
+				continue;
+			}
 
 			// phpcs:disable WPForms.PHP.ValidateHooks.InvalidHookName
 			/** This filter is documented in /src/Pro/Admin/Entries/Edit.php */
@@ -882,12 +1074,14 @@ class Single implements PaymentsViewsInterface {
 				continue;
 			}
 
-			$field_value = isset( $field['value'] ) ? $field['value'] : '';
+			$field_value = wpforms_flatten_field_value( $field['value'] ?? '' );
 			/** This filter is documented in src/SmartTags/SmartTag/FieldHtmlId.php.*/
-			$prepared_fields[ $key ]['field_value'] = apply_filters( 'wpforms_html_field_value', wp_strip_all_tags( $field_value ), $field, $form_data, 'payment-single' );
+			$prepared_fields[ $key ]['field_value'] = apply_filters( 'wpforms_html_field_value', wpforms_neutralize_html_tags( $field_value ), $field, $form_data, 'payment-single' );
 			// phpcs:enable WPForms.PHP.ValidateHooks.InvalidHookName
 
 			$prepared_fields[ $key ]['field_class'] = sanitize_html_class( 'wpforms-field-' . $field_type );
+			$prepared_fields[ $key ]['type']        = $field_type;
+			$prepared_fields[ $key ]['id']          = $field_data['id'];
 			$prepared_fields[ $key ]['field_name']  = ! empty( $field['name'] )
 				? $field['name']
 				: sprintf( /* translators: %d - field ID. */
@@ -895,8 +1089,14 @@ class Single implements PaymentsViewsInterface {
 					absint( $field['id'] )
 				);
 
-			if ( wpforms_is_empty_string( $field_value ) ) {
-				$prepared_fields[ $key ]['field_value']  = esc_html__( 'Empty', 'wpforms-lite' );
+			$is_empty_value    = wpforms_is_empty_string( $field_value );
+			$is_empty_quantity = wpforms_payment_is_zero_quantity( $field );
+
+			if ( $is_empty_value ) {
+				$prepared_fields[ $key ]['field_value'] = esc_html__( 'Empty', 'wpforms-lite' );
+			}
+
+			if ( $is_empty_value || $is_empty_quantity ) {
 				$prepared_fields[ $key ]['field_class'] .= ' empty';
 			}
 		}
@@ -908,24 +1108,18 @@ class Single implements PaymentsViewsInterface {
 	 * Allow additional tags for the wp_kses_post function.
 	 *
 	 * @since 1.8.2
+	 * @deprecated 2.0.1
 	 *
-	 * @param array  $allowed_html List of allowed HTML.
-	 * @param string $context      Context name.
+	 * @param array|mixed  $allowed_html List of allowed HTML.
+	 * @param string|mixed $context      Context name.
 	 *
 	 * @return array
 	 */
-	public function modify_allowed_tags_payment_field_value( $allowed_html, $context ) {
+	public function modify_allowed_tags_payment_field_value( $allowed_html, $context ): array {
 
-		if ( $context !== 'post' ) {
-			return $allowed_html;
-		}
+		_deprecated_function( __METHOD__, '2.0.1 of the WPForms plugin', 'wpforms_get_allowed_html_tags_for_entry_field_value()' );
 
-		$allowed_html['iframe'] = [
-			'data-src' => [],
-			'class'    => [],
-		];
-
-		return $allowed_html;
+		return wpforms_get_allowed_html_tags_for_entry_field_value( $allowed_html, (string) $context );
 	}
 
 	/**
@@ -979,7 +1173,7 @@ class Single implements PaymentsViewsInterface {
 		echo wpforms_render(
 			'admin/payments/single/log',
 			[
-				'logs' => wpforms()->get( 'payment_meta' )->get_all_by( 'log', $this->payment->id ),
+				'logs' => wpforms()->obj( 'payment_meta' )->get_all_by( 'log', $this->payment->id ),
 			],
 			true
 		);
@@ -993,7 +1187,7 @@ class Single implements PaymentsViewsInterface {
 	 *
 	 * @return string
 	 */
-	private function get_gateway_transaction_link() { // phpcs:ignore Generic.Metrics.CyclomaticComplexity.TooHigh
+	private function get_gateway_transaction_link() {
 
 		/**
 		 * Allow to modify a single payment page gateway transaction link.
@@ -1015,7 +1209,8 @@ class Single implements PaymentsViewsInterface {
 
 		switch ( $this->payment->gateway ) {
 			case 'stripe':
-				$link = 'payments/';
+				// A trial signup is a SetupIntent, which has its own dashboard page.
+				$link = $this->is_trial_signup() ? 'setup_intents/' : 'payments/';
 				break;
 
 			case 'paypal_standard':
@@ -1062,13 +1257,14 @@ class Single implements PaymentsViewsInterface {
 			return $link;
 		}
 
+		if ( $this->payment->gateway === 'paypal_commerce' ) {
+			return $this->get_paypal_subscription_link();
+		}
+
 		switch ( $this->payment->gateway ) {
+			case 'square':
 			case 'stripe':
 				$link = 'subscriptions/';
-				break;
-
-			case 'paypal_commerce':
-				$link = 'billing/subscriptions/';
 				break;
 
 			default:
@@ -1081,6 +1277,36 @@ class Single implements PaymentsViewsInterface {
 		}
 
 		return $this->get_gateway_dashboard_link() . $link . $this->payment->subscription_id;
+	}
+
+	/**
+	 * Generates the PayPal subscription link based on payment metadata.
+	 *
+	 * @since 1.10.0
+	 *
+	 * @return string PayPal subscription link.
+	 */
+	private function get_paypal_subscription_link(): string {
+
+		$dashboard = $this->get_gateway_dashboard_link();
+
+		if ( ! isset( $this->payment_meta['processor_type'] ) ) {
+			return $dashboard . 'billing/subscriptions/' . $this->payment->subscription_id;
+		}
+
+		$url = $dashboard . 'unifiedtransactions/';
+
+		if ( empty( $this->payment_meta['payer_email'] ) ) {
+			return $url;
+		}
+
+		return add_query_arg(
+			[
+				'filter' => '1',
+				'query'  => rawurlencode( $this->payment_meta['payer_email']->value ),
+			],
+			$url
+		);
 	}
 
 	/**
@@ -1104,6 +1330,10 @@ class Single implements PaymentsViewsInterface {
 
 		if ( $link ) {
 			return $link;
+		}
+
+		if ( in_array( $this->payment->gateway, [ 'paypal_commerce', 'paypal_standard' ], true ) ) {
+			return $this->get_gateway_dashboard_link() . 'unifiedtransactions/customers/';
 		}
 
 		switch ( $this->payment->gateway ) {
@@ -1134,7 +1364,7 @@ class Single implements PaymentsViewsInterface {
 	 *
 	 * @return string
 	 */
-	private function get_gateway_dashboard_link() { // phpcs:ignore Generic.Metrics.CyclomaticComplexity.MaxExceeded, Generic.Metrics.CyclomaticComplexity.TooHigh
+	private function get_gateway_dashboard_link() { // phpcs:ignore Generic.Metrics.CyclomaticComplexity.TooHigh
 
 		/**
 		 * Allow to modify a single payment page gateway dashboard link.
@@ -1160,7 +1390,7 @@ class Single implements PaymentsViewsInterface {
 
 			case 'paypal_standard':
 			case 'paypal_commerce':
-				$link = $is_test_mode ? 'https://www.sandbox.paypal.com/myaccount/summary/' : 'https://www.paypal.com/myaccount/summary/';
+				$link = $is_test_mode ? 'https://www.sandbox.paypal.com/' : 'https://www.paypal.com/';
 				break;
 
 			case 'authorize_net':
@@ -1168,7 +1398,7 @@ class Single implements PaymentsViewsInterface {
 				break;
 
 			case 'square':
-				$link = $is_test_mode ? 'https://squareupsandbox.com/dashboard/' : 'https://squareup.com/dashboard/';
+				$link = $is_test_mode ? 'https://squareupsandbox.com/dashboard/' : 'https://squareup.com/t/cmtp_performance/pr_developers/d_partnerships/p_0010L00001tJz7nQAC/?route=dashboard/';
 				break;
 
 			default:
@@ -1270,7 +1500,7 @@ class Single implements PaymentsViewsInterface {
 			return '';
 		}
 
-		$form = wpforms()->get( 'form' )->get( $this->payment->form_id );
+		$form = wpforms()->obj( 'form' )->get( $this->payment->form_id );
 
 		// Leave early if form is no longer available.
 		if ( ! $form || $form->post_status !== 'publish' ) {

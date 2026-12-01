@@ -102,7 +102,7 @@ class Connect {
 		// Verify pro version is not installed.
 		$active = activate_plugin( self::PRO_PLUGIN, false, false, true );
 
-		if ( ! is_wp_error( $active ) ) {
+		if ( ! wpforms_is_plugin_activation_failed( $active ) ) {
 
 			// Deactivate Lite.
 		 	deactivate_plugins( $current_plugin );
@@ -135,7 +135,7 @@ class Connect {
 				'endpoint' => $endpoint,
 				'version'  => $version,
 				'siteurl'  => admin_url(),
-				'homeurl'  => home_url(),
+				'homeurl'  => site_url(),
 				'redirect' => rawurldecode( base64_encode( $redirect ) ), // phpcs:ignore
 				'v'        => 2,
 			],
@@ -161,7 +161,7 @@ class Connect {
 	 *
 	 * @since 1.5.5
 	 */
-	public function process() { // phpcs:ignore Generic.Metrics.CyclomaticComplexity.MaxExceeded, WPForms.PHP.HooksMethod.InvalidPlaceForAddingHooks
+	public function process() { // phpcs:ignore Generic.Metrics.CyclomaticComplexity.TooHigh, WPForms.PHP.HooksMethod.InvalidPlaceForAddingHooks
 
 		$error = esc_html__( 'There was an error while installing an upgrade. Please download the plugin from wpforms.com and install it manually.', 'wpforms-lite' );
 
@@ -206,7 +206,7 @@ class Connect {
 		// Verify pro not installed.
 		$active = activate_plugin( self::PRO_PLUGIN, $url, false, true );
 
-		if ( ! is_wp_error( $active ) ) {
+		if ( ! wpforms_is_plugin_activation_failed( $active ) ) {
 			$plugin = plugin_basename( WPFORMS_PLUGIN_FILE );
 
 		 	deactivate_plugins( $plugin );
@@ -273,7 +273,7 @@ class Connect {
 			// Activate the plugin silently.
 			$activated = activate_plugin( $plugin_basename, '', false, true );
 
-			if ( ! is_wp_error( $activated ) ) {
+			if ( ! wpforms_is_plugin_activation_failed( $activated ) ) {
 			 	add_option( 'wpforms_install', 1 );
 			 	wp_send_json_success( esc_html__( 'Plugin installed & activated.', 'wpforms-lite' ) );
 			} else {

@@ -52,9 +52,36 @@ class Frontend {
 
 		add_action( 'wpforms_frontend_container_class', [ $this, 'form_container_class' ], 10, 2 );
 		add_action( 'wpforms_wp_footer', [ $this, 'enqueues' ] );
-		add_action( 'enqueue_block_editor_assets', [ $this, 'enqueue_assets' ] );
 		add_action( 'elementor/frontend/after_enqueue_styles', [ $this, 'elementor_enqueues' ] );
+		add_action( 'enqueue_block_editor_assets', [ $this, 'enqueue_block_editor_styles' ] );
+
+		// Block editor_style is the only way to reach the iframed editor canvas.
 		add_filter( 'register_block_type_args', [ $this, 'register_block_type_args' ], 20, 2 );
+
+		// Right after the field description, which core prints at priority 5, so the note sits below it.
+		add_action( 'wpforms_display_field_after', [ $this, 'display_trial_note' ], 6, 2 );
+
+		if ( wpforms_is_divi_editor() ) {
+			add_action( 'wp_enqueue_scripts', [ $this, 'enqueue_divi_styles' ], 12 );
+		}
+	}
+
+	/**
+	 * Print the trial note under the Stripe card field, below its description.
+	 *
+	 * @since 2.0.4
+	 *
+	 * @param array $field     Field data.
+	 * @param array $form_data Form data and settings.
+	 */
+	public function display_trial_note( $field, $form_data ): void {
+
+		if ( ( $field['type'] ?? '' ) !== Helpers::get_field_slug() || wpforms_is_editor_page() ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+		echo ( new TrialNote() )->get_html( (array) $form_data, time() );
 	}
 
 	/**
@@ -104,59 +131,43 @@ class Frontend {
 	}
 
 	/**
-	 * Enqueue assets on the frontend.
+	 * Enqueue Stripe styles into the outer block-editor document when the block is present.
 	 *
-	 * @since 1.8.2
+	 * @since 1.10.2
 	 */
-	public function enqueue_assets() {
+	public function enqueue_block_editor_styles(): void {
 
-		if ( ! Helpers::has_stripe_keys() ) {
+		$post = get_post();
+
+		if ( ! $post || ! has_block( 'wpforms/form-selector', $post ) ) {
 			return;
 		}
-
-		$config = $this->api->get_config();
-
-		wp_enqueue_script(
-			'stripe-js',
-			$config['remote_js_url'],
-			[ 'jquery' ]
-		);
-
-		wp_enqueue_script(
-			self::HANDLE,
-			$config['local_js_url'],
-			[ 'jquery', 'stripe-js' ],
-			WPFORMS_VERSION
-		);
-
-		wp_localize_script(
-			self::HANDLE,
-			'wpforms_stripe',
-			[
-				'publishable_key' => Helpers::get_stripe_key( 'publishable' ),
-				'data'            => $config['localize_script'],
-				'i18n'            => [
-					'empty_details'      => esc_html__( 'Please fill out payment details to continue.', 'wpforms-lite' ),
-					'element_load_error' => esc_html__( 'Payment Element failed to load. Stripe API responded with the message:', 'wpforms-lite' ),
-				],
-				'styles_enabled'  => (int) wpforms_setting( 'disable-css', '1' ) !== 3,
-			]
-		);
 
 		$this->enqueue_styles();
 	}
 
 	/**
-	 * Set editor style for block type editor.
+	 * Set the Stripe editor style on the form-selector block so it reaches the editor canvas.
 	 *
 	 * @since 1.8.2
 	 *
 	 * @param array  $args       Array of arguments for registering a block type.
 	 * @param string $block_type Block type name including namespace.
+	 *
+	 * @return array
+	 *
+	 * @noinspection PhpMissingParamTypeInspection
 	 */
-	public function register_block_type_args( $args, $block_type ) {
+	public function register_block_type_args( $args, string $block_type ): array {
 
-		if ( $block_type !== 'wpforms/form-selector' ) {
+		$args = (array) $args;
+
+		if ( $block_type !== 'wpforms/form-selector' || ! is_admin() ) {
+			return $args;
+		}
+
+		// Do not include styles if the "Include Form Styling > No Styles" is set.
+		if ( (int) wpforms_setting( 'disable-css', '1' ) === 3 ) {
 			return $args;
 		}
 
@@ -167,7 +178,7 @@ class Frontend {
 		}
 
 		wp_register_style(
-			'wpforms-stripe',
+			self::HANDLE,
 			$config['local_css_url'],
 			[ $args['editor_style'] ],
 			WPFORMS_VERSION
@@ -179,6 +190,64 @@ class Frontend {
 	}
 
 	/**
+	 * Enqueue assets on the frontend.
+	 *
+	 * @since 1.8.2
+	 */
+	public function enqueue_assets() {
+
+		$min = wpforms_get_min_suffix();
+
+		if ( ! Helpers::has_stripe_keys() ) {
+			return;
+		}
+
+		$config    = $this->api->get_config();
+		$in_footer = ! wpforms_is_frontend_js_header_force_load();
+
+		wp_enqueue_script(
+			'wpforms-generic-utils',
+			WPFORMS_PLUGIN_URL . "assets/js/share/utils{$min}.js",
+			[ 'jquery' ],
+			WPFORMS_VERSION,
+			$in_footer
+		);
+
+		wp_enqueue_script(
+			'stripe-js',
+			$config['remote_js_url'],
+			[ 'jquery' ],
+			null, // phpcs:ignore WordPress.WP.EnqueuedResourceParameters.MissingVersion
+			$in_footer
+		);
+
+		wp_enqueue_script(
+			self::HANDLE,
+			$config['local_js_url'],
+			[ 'jquery', 'stripe-js', 'wpforms-generic-utils' ],
+			WPFORMS_VERSION,
+			$in_footer
+		);
+
+		wp_localize_script(
+			self::HANDLE,
+			'wpforms_stripe',
+			[
+				'publishable_key' => Helpers::get_stripe_key( 'publishable' ),
+				'data'            => $config['localize_script'],
+				'i18n'            => [
+					'empty_details'      => esc_html__( 'Please fill out payment details to continue.', 'wpforms-lite' ),
+					'element_load_error' => esc_html__( 'Payment Element failed to load. Stripe API responded with the message:', 'wpforms-lite' ),
+					'token_already_used' => esc_html__( 'The security token has expired. Please resubmit the form.', 'wpforms-lite' ),
+				],
+				'styles_enabled'  => (int) wpforms_setting( 'disable-css', '1' ) !== 3,
+			]
+		);
+
+		$this->enqueue_styles();
+	}
+
+	/**
 	 * Enqueue styles for Elementor preview.
 	 *
 	 * @since 1.8.4.1
@@ -187,7 +256,12 @@ class Frontend {
 	 */
 	public function elementor_enqueues() {
 
-		if ( ! class_exists( Plugin::class ) || ! Plugin::instance()->preview->is_preview_mode() ) {
+		// Elementor uses its own widget, not the block, so gate on preview mode, not has_block().
+		if (
+			! class_exists( Plugin::class ) ||
+			empty( Plugin::instance()->preview ) ||
+			! Plugin::instance()->preview->is_preview_mode()
+		) {
 			return;
 		}
 
@@ -198,15 +272,15 @@ class Frontend {
 	 * Enqueue styles.
 	 *
 	 * @since 1.8.4.1
+	 * @since 1.9.4 Become public for the action callback.
 	 */
-	private function enqueue_styles() {
+	public function enqueue_styles(): void {
 
 		if ( (int) wpforms_setting( 'disable-css', '1' ) === 3 ) {
 			return;
 		}
 
-		$config = $this->api->get_config();
-		$min    = wpforms_get_min_suffix();
+		$min = wpforms_get_min_suffix();
 
 		wp_enqueue_style(
 			self::HANDLE,
@@ -214,14 +288,25 @@ class Frontend {
 			[],
 			WPFORMS_VERSION
 		);
+	}
 
-		if ( ! isset( $config['local_css_url'] ) ) {
+	/**
+	 * Enqueue Stripe integration styles for Divi Builder.
+	 *
+	 * @since 1.9.9
+	 */
+	public function enqueue_divi_styles(): void {
+
+		// Divi uses its own module, not the block; editor context is gated in hooks().
+		if ( (int) wpforms_setting( 'disable-css', '1' ) === 3 ) {
 			return;
 		}
 
+		$min = wpforms_get_min_suffix();
+
 		wp_enqueue_style(
-			'wpforms-stripe',
-			$config['local_css_url'],
+			self::HANDLE,
+			WPFORMS_PLUGIN_URL . "assets/css/integrations/stripe/divi/wpforms-stripe{$min}.css",
 			[],
 			WPFORMS_VERSION
 		);

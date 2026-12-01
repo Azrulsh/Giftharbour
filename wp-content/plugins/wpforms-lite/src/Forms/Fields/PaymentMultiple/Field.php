@@ -2,12 +2,14 @@
 
 namespace WPForms\Forms\Fields\PaymentMultiple;
 
+use WPForms_Field;
+
 /**
  * Radio payment field.
  *
  * @since 1.8.2
  */
-class Field extends \WPForms_Field {
+class Field extends WPForms_Field {
 
 	/**
 	 * Primary class constructor.
@@ -50,6 +52,10 @@ class Field extends \WPForms_Field {
 			],
 		];
 
+		$this->default_settings = [
+			'choices' => $this->defaults,
+		];
+
 		$this->hooks();
 	}
 
@@ -62,6 +68,7 @@ class Field extends \WPForms_Field {
 
 		// Customize HTML field values.
 		add_filter( 'wpforms_html_field_value', [ $this, 'field_html_value' ], 10, 4 );
+		add_filter( "wpforms_{$this->type}_field_html_value_images", [ $this, 'field_html_value_images' ], 10, 3 );
 
 		// Define additional field properties.
 		add_filter( "wpforms_field_properties_{$this->type}", [ $this, 'field_properties' ], 5, 3 );
@@ -81,15 +88,15 @@ class Field extends \WPForms_Field {
 	 *
 	 * @return array
 	 */
-	public function field_properties( $properties, $field, $form_data ) { // phpcs:ignore Generic.Metrics.CyclomaticComplexity.MaxExceeded
+	public function field_properties( $properties, $field, $form_data ) { // phpcs:ignore Generic.Metrics.CyclomaticComplexity.TooHigh
 
 		// Define data.
 		$form_id  = absint( $form_data['id'] );
 		$field_id = absint( $field['id'] );
 		$choices  = $field['choices'];
 
-		// Remove primary input.
-		unset( $properties['inputs']['primary'] );
+		// Remove primary input, unset for attribute for label.
+		unset( $properties['inputs']['primary'], $properties['label']['attr']['for'] );
 
 		// Set input container (ul) properties.
 		$properties['input_container'] = [
@@ -116,7 +123,7 @@ class Field extends \WPForms_Field {
 					'class' => [ 'wpforms-field-label-inline' ],
 					'data'  => [],
 					'id'    => '',
-					'text'  => $choice['label'],
+					'text'  => $this->get_choices_label( $choice['label'] ?? '', $key, $field ),
 				],
 				'attr'       => [
 					'name'  => "wpforms[fields][{$field_id}]",
@@ -124,12 +131,12 @@ class Field extends \WPForms_Field {
 				],
 				'class'      => [ 'wpforms-payment-price' ],
 				'data'       => [
-					'amount' => wpforms_format_amount( wpforms_sanitize_amount( $choice['value'] ) ),
+					'amount' => wpforms_format_amount( wpforms_sanitize_form_amount( $choice['value'] ?? '', $form_data ) ),
 				],
 				'id'         => "wpforms-{$form_id}-field_{$field_id}_{$key}",
-				'icon'       => isset( $choice['icon'] ) ? $choice['icon'] : '',
-				'icon_style' => isset( $choice['icon_style'] ) ? $choice['icon_style'] : '',
-				'image'      => isset( $choice['image'] ) ? $choice['image'] : '',
+				'icon'       => $choice['icon'] ?? '',
+				'icon_style' => $choice['icon_style'] ?? '',
+				'image'      => $choice['image'] ?? '',
 				'required'   => ! empty( $field['required'] ) ? 'required' : '',
 				'default'    => isset( $choice['default'] ),
 			];
@@ -154,7 +161,7 @@ class Field extends \WPForms_Field {
 				}
 			}
 		} elseif ( ! empty( $field['choices_icons'] ) ) {
-			$properties = wpforms()->get( 'icon_choices' )->field_properties( $properties, $field );
+			$properties = wpforms()->obj( 'icon_choices' )->field_properties( $properties, $field );
 		}
 
 		// Add selected class for choices with defaults.
@@ -181,7 +188,7 @@ class Field extends \WPForms_Field {
 	 */
 	protected function get_field_populated_single_property_value( $raw_value, $input, $properties, $field ) {
 		/*
-		 * When the form is submitted we get only values (prices) from the Fallback.
+		 * When the form is submitted, we get only values (prices) from the Fallback.
 		 * As payment-multiple (radio) field doesn't support 'show_values' option -
 		 * we should transform value into label to check against using general logic in parent method.
 		 */
@@ -194,29 +201,15 @@ class Field extends \WPForms_Field {
 			return $properties;
 		}
 
-		// The form submits only the sum, so shortcut for Dynamic.
-		if ( ! is_numeric( $raw_value ) ) {
-			return parent::get_field_populated_single_property_value( $raw_value, $input, $properties, $field );
-		}
+		$label = $this->get_payment_choice_label_by_amount( $raw_value, $field['choices'] );
 
-		$get_value = wpforms_format_amount( wpforms_sanitize_amount( $raw_value ) );
-
-		foreach ( $field['choices'] as $choice ) {
-			if (
-				isset( $choice['label'], $choice['value'] ) &&
-				wpforms_format_amount( wpforms_sanitize_amount( $choice['value'] ) ) === $get_value
-			) {
-				$trans_value = $choice['label'];
-				// Stop iterating over choices.
-				break;
-			}
-		}
-
-		if ( empty( $trans_value ) ) {
+		// A number matching no amount must not fall back to a label, or it preselects a wrong-price choice.
+		if ( $label === null && is_numeric( $raw_value ) ) {
 			return $properties;
 		}
 
-		return parent::get_field_populated_single_property_value( $trans_value, $input, $properties, $field );
+		// A value that is not a number is the Dynamic Choices label shortcut.
+		return parent::get_field_populated_single_property_value( $label ?? $raw_value, $input, $properties, $field );
 	}
 
 	/**
@@ -253,7 +246,7 @@ class Field extends \WPForms_Field {
 			[
 				'slug'    => 'show_price_after_labels',
 				'value'   => isset( $field['show_price_after_labels'] ) ? '1' : '0',
-				'desc'    => esc_html__( 'Show price after item labels', 'wpforms-lite' ),
+				'desc'    => esc_html__( 'Show Price After Item Labels', 'wpforms-lite' ),
 				'tooltip' => esc_html__( 'Check this option to show price of the item after the label.', 'wpforms-lite' ),
 			],
 			false
@@ -268,7 +261,10 @@ class Field extends \WPForms_Field {
 		// Choices Images.
 		$this->field_option( 'choices_images', $field );
 
-		// Choices Images Style (theme).
+		// Hide Choices Images.
+		$this->field_option( 'choices_images_hide', $field );
+
+		// Choice Images Style (theme).
 		$this->field_option( 'choices_images_style', $field );
 
 		// Choices Icons.
@@ -357,8 +353,11 @@ class Field extends \WPForms_Field {
 	 * @param array $field      Field settings.
 	 * @param array $deprecated Deprecated array.
 	 * @param array $form_data  Form data and settings.
+	 *
+	 * @noinspection HtmlUnknownAttribute
+	 * @noinspection HtmlUnknownTarget
 	 */
-	public function field_display( $field, $deprecated, $form_data ) { // phpcs:ignore Generic.Metrics.CyclomaticComplexity.TooHigh
+	public function field_display( $field, $deprecated, $form_data ) {
 
 		// Define data.
 		$container = $field['properties']['input_container'];
@@ -371,10 +370,12 @@ class Field extends \WPForms_Field {
 
 			foreach ( $choices as $key => $choice ) {
 
-				$label = isset( $choice['label']['text'] ) ? $choice['label']['text'] : '';
+				$label = $choice['label']['text'] ?? '';
+
 				/* translators: %s - item number. */
-				$label  = $label !== '' ? $label : sprintf( esc_html__( 'Item %s', 'wpforms-lite' ), $key );
-				$label .= ! empty( $field['show_price_after_labels'] ) && isset( $choice['data']['amount'] ) ? ' - ' . wpforms_format_amount( wpforms_sanitize_amount( $choice['data']['amount'] ), true ) : '';
+				$label = $label !== '' ? $label : sprintf( esc_html__( 'Item %s', 'wpforms-lite' ), $key );
+
+				$label .= ! empty( $field['show_price_after_labels'] ) && isset( $choice['data']['amount'] ) ? $this->get_price_after_label( $choice['data']['amount'] ) : '';
 
 				printf(
 					'<li %s>',
@@ -418,9 +419,8 @@ class Field extends \WPForms_Field {
 						echo '</label>';
 
 					} elseif ( empty( $field['dynamic_choices'] ) && ! empty( $field['choices_icons'] ) ) {
-
 						// Icon Choices.
-						wpforms()->get( 'icon_choices' )->field_display( $field, $choice, 'radio', $label );
+						wpforms()->obj( 'icon_choices' )->field_display( $field, $choice, 'radio', $label );
 
 					} else {
 
@@ -446,12 +446,13 @@ class Field extends \WPForms_Field {
 	}
 
 	/**
-	 * Validate field on form submit.
+	 * Validate field on submitting the form.
 	 *
 	 * @since 1.8.2
+	 * @since 2.0.3 Non-string values are rejected as an invalid payment option.
 	 *
 	 * @param int   $field_id     Field ID.
-	 * @param array $field_submit Submitted form data.
+	 * @param mixed $field_submit Submitted field value (raw data).
 	 * @param array $form_data    Form data and settings.
 	 */
 	public function validate( $field_id, $field_submit, $form_data ) {
@@ -459,12 +460,16 @@ class Field extends \WPForms_Field {
 		// Basic required check - If field is marked as required, check for entry data.
 		if ( ! empty( $form_data['fields'][ $field_id ]['required'] ) && empty( $field_submit ) ) {
 
-			wpforms()->get( 'process' )->errors[ $form_data['id'] ][ $field_id ] = wpforms_get_required_label();
+			wpforms()->obj( 'process' )->errors[ $form_data['id'] ][ $field_id ] = wpforms_get_required_label();
 		}
 
 		// Validate that the option selected is real.
-		if ( ! empty( $field_submit ) && empty( $form_data['fields'][ $field_id ]['choices'][ $field_submit ] ) ) {
-			wpforms()->get( 'process' )->errors[ $form_data['id'] ][ $field_id ] = esc_html__( 'Invalid payment option.', 'wpforms-lite' );
+		if (
+			! is_string( $field_submit ) ||
+			( ! empty( $field_submit ) && empty( $form_data['fields'][ $field_id ]['choices'][ $field_submit ] ) )
+		) {
+			wpforms()->obj( 'process' )->errors[ $form_data['id'] ][ $field_id ] =
+				esc_html__( 'Invalid payment option.', 'wpforms-lite' );
 		}
 	}
 
@@ -472,12 +477,18 @@ class Field extends \WPForms_Field {
 	 * Format and sanitize field.
 	 *
 	 * @since 1.8.2
+	 * @since 2.0.3 Non-string values are normalized to an empty string.
 	 *
-	 * @param int    $field_id     Field ID.
-	 * @param string $field_submit Submitted form data.
-	 * @param array  $form_data    Form data and settings.
+	 * @param int   $field_id     Field ID.
+	 * @param mixed $field_submit Submitted form data.
+	 * @param array $form_data    Form data and settings.
 	 */
 	public function format( $field_id, $field_submit, $form_data ) {
+
+		// A choice key is always a string; anything else cannot address a choice.
+		if ( ! is_string( $field_submit ) ) {
+			$field_submit = '';
+		}
 
 		$field        = $form_data['fields'][ $field_id ];
 		$name         = sanitize_text_field( $field['label'] );
@@ -488,7 +499,7 @@ class Field extends \WPForms_Field {
 
 		if ( ! empty( $field_submit ) && ! empty( $field['choices'][ $field_submit ] ) ) {
 
-			$amount = wpforms_sanitize_amount( $field['choices'][ $field_submit ]['value'] );
+			$amount = wpforms_sanitize_form_amount( $field['choices'][ $field_submit ]['value'] ?? '', $form_data );
 			$value  = wpforms_format_amount( $amount, true );
 
 			if ( ! empty( $field['choices'][ $field_submit ]['label'] ) ) {
@@ -501,7 +512,7 @@ class Field extends \WPForms_Field {
 			}
 		}
 
-		wpforms()->get( 'process' )->fields[ $field_id ] = [
+		wpforms()->obj( 'process' )->fields[ $field_id ] = [
 			'name'         => $name,
 			'value'        => $value,
 			'value_choice' => $choice_label,

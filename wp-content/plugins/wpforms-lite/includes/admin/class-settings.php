@@ -4,6 +4,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+
+use WPForms\Admin\Notice;
+use WPForms\Migrations\Base as MigrationsBase;
+use WPForms\Migrations\Migrations as LiteMigration;
+use WPForms\Pro\Migrations\Migrations;
+use WPForms\Admin\Settings\Payments;
+
 /**
  * Settings class.
  *
@@ -27,8 +34,19 @@ class WPForms_Settings {
 	 */
 	public function __construct() {
 
+		$this->hooks();
+	}
+
+	/**
+	 * Hooks.
+	 *
+	 * @since 1.8.5.4
+	 */
+	private function hooks() {
+
 		// Maybe load settings page.
 		add_action( 'admin_init', [ $this, 'init' ] );
+		add_action( 'wpforms_install', [ $this, 'set_default_settings' ] );
 	}
 
 	/**
@@ -36,7 +54,7 @@ class WPForms_Settings {
 	 *
 	 * @since 1.0.0
 	 */
-	public function init() {
+	public function init() { // phpcs:ignore WPForms.PHP.HooksMethod.InvalidPlaceForAddingHooks
 
 		// Only load if we are actually on the settings page.
 		if ( ! wpforms_is_admin_page( 'settings' ) ) {
@@ -46,11 +64,17 @@ class WPForms_Settings {
 		// Include API callbacks and functions.
 		require_once WPFORMS_PLUGIN_DIR . 'includes/admin/settings-api.php';
 
+		// Show downgraded notice.
+		$this->maybe_display_downgraded_notice();
+
 		// Watch for triggered save.
 		$this->save_settings();
 
 		// Determine the current active settings tab.
-		$this->view = isset( $_GET['view'] ) ? sanitize_key( wp_unslash( $_GET['view'] ) ) : 'general'; // phpcs:ignore WordPress.CSRF.NonceVerification
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$this->view = isset( $_GET['view'] ) ? sanitize_key( wp_unslash( $_GET['view'] ) ) : 'general';
+
+		$this->modify_url();
 
 		add_action( 'admin_enqueue_scripts', [ $this, 'enqueues' ] );
 		add_action( 'wpforms_admin_page', [ $this, 'output' ] );
@@ -63,11 +87,85 @@ class WPForms_Settings {
 	}
 
 	/**
+	 * Remove `wpforms-integration` query arg from URL.
+	 * The `wpforms-integration` query arg is used to highlight a specific provider on the Integrations page.
+	 *
+	 * @since 1.8.5.4
+	 */
+	private function modify_url() {
+
+		if ( $this->view !== 'integrations' ) {
+			return;
+		}
+
+		$_SERVER['REQUEST_URI'] = remove_query_arg( 'wpforms-integration' );
+	}
+
+	/**
+	 * Display admin notice about using a downgraded version of WPForms.
+	 *
+	 * @since 1.8.5.4
+	 */
+	private function maybe_display_downgraded_notice() {
+
+		if ( ! $this->is_downgraded_version() ) {
+			return;
+		}
+
+		$notice = sprintf(
+			wp_kses( /* translators: %1$s - WPForms.com doc page URL; %2$s - button text. */
+				__(
+					'It looks like you\'ve downgraded to an older version of WPForms. We recommend always using the latest version as some features may not function as expected in older versions. <a href="%1$s" target="_blank" rel="noopener">%2$s</a>',
+					'wpforms-lite'
+				),
+				[
+					'a' => [
+						'href'   => [],
+						'target' => [],
+						'rel'    => [],
+					],
+				]
+			),
+			esc_url( wpforms_utm_link( 'https://wpforms.com/docs/why-you-should-always-use-the-latest-version-of-wpforms/', 'Settings', 'Downgrade notice' ) ),
+			esc_html__( 'Learn More', 'wpforms-lite' )
+		);
+
+		Notice::warning(
+			$notice,
+			[
+				'dismiss' => Notice::DISMISS_GLOBAL,
+				'slug'    => 'wpforms_is_downgraded',
+			]
+		);
+	}
+
+	/**
+	 * Check if plugin was downgraded.
+	 *
+	 * @since 1.8.5.4
+	 *
+	 * @return bool
+	 */
+	private function is_downgraded_version(): bool {
+
+		// Get all installed versions.
+		$installed_versions = wpforms()->is_pro() ?
+			(array) get_option( Migrations::MIGRATED_OPTION_NAME, [] ) :
+			(array) get_option( LiteMigration::MIGRATED_OPTION_NAME, [] );
+
+		// Get the most recent installed version.
+		$db_latest = MigrationsBase::get_max_version( $installed_versions );
+
+		// Check if downgrade happened.
+		return wpforms_version_compare( $db_latest, WPFORMS_VERSION, '>' );
+	}
+
+	/**
 	 * Sanitize and save settings.
 	 *
 	 * @since 1.3.9
 	 */
-	public function save_settings() {
+	public function save_settings() { // phpcs:ignore Generic.Metrics.CyclomaticComplexity.MaxExceeded, Generic.Metrics.NestingLevel.MaxExceeded
 
 		// Check nonce and other various security checks.
 		if ( ! isset( $_POST['wpforms-settings-submit'] ) || empty( $_POST['nonce'] ) ) {
@@ -89,8 +187,9 @@ class WPForms_Settings {
 		$current_view = sanitize_key( $_POST['view'] );
 
 		// Get registered fields and current settings.
-		$fields   = $this->get_registered_settings( $current_view );
-		$settings = get_option( 'wpforms_settings', [] );
+		$fields            = $this->get_registered_settings( $current_view );
+		$settings          = get_option( 'wpforms_settings', [] );
+		$original_settings = $settings;
 
 		// Views excluded from saving list.
 		$exclude_views = apply_filters( 'wpforms_settings_exclude_view', [], $fields, $settings );
@@ -159,6 +258,23 @@ class WPForms_Settings {
 						$value = $this->validate_field_with_options( $field, $value, $value_prev );
 						break;
 
+					case 'masked_text':
+						// Check if the clear flag was set.
+						$clear_key = $id . '-clear';
+						// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+						$clear = isset( $_POST[ $clear_key ] ) ? absint( wp_unslash( $_POST[ $clear_key ] ) ) : 0;
+
+						if ( $clear === 1 && ( $value === false || $value === '' ) ) {
+							// Clear flag set and no new value entered — delete the key.
+							$value = '';
+						} elseif ( $value === false || $value === '' || ( is_string( $value ) && mb_strpos( $value, str_repeat( '•', 14 ) ) === 0 ) ) {
+							// Keep existing DB value if no new value was submitted, field is empty, or masked pattern was sent.
+							$value = $value_prev;
+						} else {
+							$value = sanitize_text_field( $value );
+						}
+						break;
+
 					case 'text':
 					default:
 						$value = sanitize_text_field( $value );
@@ -173,7 +289,12 @@ class WPForms_Settings {
 		// Save settings.
 		wpforms_update_settings( $settings );
 
-		\WPForms\Admin\Notice::success( esc_html__( 'Settings were successfully saved.', 'wpforms-lite' ) );
+		Notice::success( esc_html__( 'Settings were successfully saved.', 'wpforms-lite' ) );
+
+		if ( isset( $original_settings['currency'], $settings['currency'] ) && $original_settings['currency'] !== $settings['currency'] ) {
+
+			Notice::warning( esc_html__( "You've changed your currency. Please double-check the product prices in your forms and verify that they're correct.", 'wpforms-lite' ) );
+		}
 	}
 
 	/**
@@ -182,6 +303,16 @@ class WPForms_Settings {
 	 * @since 1.0.0
 	 */
 	public function enqueues() {
+
+		$min = wpforms_get_min_suffix();
+
+		wp_enqueue_script(
+			'wpforms-admin-settings-masked-input',
+			WPFORMS_PLUGIN_URL . "assets/js/admin/settings/masked-input{$min}.js",
+			[ 'jquery' ],
+			WPFORMS_VERSION,
+			true
+		);
 
 		do_action( 'wpforms_settings_enqueue' );
 	}
@@ -342,7 +473,7 @@ class WPForms_Settings {
 			],
 			// Validation messages settings tab.
 			'validation'   => [
-				'validation-heading'               => [
+				'validation-heading'              => [
 					'id'       => 'validation-heading',
 					'content'  => sprintf( /* translators: %s - WPForms.com smart tags documentation URL. */
 						esc_html__( '%1$s These messages are displayed to the users as they fill out a form in real-time. Messages can include plain text and/or %2$sSmart Tags%3$s.', 'wpforms-lite' ),
@@ -355,19 +486,19 @@ class WPForms_Settings {
 					'no_label' => true,
 					'class'    => [ 'section-heading' ],
 				],
-				'validation-required'              => [
+				'validation-required'             => [
 					'id'      => 'validation-required',
 					'name'    => esc_html__( 'Required', 'wpforms-lite' ),
 					'type'    => 'text',
 					'default' => esc_html__( 'This field is required.', 'wpforms-lite' ),
 				],
-				'validation-email'                 => [
+				'validation-email'                => [
 					'id'      => 'validation-email',
 					'name'    => esc_html__( 'Email', 'wpforms-lite' ),
 					'type'    => 'text',
 					'default' => esc_html__( 'Please enter a valid email address.', 'wpforms-lite' ),
 				],
-				'validation-email-suggestion'      => [
+				'validation-email-suggestion'     => [
 					'id'      => 'validation-email-suggestion',
 					'name'    => esc_html__( 'Email Suggestion', 'wpforms-lite' ),
 					'type'    => 'text',
@@ -376,43 +507,49 @@ class WPForms_Settings {
 						'{suggestion}'
 					),
 				],
-				'validation-email-restricted'      => [
+				'validation-email-restricted'     => [
 					'id'      => 'validation-email-restricted',
 					'name'    => esc_html__( 'Email Restricted', 'wpforms-lite' ),
 					'type'    => 'text',
 					'default' => esc_html__( 'This email address is not allowed.', 'wpforms-lite' ),
 				],
-				'validation-number'                => [
+				'validation-number'               => [
 					'id'      => 'validation-number',
 					'name'    => esc_html__( 'Number', 'wpforms-lite' ),
 					'type'    => 'text',
 					'default' => esc_html__( 'Please enter a valid number.', 'wpforms-lite' ),
 				],
-				'validation-number-positive'       => [
+				'validation-number-positive'      => [
 					'id'      => 'validation-number-positive',
 					'name'    => esc_html__( 'Number Positive', 'wpforms-lite' ),
 					'type'    => 'text',
 					'default' => esc_html__( 'Please enter a valid positive number.', 'wpforms-lite' ),
 				],
-				'validation-confirm'               => [
+				'validation-minimum-price'        => [
+					'id'      => 'validation-minimum-price',
+					'name'    => esc_html__( 'Minimum Price', 'wpforms-lite' ),
+					'type'    => 'text',
+					'default' => esc_html__( 'Amount entered is less than the required minimum.', 'wpforms-lite' ),
+				],
+				'validation-confirm'              => [
 					'id'      => 'validation-confirm',
 					'name'    => esc_html__( 'Confirm Value', 'wpforms-lite' ),
 					'type'    => 'text',
 					'default' => esc_html__( 'Field values do not match.', 'wpforms-lite' ),
 				],
-				'validation-inputmask-incomplete'  => [
+				'validation-inputmask-incomplete' => [
 					'id'      => 'validation-inputmask-incomplete',
 					'name'    => esc_html__( 'Input Mask Incomplete', 'wpforms-lite' ),
 					'type'    => 'text',
 					'default' => esc_html__( 'Please fill out the field in required format.', 'wpforms-lite' ),
 				],
-				'validation-check-limit'           => [
+				'validation-check-limit'          => [
 					'id'      => 'validation-check-limit',
 					'name'    => esc_html__( 'Checkbox Selection Limit', 'wpforms-lite' ),
 					'type'    => 'text',
 					'default' => esc_html__( 'You have exceeded the number of allowed selections: {#}.', 'wpforms-lite' ),
 				],
-				'validation-character-limit'       => [
+				'validation-character-limit'      => [
 					'id'      => 'validation-character-limit',
 					'name'    => esc_html__( 'Character Limit', 'wpforms-lite' ),
 					'type'    => 'text',
@@ -422,7 +559,7 @@ class WPForms_Settings {
 						'{remaining}'
 					),
 				],
-				'validation-word-limit'            => [
+				'validation-word-limit'           => [
 					'id'      => 'validation-word-limit',
 					'name'    => esc_html__( 'Word Limit', 'wpforms-lite' ),
 					'type'    => 'text',
@@ -430,6 +567,56 @@ class WPForms_Settings {
 						esc_html__( 'Limit is %1$s words. Words remaining: %2$s.', 'wpforms-lite' ),
 						'{limit}',
 						'{remaining}'
+					),
+				],
+				'validation-character-minimum'    => [
+					'id'      => 'validation-character-minimum',
+					'name'    => esc_html__( 'Character Minimum', 'wpforms-lite' ),
+					'type'    => 'text',
+					'default' => sprintf( /* translators: %1$s - minimum characters count, %2$s - characters needed count. */
+						esc_html__( 'Minimum is %1$s characters. Characters needed: %2$s.', 'wpforms-lite' ),
+						'{min}',
+						'{needed}'
+					),
+				],
+				'validation-word-minimum'         => [
+					'id'      => 'validation-word-minimum',
+					'name'    => esc_html__( 'Word Minimum', 'wpforms-lite' ),
+					'type'    => 'text',
+					'default' => sprintf( /* translators: %1$s - minimum words count, %2$s - words needed count. */
+						esc_html__( 'Minimum is %1$s words. Words needed: %2$s.', 'wpforms-lite' ),
+						'{min}',
+						'{needed}'
+					),
+				],
+				'validation-requiredpayment'      => [
+					'id'      => 'validation-requiredpayment',
+					'name'    => esc_html__( 'Payment Required', 'wpforms-lite' ),
+					'type'    => 'text',
+					'default' => esc_html__( 'Payment is required.', 'wpforms-lite' ),
+				],
+				'validation-creditcard'           => [
+					'id'      => 'validation-creditcard',
+					'name'    => esc_html__( 'Credit Card', 'wpforms-lite' ),
+					'type'    => 'text',
+					'default' => esc_html__( 'Please enter a valid credit card number.', 'wpforms-lite' ),
+				],
+				'validation-min'                  => [
+					'id'      => 'validation-min',
+					'name'    => esc_html__( 'Minimum Value', 'wpforms-lite' ),
+					'type'    => 'text',
+					'default' => sprintf( /* translators: %s - value to compare with. */
+						esc_html__( 'Please enter a value greater than or equal to %s.', 'wpforms-lite' ),
+						'{value}'
+					),
+				],
+				'validation-max'                  => [
+					'id'      => 'validation-max',
+					'name'    => esc_html__( 'Maximum Value', 'wpforms-lite' ),
+					'type'    => 'text',
+					'default' => sprintf( /* translators: %s - value to compare with. */
+						esc_html__( 'Please enter a value less than or equal to %s.', 'wpforms-lite' ),
+						'{value}'
 					),
 				],
 			],
@@ -457,6 +644,20 @@ class WPForms_Settings {
 					'type'     => 'content',
 					'no_label' => true,
 					'class'    => [ 'section-heading', 'no-desc' ],
+				],
+				'delete-spam-entries' => [
+					'id'        => 'delete-spam-entries',
+					'name'      => esc_html__( 'Delete Spam Entries', 'wpforms-lite' ),
+					'desc'      => esc_html__( 'Choose the frequency spam entries are automatically deleted.', 'wpforms-lite' ),
+					'type'      => 'select',
+					'default'   => 90,
+					'is_hidden' => ! $this->show_spam_entries_setting(),
+					'options'   => [
+						7  => esc_html__( '7 Days', 'wpforms-lite' ),
+						15 => esc_html__( '15 Days', 'wpforms-lite' ),
+						30 => esc_html__( '30 Days', 'wpforms-lite' ),
+						90 => esc_html__( '90 Days', 'wpforms-lite' ),
+					],
 				],
 				'hide-announcements' => [
 					'id'     => 'hide-announcements',
@@ -555,7 +756,7 @@ class WPForms_Settings {
 
 			<?php
 			if ( wpforms()->is_pro() && class_exists( 'WPForms_License', false ) ) {
-				wpforms()->get( 'license' )->notices( true );
+				wpforms()->obj( 'license' )->notices( true );
 			}
 			?>
 
@@ -648,6 +849,66 @@ class WPForms_Settings {
 		}
 
 		return isset( $field['default'] ) ? $field['default'] : $value_prev;
+	}
+
+	/**
+	 * Check if spam entries setting should be shown.
+	 *
+	 * Show setting only if WPFORMS_DELETE_SPAM_ENTRIES is not defined, and the plugin is Pro.
+	 *
+	 * @since 1.9.1
+	 *
+	 * @return bool
+	 */
+	private function show_spam_entries_setting(): bool {
+
+		return ! defined( 'WPFORMS_DELETE_SPAM_ENTRIES' ) && wpforms()->is_pro();
+	}
+
+	/**
+	 * Set default settings on first WPForms install.
+	 *
+	 * Merges default values into `wpforms_settings` for keys that have never
+	 * been saved, so existing user choices are never overwritten.
+	 *
+	 * @since 1.10.1
+	 */
+	public function set_default_settings(): void {
+
+		// Skip if the plugin was installed before: wpforms_install fires on every activation.
+		if ( get_option( MigrationsBase::PREVIOUS_CORE_VERSION_OPTION_NAME ) ) {
+			return;
+		}
+
+		$settings = (array) get_option( 'wpforms_settings', [] );
+		$updated  = false;
+
+		foreach ( $this->get_default_settings() as $key => $value ) {
+			if ( array_key_exists( $key, $settings ) ) {
+				continue;
+			}
+
+			$settings[ $key ] = $value;
+			$updated          = true;
+		}
+
+		if ( $updated ) {
+			update_option( 'wpforms_settings', $settings );
+		}
+	}
+
+	/**
+	 * Get default settings for a first WPForms install.
+	 *
+	 * @since 1.10.1
+	 *
+	 * @return array<string, mixed>
+	 */
+	private function get_default_settings(): array {
+
+		return [
+			'gdpr' => true,
+		];
 	}
 }
 

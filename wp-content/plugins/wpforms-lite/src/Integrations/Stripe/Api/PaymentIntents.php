@@ -2,9 +2,9 @@
 
 namespace WPForms\Integrations\Stripe\Api;
 
-use WPForms\Vendor\Stripe\Customer;
+use WPForms\Vendor\Stripe\Mandate;
+use WPForms\Vendor\Stripe\SetupIntent;
 use WPForms\Vendor\Stripe\PaymentIntent;
-use WPForms\Vendor\Stripe\PaymentMethod;
 use WPForms\Vendor\Stripe\Stripe;
 use WPForms\Vendor\Stripe\Subscription;
 use WPForms\Vendor\Stripe\Refund;
@@ -15,6 +15,7 @@ use WPForms\Integrations\Stripe\Helpers;
 use WPForms\Helpers\Crypto;
 use Exception;
 use WPForms\Vendor\Stripe\Charge;
+use WPForms\Vendor\Stripe\CountrySpec;
 
 /**
  * Stripe PaymentIntents API.
@@ -22,6 +23,8 @@ use WPForms\Vendor\Stripe\Charge;
  * @since 1.8.2
  */
 class PaymentIntents extends Common implements ApiInterface {
+
+	use Traits\TrialSubscription;
 
 	/**
 	 * Stripe PaymentMethod id received from Elements.
@@ -42,11 +45,21 @@ class PaymentIntents extends Common implements ApiInterface {
 	protected $payment_intent_id;
 
 	/**
-	 * Stripe PaymentIntent object.
+	 * Stripe SetupIntent id received from Elements on the confirmation pass of a trial signup.
+	 *
+	 * @since 2.0.4
+	 *
+	 * @var string
+	 */
+	protected $setup_intent_id;
+
+	/**
+	 * Stripe PaymentIntent object, or the SetupIntent of a trial signup, which charges nothing.
 	 *
 	 * @since 1.8.2
+	 * @since 2.0.4 May hold a SetupIntent.
 	 *
-	 * @var PaymentIntent
+	 * @var PaymentIntent|SetupIntent
 	 */
 	protected $intent;
 
@@ -108,8 +121,24 @@ class PaymentIntents extends Common implements ApiInterface {
 	 */
 	public function set_config() {
 
+		/**
+		 * Filter whether to enable the Stripe Radar Session for behavioral fraud signals.
+		 *
+		 * When true, the frontend calls `stripe.createRadarSession()` on the form load and
+		 * passes the session id to `createPaymentMethod()`/`confirmPayment()`. This
+		 * enriches Stripe Radar with mouse, keyboard, and dwell telemetry and compounds
+		 * with the server-side risk gate.
+		 *
+		 * @since 2.0.0
+		 *
+		 * @param bool $enabled Whether the Radar Session API is active.
+		 */
+		$radar_session_enabled = (bool) apply_filters( 'wpforms_stripe_radar_session_enabled', true ); // phpcs:ignore WPForms.PHP.ValidateHooks.InvalidHookName
+
 		$localize_script = [
-			'element_locale' => $this->filter_config_element_locale(),
+			'element_locale'        => $this->filter_config_element_locale(),
+			'radar_session_enabled' => $radar_session_enabled,
+			'currency_minimum'      => Helpers::get_currency_minimum( wpforms_get_currency() ),
 		];
 
 		$this->config = [
@@ -183,7 +212,8 @@ class PaymentIntents extends Common implements ApiInterface {
 
 		$min = wpforms_get_min_suffix();
 
-		$this->config['local_js_url'] = WPFORMS_PLUGIN_URL . "assets/js/integrations/stripe/wpforms-stripe-elements{$min}.js";
+		$this->config['local_js_url']  = WPFORMS_PLUGIN_URL . "assets/js/integrations/stripe/wpforms-stripe-elements{$min}.js";
+		$this->config['local_css_url'] = WPFORMS_PLUGIN_URL . "assets/css/integrations/stripe/wpforms-stripe{$min}.css";
 	}
 
 	/**
@@ -229,7 +259,11 @@ class PaymentIntents extends Common implements ApiInterface {
 	 */
 	public function set_payment_tokens( $entry ) {
 
-		if ( ! empty( $entry['payment_method_id'] ) && empty( $entry['payment_intent_id'] ) ) {
+		if ( ! empty( $entry['setup_intent_id'] ) && is_string( $entry['setup_intent_id'] ) ) {
+			$this->setup_intent_id = $entry['setup_intent_id'];
+		}
+
+		if ( ! empty( $entry['payment_method_id'] ) && empty( $entry['payment_intent_id'] ) && empty( $entry['setup_intent_id'] ) ) {
 			$this->payment_method_id = $entry['payment_method_id'];
 		}
 
@@ -237,7 +271,7 @@ class PaymentIntents extends Common implements ApiInterface {
 			$this->payment_intent_id = $entry['payment_intent_id'];
 		}
 
-		if ( empty( $this->payment_method_id ) && empty( $this->payment_intent_id ) ) {
+		if ( empty( $this->payment_method_id ) && empty( $this->payment_intent_id ) && empty( $this->setup_intent_id ) ) {
 			$this->error = esc_html__( 'Stripe payment stopped, missing both PaymentMethod and PaymentIntent ids.', 'wpforms-lite' );
 		}
 	}
@@ -246,6 +280,7 @@ class PaymentIntents extends Common implements ApiInterface {
 	 * Retrieve PaymentIntent object from Stripe.
 	 *
 	 * @since 1.8.2
+	 * @since 1.8.7 Changed method visibility.
 	 *
 	 * @param string $id   PaymentIntent id.
 	 * @param array  $args Additional arguments (e.g. 'expand').
@@ -254,13 +289,27 @@ class PaymentIntents extends Common implements ApiInterface {
 	 *
 	 * @return PaymentIntent|null
 	 */
-	protected function retrieve_payment_intent( $id, $args = [] ) {
+	public function retrieve_payment_intent( $id, $args = [] ) {
 
-		$defaults = [ 'id' => $id ];
+		try {
 
-		$args = wp_parse_args( $args, $defaults );
+			$defaults = [ 'id' => $id ];
 
-		return PaymentIntent::retrieve( $args, Helpers::get_auth_opts() );
+			if ( isset( $args['mode'] ) ) {
+				$auth_opts = [ 'api_key' => Helpers::get_stripe_key( 'secret', $args['mode'] ) ];
+
+				unset( $args['mode'] );
+			}
+
+			$args = wp_parse_args( $args, $defaults );
+
+			return PaymentIntent::retrieve( $args, $auth_opts ?? Helpers::get_auth_opts() );
+		} catch ( Exception $e ) {
+
+			$this->handle_exception( $e );
+		}
+
+		return null;
 	}
 
 	/**
@@ -273,6 +322,10 @@ class PaymentIntents extends Common implements ApiInterface {
 	 * @throws ApiErrorException If the request fails.
 	 */
 	public function process_single( $args ) {
+
+		if ( $this->reject_setup_intent() ) {
+			return;
+		}
 
 		if ( $this->payment_method_id ) {
 
@@ -290,12 +343,14 @@ class PaymentIntents extends Common implements ApiInterface {
 	 * Refund a payment.
 	 *
 	 * @since 1.8.4
+	 * @since 1.8.8.2 $args param was added.
 	 *
 	 * @param string $payment_intent_id PaymentIntent id.
+	 * @param array  $args              Additional arguments (e.g. 'mode', 'metadata', 'reason' ).
 	 *
 	 * @return bool
 	 */
-	public function refund_payment( $payment_intent_id ) {
+	public function refund_payment( string $payment_intent_id, array $args = [] ): bool {
 
 		try {
 
@@ -305,15 +360,19 @@ class PaymentIntents extends Common implements ApiInterface {
 				return false;
 			}
 
-			$refund = Refund::create(
-				[
-					'payment_intent' => $payment_intent_id,
-					'metadata'       => [
-						'refunded_by' => 'wpforms_dashboard',
-					],
-				],
-				Helpers::get_auth_opts()
-			);
+			$defaults = [
+				'payment_intent' => $payment_intent_id,
+			];
+
+			if ( isset( $args['mode'] ) ) {
+				$auth_opts = [ 'api_key' => Helpers::get_stripe_key( 'secret', $args['mode'] ) ];
+
+				unset( $args['mode'] );
+			}
+
+			$args = wp_parse_args( $args, $defaults );
+
+			$refund = Refund::create( $args, $auth_opts ?? Helpers::get_auth_opts() );
 
 			if ( ! $refund ) {
 				return false;
@@ -422,28 +481,25 @@ class PaymentIntents extends Common implements ApiInterface {
 		}
 
 		$defaults = [
-			'payment_method' => $this->payment_method_id,
+			'payment_method'            => $this->payment_method_id,
+			'confirm'                   => true,
+			'automatic_payment_methods' => [
+				'enabled'         => true,
+				'allow_redirects' => 'never',
+			],
 		];
 
 		$args = wp_parse_args( $args, $defaults );
 
-		if ( Helpers::is_payment_element_enabled() ) {
-			$args['automatic_payment_methods'] = [ 'enabled' => true ];
-		} else {
-			$args['confirm'] = true;
-		}
-
 		try {
 
-			if ( isset( $args['customer_email'] ) ) {
-
-				$this->set_customer( $args['customer_email'] );
-				$this->attach_customer_to_payment();
+			if ( isset( $args['customer_email'] ) || isset( $args['customer_name'] ) || isset( $args['customer_phone'] ) ) {
+				$this->set_customer( $args['customer_email'] ?? '', $args['customer_name'] ?? '', $args['customer_address'] ?? [], $args['customer_phone'] ?? '', $args['customer_metadata'] ?? [] );
 
 				$args['customer'] = $this->get_customer( 'id' );
-
-				unset( $args['customer_email'] );
 			}
+
+			unset( $args['customer_email'], $args['customer_name'], $args['customer_address'], $args['customer_phone'], $args['customer_metadata'] );
 
 			$this->intent = PaymentIntent::create( $args, Helpers::get_auth_opts() );
 
@@ -457,7 +513,7 @@ class PaymentIntents extends Common implements ApiInterface {
 				return;
 			}
 
-			$this->set_bypass_captcha_3dsecure_token();
+			$this->set_bypass_captcha_3dsecure_token( $args );
 
 			if ( $this->intent->status === 'requires_confirmation' ) {
 				$this->request_confirm_payment_ajax( $this->intent );
@@ -505,6 +561,17 @@ class PaymentIntents extends Common implements ApiInterface {
 	 */
 	public function process_subscription( $args ) {
 
+		// A trial collects the card without charging it, so it runs on a SetupIntent instead.
+		if ( ! empty( $args['trial'] ) ) {
+			$this->process_trial_subscription( $args );
+
+			return;
+		}
+
+		if ( $this->reject_setup_intent() ) {
+			return;
+		}
+
 		if ( $this->payment_method_id ) {
 
 			// Normal flow.
@@ -541,6 +608,7 @@ class PaymentIntents extends Common implements ApiInterface {
 			'metadata' => [
 				'form_name' => $args['form_title'],
 				'form_id'   => $args['form_id'],
+				'cycles'    => $args['cycles'] ?? null,
 			],
 			'expand'   => [ 'latest_invoice.payment_intent' ],
 		];
@@ -549,23 +617,22 @@ class PaymentIntents extends Common implements ApiInterface {
 			$sub_args['application_fee_percent'] = $args['application_fee_percent'];
 		}
 
+		if ( isset( $args['description'] ) ) {
+			$sub_args['description'] = $args['description'];
+		}
+
 		try {
+			$this->set_customer( $args['email'], $args['customer_name'] ?? '', $args['customer_address'] ?? [], $args['customer_phone'] ?? '', $args['customer_metadata'] ?? [] );
 
-			$this->set_customer( $args['email'] );
-			$sub_args['customer'] = $this->get_customer( 'id' );
+			$sub_args['customer']         = $this->get_customer( 'id' );
+			$sub_args['payment_behavior'] = 'default_incomplete';
+			$sub_args['off_session']      = true;
+			$sub_args['payment_settings'] = [
+				'save_default_payment_method' => 'on_subscription',
+			];
 
-			$new_payment_method = $this->attach_customer_to_payment();
-
-			if ( is_null( $new_payment_method ) ) {
-				return;
-			}
-
-			// Check whether a default PaymentMethod needs to be explicitly set.
-			$selected_payment_method_id = $this->select_subscription_default_payment_method( $new_payment_method );
-
-			if ( $selected_payment_method_id ) {
-				// Explicitly set a PaymentMethod for this Subscription because default Customer's PaymentMethod cannot be used.
-				$sub_args['default_payment_method'] = $selected_payment_method_id;
+			if ( Helpers::is_link_supported() ) {
+				$sub_args['payment_settings']['payment_method_types'] = [ 'card', 'link' ];
 			}
 
 			// Create the subscription.
@@ -573,7 +640,7 @@ class PaymentIntents extends Common implements ApiInterface {
 
 			$this->intent = $this->subscription->latest_invoice->payment_intent;
 
-			if ( ! $this->intent || ! in_array( $this->intent->status, [ 'succeeded', 'requires_action', 'requires_confirmation' ], true ) ) {
+			if ( ! $this->intent || ! in_array( $this->intent->status, [ 'succeeded', 'requires_action', 'requires_confirmation', 'requires_payment_method' ], true ) ) {
 				$this->error = esc_html__( 'Stripe subscription stopped. invalid PaymentIntent status.', 'wpforms-lite' );
 
 				return;
@@ -583,9 +650,9 @@ class PaymentIntents extends Common implements ApiInterface {
 				return;
 			}
 
-			$this->set_bypass_captcha_3dsecure_token();
+			$this->set_bypass_captcha_3dsecure_token( $args );
 
-			if ( $this->intent->status === 'requires_confirmation' ) {
+			if ( in_array( $this->intent->status , [ 'requires_confirmation', 'requires_payment_method' ], true ) ) {
 				$this->request_confirm_payment_ajax( $this->intent );
 			}
 
@@ -622,34 +689,6 @@ class PaymentIntents extends Common implements ApiInterface {
 	}
 
 	/**
-	 * Attach customer to payment method.
-	 *
-	 * @since 1.8.2
-	 *
-	 * @return PaymentMethod|null
-	 */
-	private function attach_customer_to_payment() {
-
-		try {
-
-			$payment_method = PaymentMethod::retrieve(
-				$this->payment_method_id,
-				Helpers::get_auth_opts()
-			);
-
-			// Attaching a PaymentMethod to a Customer validates CVC and throws an exception if PaymentMethod is invalid.
-			$payment_method->attach( [ 'customer' => $this->get_customer( 'id' ) ] );
-
-			return $payment_method;
-		} catch ( Exception $e ) {
-
-			$this->handle_exception( $e );
-		}
-
-		return null;
-	}
-
-	/**
 	 * Get saved Stripe PaymentIntent object or its key.
 	 *
 	 * @since 1.8.2
@@ -672,11 +711,11 @@ class PaymentIntents extends Common implements ApiInterface {
 	 *
 	 * @return array
 	 */
-	public function get_charge_details( $keys ) { // phpcs:ignore Generic.Metrics.CyclomaticComplexity.TooHigh
+	public function get_charge_details( $keys ) {
 
-		$charge = isset( $this->intent->charges->data[0] ) ? $this->intent->charges->data[0] : null;
+		$source = $this->get_payment_method_details_source();
 
-		if ( empty( $charge ) || empty( $keys ) ) {
+		if ( empty( $source ) || empty( $keys ) ) {
 			return [];
 		}
 
@@ -687,24 +726,59 @@ class PaymentIntents extends Common implements ApiInterface {
 		$result = [];
 
 		foreach ( $keys as $key ) {
-			if ( isset( $charge->payment_method_details->card, $charge->payment_method_details->card->{$key} ) ) {
-				$result[ $key ] = sanitize_text_field( $charge->payment_method_details->card->{$key} );
+			if ( isset( $source['details']->card, $source['details']->card->{$key} ) ) {
+				$result[ $key ] = sanitize_text_field( $source['details']->card->{$key} );
 
 				continue;
 			}
 
-			if ( isset( $charge->payment_method_details->{$key} ) ) {
-				$result[ $key ] = sanitize_text_field( $charge->payment_method_details->{$key} );
+			if ( isset( $source['details']->{$key} ) ) {
+				$result[ $key ] = sanitize_text_field( $source['details']->{$key} );
 
 				continue;
 			}
 
-			if ( isset( $charge->billing_details->{$key} ) ) {
-				$result[ $key ] = sanitize_text_field( $charge->billing_details->{$key} );
+			if ( isset( $source['billing']->{$key} ) ) {
+				$result[ $key ] = sanitize_text_field( $source['billing']->{$key} );
 			}
 		}
 
 		return $result;
+	}
+
+	/**
+	 * Get where the card details live: the charge of a PaymentIntent, or the saved payment method of a
+	 * SetupIntent, which has no charge.
+	 *
+	 * @since 2.0.4
+	 *
+	 * @return array Empty, or `details` (type and card) plus `billing` (name and email) objects.
+	 */
+	private function get_payment_method_details_source(): array {
+
+		if ( isset( $this->intent->object ) && $this->intent->object === 'setup_intent' ) {
+			$payment_method = $this->intent->payment_method ?? null;
+
+			if ( ! is_object( $payment_method ) ) {
+				return [];
+			}
+
+			return [
+				'details' => $payment_method,
+				'billing' => $payment_method->billing_details ?? null,
+			];
+		}
+
+		$charge = $this->intent->charges->data[0] ?? null;
+
+		if ( empty( $charge ) ) {
+			return [];
+		}
+
+		return [
+			'details' => $charge->payment_method_details ?? null,
+			'billing' => $charge->billing_details ?? null,
+		];
 	}
 
 	/**
@@ -716,11 +790,7 @@ class PaymentIntents extends Common implements ApiInterface {
 	 */
 	protected function request_3dsecure_ajax( $intent ) {
 
-		if ( ! isset( $intent->status, $intent->next_action->type ) ) {
-			return;
-		}
-
-		if ( $intent->status !== 'requires_action' || $intent->next_action->type !== 'use_stripe_sdk' ) {
+		if ( ! isset( $intent->status ) || $intent->status !== 'requires_action' ) {
 			return;
 		}
 
@@ -728,6 +798,7 @@ class PaymentIntents extends Common implements ApiInterface {
 			[
 				'action_required'              => true,
 				'payment_intent_client_secret' => $intent->client_secret,
+				'payment_method_id'            => $this->payment_method_id,
 			]
 		);
 	}
@@ -745,138 +816,24 @@ class PaymentIntents extends Common implements ApiInterface {
 			[
 				'action_required'              => true,
 				'payment_intent_client_secret' => $intent->client_secret,
+				'payment_method_id'            => $this->payment_method_id,
 			]
 		);
-	}
-
-	/**
-	 * Select 'default_payment_method' for Subscription if it needs to be explicitly set
-	 * and cleanup remote PaymentMethods in the process.
-	 *
-	 * @since 1.8.2
-	 *
-	 * @param PaymentMethod $new_payment_method PaymentMethod object.
-	 *
-	 * @return string
-	 *
-	 * @throws Exception In case of Stripe API error.
-	 */
-	protected function select_subscription_default_payment_method( $new_payment_method ) {
-
-		// Stripe does not set the first PaymentMethod attached to a Customer as Customer's 'default_payment_method'.
-		// Setting it manually if Customer's 'default_payment_method' is empty.
-		if ( isset( $new_payment_method->id ) && empty( $this->customer->invoice_settings->default_payment_method ) ) {
-			$this->update_remote_customer_default_payment_method( $new_payment_method->id );
-			// In this case Subscription's 'default_payment_method' doesn't have to be explicitly set and defaults to Customer's 'default_payment_method'.
-			return '';
-		}
-
-		// Return early if not a credit card is used for a payment ( e.g. Link ).
-		if ( ! isset( $new_payment_method->card->fingerprint ) ) {
-			return '';
-		}
-
-		$default_payment_method = PaymentMethod::retrieve(
-			$this->customer->invoice_settings->default_payment_method,
-			Helpers::get_auth_opts()
-		);
-
-		// Update Customer's 'default_payment_method' with a new PaymentMethod if it has the same fingerprint.
-		if ( isset( $new_payment_method->card->fingerprint, $default_payment_method->card->fingerprint ) && $new_payment_method->card->fingerprint === $default_payment_method->card->fingerprint ) {
-			$this->update_remote_customer_default_payment_method( $new_payment_method->id );
-			$default_payment_method->detach();
-			// In this case Subscription's 'default_payment_method' doesn't have to be explicitly set and defaults to Customer's 'default_payment_method'.
-			return '';
-		}
-
-		// In case Customer's 'default_payment_method' is set and its fingerprint doesn't match with a new PaymentMethod, several things need to be done:
-		// - Scan all active subscriptions for 'default_payment_method' with a same fingerprint as a new PaymentMethod.
-		// - Change all matching subscriptions 'default_payment_method' to a new PaymentMethod.
-		// - Delete all PaymentMethods previously set as 'default_payment_method' for matching subscriptions.
-		$this->detach_remote_subscriptions_duplicated_payment_methods( $new_payment_method );
-
-		// In this case Subscription's 'default_payment_method' has to be explicitly set
-		// because Customer's 'default_payment_method' contains a different PaymentMethod and cannot be defaulted to.
-		return $new_payment_method->id;
-	}
-
-	/**
-	 * Update 'default_payment_method' for a Customer stored on a Stripe side.
-	 *
-	 * @since 1.8.2
-	 *
-	 * @param string $payment_method_id PaymentMethod id.
-	 *
-	 * @throws Exception If a Customer fails to update.
-	 */
-	protected function update_remote_customer_default_payment_method( $payment_method_id ) {
-
-		Customer::update(
-			$this->get_customer( 'id' ),
-			[
-				'invoice_settings' => [
-					'default_payment_method' => $payment_method_id,
-				],
-			],
-			Helpers::get_auth_opts()
-		);
-	}
-
-	/**
-	 * Detach all active Subscriptions PaymentMethods having the same fingerprint as a given PaymentMethod.
-	 *
-	 * @since 1.8.2
-	 *
-	 * @param PaymentMethod $new_payment_method PaymentMethod object.
-	 *
-	 * @throws Exception In case of Stripe API error.
-	 */
-	protected function detach_remote_subscriptions_duplicated_payment_methods( $new_payment_method ) {
-
-		$subscriptions = Subscription::all(
-			[
-				'customer' => $this->get_customer( 'id' ),
-				'status'   => 'active',
-				'limit'    => 100, // Maximum limit allowed by Stripe (https://stripe.com/docs/api/subscriptions/list#list_subscriptions-limit).
-				'expand'   => [ 'data.default_payment_method' ],
-			],
-			Helpers::get_auth_opts()
-		);
-
-		$detach_methods = [];
-
-		foreach ( $subscriptions as $subscription ) {
-
-			if ( empty( $subscription->default_payment_method ) ) {
-				continue;
-			}
-
-			if ( $new_payment_method->card->fingerprint === $subscription->default_payment_method->card->fingerprint ) {
-
-				Subscription::update(
-					$subscription->id,
-					[ 'default_payment_method' => $new_payment_method->id ],
-					Helpers::get_auth_opts()
-				);
-				$detach_methods[ $subscription->default_payment_method->id ] = $subscription->default_payment_method;
-			}
-		}
-
-		foreach ( $detach_methods as $detach_method ) {
-			$detach_method->detach();
-		}
 	}
 
 	/**
 	 * Set an encrypted token as a PaymentIntent metadata item.
 	 *
 	 * @since 1.8.2
+	 * @since 1.9.6 Added $args parameter.
+	 *
+	 * @param array $args Additional arguments.
 	 *
 	 * @throws ApiErrorException In case payment intent save wasn't successful.
 	 */
-	private function set_bypass_captcha_3dsecure_token() {
+	private function set_bypass_captcha_3dsecure_token( array $args = [] ) {
 
-		$form_data = wpforms()->get( 'process' )->form_data;
+		$form_data = wpforms()->obj( 'process' )->form_data;
 
 		// Set token only if captcha is enabled for the form.
 		if ( empty( $form_data['settings']['recaptcha'] ) ) {
@@ -884,6 +841,7 @@ class PaymentIntents extends Common implements ApiInterface {
 		}
 
 		$this->intent->metadata['captcha_3dsecure_token'] = Crypto::encrypt( $this->intent->id );
+		$this->intent->metadata['spam_reason']            = $args['metadata']['spam_reason'] ?? null;
 
 		$this->intent->update( $this->intent->id, $this->intent->serializeParameters(), Helpers::get_auth_opts() );
 	}
@@ -905,18 +863,21 @@ class PaymentIntents extends Common implements ApiInterface {
 
 		// Firstly, run checks that may prevent bypassing:
 		// 1) Sanity check to prevent possible tinkering with captcha on non-payment forms.
-		// 2) Both reCAPTCHA and hCaptcha are enabled by the same setting.
+		// 2) All Captcha providers are enabled by the same setting.
 		if (
 			! Helpers::is_payments_enabled( $form_data ) ||
 			empty( $form_data['settings']['recaptcha'] ) ||
-			empty( $entry['payment_intent_id'] )
+			( empty( $entry['payment_intent_id'] ) && ( empty( $entry['setup_intent_id'] ) || ! is_string( $entry['setup_intent_id'] ) ) )
 		) {
 			return $is_bypassed;
 		}
 
 		// This is executed before payment processing kicks in and fills `$this->intent`.
-		// PaymentIntent intent has to be retrieved from Stripe instead of getting it from `$this->intent`.
-		$intent = $this->retrieve_payment_intent( $entry['payment_intent_id'] );
+		// The intent has to be retrieved from Stripe instead of getting it from `$this->intent`.
+		// A trial signup confirms a SetupIntent, everything else a PaymentIntent.
+		$intent = ! empty( $entry['setup_intent_id'] ) && is_string( $entry['setup_intent_id'] )
+			? $this->retrieve_setup_intent( $entry['setup_intent_id'] )
+			: $this->retrieve_payment_intent( $entry['payment_intent_id'] );
 
 		if ( empty( $intent->status ) || $intent->status !== 'succeeded' ) {
 			return $is_bypassed;
@@ -933,6 +894,119 @@ class PaymentIntents extends Common implements ApiInterface {
 
 		$intent->update( $intent->id, $intent->serializeParameters(), Helpers::get_auth_opts() );
 
+		if ( isset( $intent->metadata['spam_reason'] ) ) {
+			return $is_bypassed;
+		}
+
 		return true;
+	}
+
+	/**
+	 * Retrieve Mandate object from Stripe.
+	 *
+	 * @since 1.8.7
+	 *
+	 * @param string $id   Mandate id.
+	 * @param array  $args Additional arguments.
+	 *
+	 * @throws ApiErrorException If the request fails.
+	 *
+	 * @return Mandate|null
+	 */
+	public function retrieve_mandate( string $id, array $args = [] ) {
+
+		try {
+
+			$defaults = [ 'id' => $id ];
+
+			if ( isset( $args['mode'] ) ) {
+				$auth_opts = [ 'api_key' => Helpers::get_stripe_key( 'secret', $args['mode'] ) ];
+
+				unset( $args['mode'] );
+			}
+
+			$args = wp_parse_args( $args, $defaults );
+
+			return Mandate::retrieve( $args, $auth_opts ?? Helpers::get_auth_opts() );
+		} catch ( Exception $e ) {
+
+			wpforms_log(
+				'Stripe: Unable to get Mandate.',
+				$e->getMessage(),
+				[
+					'type' => [ 'payment', 'error' ],
+				]
+			);
+		}
+
+		return null;
+	}
+
+	/**
+	 * Create Stripe Setup Intent.
+	 *
+	 * @since 1.8.7
+	 *
+	 * @param array $intent_data Intent data.
+	 * @param array $args        Additional arguments.
+	 *
+	 * @throws ApiErrorException If the request fails.
+	 *
+	 * @return SetupIntent|null
+	 */
+	public function create_setup_intent( array $intent_data, array $args ) {
+
+		try {
+			if ( isset( $args['mode'] ) ) {
+				$auth_opts = [ 'api_key' => Helpers::get_stripe_key( 'secret', $args['mode'] ) ];
+			}
+
+			return SetupIntent::create( $intent_data, $auth_opts ?? Helpers::get_auth_opts() );
+		} catch ( Exception $e ) {
+
+			wpforms_log(
+				'Stripe: Unable to create Setup Intent.',
+				$e->getMessage(),
+				[
+					'type' => [ 'payment', 'error' ],
+				]
+			);
+		}
+
+		return null;
+	}
+
+	/**
+	 * Get Country Specs.
+	 *
+	 * @since 1.9.1
+	 *
+	 * @param string $country Country code.
+	 * @param array  $args    Additional arguments.
+	 *
+	 * @throws ApiErrorException If the request fails.
+	 *
+	 * @return CountrySpec|null
+	 */
+	public function get_country_specs( string $country, array $args = [] ) {
+
+		try {
+			if ( isset( $args['mode'] ) ) {
+				$auth_opts = [ 'api_key' => Helpers::get_stripe_key( 'secret', $args['mode'] ) ];
+			}
+
+			return CountrySpec::retrieve( $country, $auth_opts ?? Helpers::get_auth_opts() );
+		} catch ( Exception $e ) {
+
+			wpforms_log(
+				'Stripe: Unable to get Country specs.',
+				$e->getMessage(),
+				[
+					'type' => [ 'payment', 'error' ],
+				]
+			);
+		}
+
+		return null;
 	}
 }

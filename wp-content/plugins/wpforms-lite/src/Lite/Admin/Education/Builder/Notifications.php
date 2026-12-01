@@ -128,6 +128,7 @@ class Notifications implements EducationInterface {
 				'default'    => 'opened',
 				'group'      => 'settings_notifications_advanced',
 				'title'      => esc_html__( 'Advanced', 'wpforms-lite' ),
+				'title_attr' => __( 'Toggle Advanced Settings', 'wpforms-lite' ),
 				'unfoldable' => true,
 			]
 		);

@@ -57,7 +57,7 @@ class Notifications implements IntegrationInterface {
 
 		// Before checking if $_POST['email'] is valid email, we need to check if smart tag is used and return its value.
 		$email = ! empty( $_POST['email'] ) ? sanitize_text_field( wp_unslash( $_POST['email'] ) ) : '';
-		$email = $email ? sanitize_email( wpforms_process_smart_tags( $email, [], [], '' ) ) : '';
+		$email = $email ? sanitize_email( wpforms_process_smart_tags( $email, [], [], '', 'smtp-notification-validation' ) ) : '';
 
 		if ( ! is_email( $email ) ) {
 			wp_send_json_error(
@@ -87,7 +87,11 @@ class Notifications implements IntegrationInterface {
 	 */
 	public function form_builder_strings( $strings, $form ) {
 
-		$strings['allow_only_one_email'] = esc_html__( 'Notifications can only use 1 From Email. Please do not enter multiple addresses.', 'wpforms-lite' );
+		$strings['empty_email_address']     = esc_html__( 'Please enter a valid email address. Your notifications won\'t be sent if the field is not filled in correctly.', 'wpforms-lite' );
+		$strings['empty_recipient_email']   = esc_html__( 'No recipient is set. This notification won\'t be delivered. Add an email address or a smart tag like {admin_email}.', 'wpforms-lite' );
+		$strings['invalid_copy_email']      = esc_html__( 'Please enter a valid email address. A copy of the notification won\'t be sent if the field is not filled in correctly.', 'wpforms-lite' );
+		$strings['allow_only_one_email']    = esc_html__( 'Notifications can only use 1 From Email. Please do not enter multiple addresses.', 'wpforms-lite' );
+		$strings['allow_only_email_fields'] = esc_html__( 'This smart tag does not point to an Email field in your form.', 'wpforms-lite' );
 
 		return $strings;
 	}
@@ -182,10 +186,7 @@ class Notifications implements IntegrationInterface {
 		$install_wp_mail_smtp_text = '';
 
 		// If WP Mail SMTP is not active, show a message to install it.
-		if (
-			! is_plugin_active( 'wp-mail-smtp-pro/wp_mail_smtp.php' ) &&
-			! is_plugin_active( 'wp-mail-smtp/wp_mail_smtp.php' )
-		) {
+		if ( ! Helpers::is_active() ) {
 			$install_wp_mail_smtp_text .= sprintf(
 				wp_kses( /* translators: %1$s - WP Mail SMTP install page URL. */
 					__(
@@ -204,7 +205,7 @@ class Notifications implements IntegrationInterface {
 		}
 
 		$address_match_text = sprintf( /* translators: %1$s - WordPress site domain. */
-			__( 'Alternately, try using a From Address that matches your website domain (no-reply@%1$s).', 'wpforms-lite' ),
+			__( 'Alternately, try using a From Address that matches your website domain (admin@%1$s).', 'wpforms-lite' ),
 			esc_html( $site_domain )
 		);
 
@@ -246,7 +247,7 @@ class Notifications implements IntegrationInterface {
 	private function email_domain_matches_site_domain( $email ) {
 
 		// Process smart tags if they are used as a value.
-		$email = wpforms_process_smart_tags( $email, [] );
+		$email = wpforms_process_smart_tags( $email, [], [], '', 'smtp-notification-validation' );
 
 		// Skip processing when email is empty or does not set.
 		// e.g. {field_id="3"} which we don't have at the moment.

@@ -5,6 +5,7 @@ namespace WPForms\Integrations\Stripe\Api\Webhooks;
 use RuntimeException;
 use Exception;
 use WPForms\Vendor\Stripe\Invoice;
+use WPForms\Vendor\Stripe\Subscription;
 use WPForms\Integrations\Stripe\Helpers;
 use WPForms\Db\Payments\Queries;
 
@@ -26,17 +27,17 @@ class InvoiceCreated extends Base {
 	 */
 	public function handle() {
 
-		if ( ! isset( $this->data->billing_reason ) || $this->data->billing_reason !== 'subscription_cycle' ) {
+		if ( ! isset( $this->data->object->billing_reason ) || $this->data->object->billing_reason !== 'subscription_cycle' ) {
 			return false; // Webhook handler for Invoice.Create supports only billing_reason = subscription_cycle.
 		}
 
-		$original_subscription = ( new Queries() )->get_subscription( $this->data->subscription );
+		$original_subscription = ( new Queries() )->get_subscription( $this->data->object->subscription );
 
 		if ( is_null( $original_subscription ) ) {
 			return false; // Original subscription not found.
 		}
 
-		$renewal = ( new Queries() )->get_renewal_by_invoice_id( $this->data->id );
+		$renewal = ( new Queries() )->get_renewal_by_invoice_id( $this->data->object->id );
 
 		if ( ! is_null( $renewal ) ) {
 			return false; // Renewal already exists.
@@ -50,15 +51,24 @@ class InvoiceCreated extends Base {
 
 		$this->insert_renewal_meta( $renewal_id, $original_subscription );
 
-		wpforms()->get( 'payment_meta' )->add_log(
+		wpforms()->obj( 'payment_meta' )->add_log(
 			$renewal_id,
 			sprintf(
 				'Stripe renewal was created (Invoice ID: %1$s).',
-				$this->data->id
+				$this->data->object->id
 			)
 		);
 
-		$this->finalize_invoice();
+		$this->maybe_flag_final_renewal( $original_subscription );
+
+		$invoice = $this->finalize_invoice();
+
+		// For short-interval or limited-cycle (scheduled) subscriptions Stripe can collect the
+		// payment before this webhook runs, so invoice.payment_succeeded may have arrived before
+		// the renewal existed and bailed.
+		if ( ! empty( $invoice->paid ) ) {
+			( new InvoicePaymentSucceeded() )->complete_renewal( $invoice );
+		}
 
 		return true;
 	}
@@ -72,14 +82,12 @@ class InvoiceCreated extends Base {
 	 *
 	 * @return int|false
 	 */
-	private function insert_renewal( $original_subscription ) { // phpcs:ignore Generic.Metrics.CyclomaticComplexity.TooHigh
+	private function insert_renewal( $original_subscription ) {
 
-		$currency       = strtoupper( $this->data->currency );
-		$amount         = $this->data->amount_due / Helpers::get_decimals_amount( $currency );
-		$customer_name  = isset( $this->data->customer_name ) ? $this->data->customer_name : '';
-		$customer_email = isset( $this->data->customer_email ) ? $this->data->customer_email : '';
+		$currency = strtoupper( $this->data->object->currency );
+		$amount   = $this->data->object->amount_due / wpforms_get_currency_multiplier( $currency );
 
-		return wpforms()->get( 'payment' )->add(
+		return wpforms()->obj( 'payment' )->add(
 			[
 				'mode'             => $original_subscription->mode,
 				'form_id'          => isset( $original_subscription->form_id ) ? $original_subscription->form_id : 0,
@@ -87,14 +95,14 @@ class InvoiceCreated extends Base {
 				'status'           => 'pending',
 				'type'             => 'renewal',
 				'gateway'          => 'stripe',
-				'title'            => $customer_name ? $customer_name : $customer_email,
+				'title'            => $original_subscription->title,
 				'subtotal_amount'  => $amount,
 				'total_amount'     => $amount,
 				'currency'         => $currency,
 				'transaction_id'   => '',
 				'subscription_id'  => $original_subscription->subscription_id,
 				'customer_id'      => $original_subscription->customer_id,
-				'date_created_gmt' => gmdate( 'Y-m-d H:i:s', $this->data->lines->data[0]->period->start ),
+				'date_created_gmt' => gmdate( 'Y-m-d H:i:s', $this->data->object->lines->data[0]->period->start ),
 				'date_updated_gmt' => gmdate( 'Y-m-d H:i:s' ),
 			]
 		);
@@ -112,10 +120,44 @@ class InvoiceCreated extends Base {
 
 		$meta = $this->copy_meta_from_db( $original_subscription->id );
 
-		$meta['invoice_id']     = $this->data->id;
-		$meta['customer_email'] = isset( $this->data->customer_email ) ? $this->data->customer_email : '';
+		$meta['invoice_id']     = $this->data->object->id;
+		$meta['customer_email'] = isset( $this->data->object->customer_email ) ? $this->data->object->customer_email : '';
 
-		wpforms()->get( 'payment_meta' )->bulk_add( $renewal_id, $meta );
+		wpforms()->obj( 'payment_meta' )->bulk_add( $renewal_id, $meta );
+	}
+
+	/**
+	 * Flag the subscription when this renewal is its final billing cycle.
+	 *
+	 * Limited-cycle (scheduled) subscriptions stay active until Stripe cancels them at the end of the
+	 * last period, so the next renewal date would otherwise show a phantom future date. The cycle count
+	 * is not stored locally, so the final cycle is detected from the subscription's cancel_at and marked
+	 * on the subscription meta for the admin view to read.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param object $original_subscription Original subscription payment.
+	 */
+	private function maybe_flag_final_renewal( $original_subscription ) {
+
+		try {
+			$subscription = Subscription::retrieve( $this->data->object->subscription, Helpers::get_auth_opts() );
+		} catch ( Exception $e ) {
+			return; // Leave the flag unset; the renewal date keeps its default behaviour.
+		}
+
+		if ( empty( $subscription->cancel_at ) ) {
+			return; // Open-ended subscription; more renewals will follow.
+		}
+
+		$period_end = $this->data->object->lines->data[0]->period->end ?? 0;
+
+		// Only the final cycle has the subscription cancelling at or before this billing period's end.
+		if ( ! $period_end || (int) $subscription->cancel_at > $period_end ) {
+			return;
+		}
+
+		wpforms()->obj( 'payment_meta' )->update_or_add( $original_subscription->id, 'subscription_final_renewal', '1' );
 	}
 
 	/**
@@ -129,7 +171,7 @@ class InvoiceCreated extends Base {
 	 */
 	private function copy_meta_from_db( $original_subscription_id ) {
 
-		$all_meta     = wpforms()->get( 'payment_meta' )->get_all( $original_subscription_id );
+		$all_meta     = wpforms()->obj( 'payment_meta' )->get_all( $original_subscription_id );
 		$db_meta_keys = [
 			'fields',
 			'subscription_period',
@@ -154,19 +196,23 @@ class InvoiceCreated extends Base {
 	 * @since 1.8.4
 	 *
 	 * @throws RuntimeException If invoice not finalized.
+	 *
+	 * @return Invoice The retrieved (and, when needed, finalized) invoice.
 	 */
 	private function finalize_invoice() {
 
 		try {
 			$invoice = new Invoice();
-			$invoice = $invoice->retrieve( $this->data->id, Helpers::get_auth_opts() );
+			$invoice = $invoice->retrieve( $this->data->object->id, Helpers::get_auth_opts() );
 
-			if ( $invoice->finalized_at === null ) {
-				$invoice->finalizeInvoice();
+			if ( empty( $invoice->finalized_at ) ) {
+				$invoice = $invoice->finalizeInvoice();
 			}
 		} catch ( Exception $e ) {
 			// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
-			throw new RuntimeException( $e->getMessage() );
+			throw new RuntimeException( esc_html( $e->getMessage() ) );
 		}
+
+		return $invoice;
 	}
 }
