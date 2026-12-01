@@ -2,9 +2,10 @@
 
 Contributors: yithemes
 Tags: carrier, tracking, delivery, shipping, woocommerce, yith
-Requires at least: 6.2
-Tested up to: 6.4
-Stable tag: 2.20.0
+Requires at least: 6.8
+Tested up to: 7.1
+Stable tag: 2.53.0
+Requires PHP: 8.0
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -67,6 +68,172 @@ YITH WooCommerce Order & Shipment Tracking will add a new tab called "Order & Sh
 5. Customer view in order details: the customers can view the shipping info in the order details page, in the My Account section.
 
 == Changelog ==
+
+= 2.53.0 - Released on 26 November 2026 =
+
+ New: support for WooCommerce 11.4
+
+= 2.52.0 - Released on 29 October 2026 =
+
+ * New: support for WooCommerce 11.3
+
+= 2.51.0 - Released on 2 October 2026 =
+
+* New: support for WooCommerce 11.2
+
+= 2.50.0 - Released on 31 August 2026 =
+
+* New: support for WooCommerce 11.1
+
+= 2.49.0 - Released on 11 August 2026 =
+
+* New: support for WordPress 7.1
+
+= 2.48.0 - Released on 17 July 2026 =
+
+* New: support for WooCommerce 11.0
+
+= 2.47.0 - Released on 16 June 2026 =
+
+* New: support for WooCommerce 10.9
+
+= 2.46.0 - Released on 12 May 2026 =
+
+* New: support for WooCommerce 10.8
+
+= 2.45.0 - Released on 26 March 2026 =
+
+* New: support for WordPress 7.0
+* New: support for WooCommerce 10.7
+* Update: YITH plugin framework
+
+= 2.44.0 - Released on 26 February 2026 =
+* New: support for WooCommerce 10.6
+* Update: YITH plugin framework
+
+= 2.43.0 - Released on 13 January 2026 =
+* New: support for WooCommerce 10.5
+* Update: YITH plugin framework
+
+= 2.42.0 - Released on 25 November 2025 =
+
+* New: support for WordPress 6.9
+* New: support for WooCommerce 10.4
+* Update: YITH plugin framework
+
+= 2.41.0 - Released on 06 October 2025 =
+
+* New: support for WooCommerce 10.3
+* Update: YITH plugin framework
+
+= 2.40.0 - Released on 2 September 2025 =
+
+* New: support for WooCommerce 10.2
+
+= 2.39.0 - Released on 6 August 2025 =
+
+* New: support for WooCommerce 10.1
+
+= 2.38.0 - Released on 1 July 2025 =
+
+* New: support for WooCommerce 10.0
+
+= 2.37.0 - Released on 4 June 2025 =
+
+* New: support for WooCommerce 9.9
+* Update: YITH plugin framework
+
+= 2.36.0 - Released on 24 April 2025 =
+
+* New: support for WordPress 6.8
+* Update: YITH plugin framework
+
+= 2.35.0 - Released on 19 March 2025 =
+
+* New: support for WooCommerce 9.8
+* Update: YITH plugin framework
+
+= 2.34.0 - Released on 20 February 2025 =
+
+* New: support for WooCommerce 9.7
+* Update: YITH plugin framework
+
+= 2.33.0 - Released on 28 January 2025 =
+
+* New: support for WooCommerce 9.6
+* Update: YITH plugin framework
+
+= 2.32.0 - Released on 5 December 2024 =
+
+* New: support for WooCommerce 9.5
+* Update: YITH plugin framework
+
+= 2.31.0 - Released on 07 November 2024 =
+
+* New: support for WooCommerce 9.4
+* New: support for WordPress 6.7
+* Tweak: improved the UI/UX of the plugin panel
+* Update: YITH plugin framework
+
+= Version 2.30.0 - Released on 24 September 2024 =
+
+* New: Support for WooCommerce 9.3
+* Update: YITH Plugin Framework
+
+= Version 2.29.0 - Released on 20 August 2024 =
+
+* New: Support for WooCommerce 9.2
+* Update: YITH Plugin Framework
+
+= Version 2.28.0 - Released on 23 July 2024 =
+
+* New: Support for WordPress 6.6
+* New: Support for WooCommerce 9.1
+* Update: YITH Plugin Framework
+
+= Version 2.27.0 - Released on 27 June 2024 =
+
+* New: Support for WooCommerce 9.0
+* Update: YITH Plugin Framework
+* Fix: prevent warnings from HPOS compatibility
+
+= Version 2.26.0 - Released on 21 May 2024 =
+
+* New: Support for WooCommerce 8.9
+* Update: YITH Plugin Framework
+
+= Version 2.25.0 - Released on 19 April 2024 =
+
+* New: Support for WooCommerce 8.8
+* Update: YITH Plugin Framework
+
+= Version 2.24.0 - Released on 18 March 2024 =
+
+* New: Support for WordPress 6.5
+* New: Support for WooCommerce 8.7
+* Update: YITH Plugin Framework
+
+= Version 2.23.0 - Released on 22 February 2024 =
+
+* New: Support for WooCommerce 8.6
+* Update: YITH Plugin Framework
+
+= Version 2.22.1 - Released on 24 January 2024 =
+
+* Update: YITH Plugin Framework
+* Fix: prevent fatal errors from previous version
+
+= Version 2.22.0 - Released on 17 January 2024 =
+
+* New: Support for WooCommerce 8.5
+* Update: YITH Plugin Framework
+* Fix: prevent errors from HPOS compatibility
+
+= Version 2.21.0 - Released on 15 December 2023 =
+
+* New: Support for WooCommerce 8.4
+* Update: YITH Plugin Framework
+* Dev: declared HPOS compatibilty
 
 = Version 2.20.0 - Released on 20 November 2023 =
 
@@ -485,17 +652,5 @@ You can get more features with the premium version of YITH WooCommerce Order & S
 
 If you want to see a demonstration version of the premium version of YITH WooCommerce Order & Shipment Tracking, you can see that in [this page](http://plugins.yithemes.com/yith-woocommerce-order-tracking/ "WooCommerce plugin"). Browse it and try all options available so that you can see how your plugin looks like.
 
-
-== Suggestions ==
-
-If you have suggestions about how to improve YITH WooCommerce Order & Shipment Tracking, you can [write us](mailto:plugins@yithemes.com "Your Inspiration Themes") so we can bundle them into YITH WooCommerce Order & Shipment Tracking.
-
-== Translators ==
-
-= Available Languages =
-* English
-* Italian
-* Spanish
-
-If you have created your own language pack, or have an update for an existing one, you can send [gettext PO and MO file](http://codex.wordpress.org/Translating_WordPress "Translating WordPress")
-[use](http://yithemes.com/contact/ "Your Inspiration Themes") so we can bundle it into YITH WooCommerce Order & Shipment Tracking languages.
+= How can I report security bugs? =
+You can report security bugs through the Patchstack Vulnerability Disclosure Program. The Patchstack team help validate, triage and handle any security vulnerabilities. [Report a security vulnerability.](https://patchstack.com/database/vdp/yith-woocommerce-order-tracking)

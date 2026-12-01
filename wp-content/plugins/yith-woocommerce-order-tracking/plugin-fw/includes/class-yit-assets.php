@@ -48,6 +48,9 @@ if ( ! class_exists( 'YIT_Assets' ) ) {
 			add_action( 'elementor/editor/before_enqueue_styles', array( $this, 'register_common_scripts' ) );
 
 			add_action( 'admin_enqueue_scripts', array( $this, 'register_styles_and_scripts' ) );
+
+			add_action( 'init', array( $this, 'register_lapilli_ui_scripts' ) );
+			add_action( 'should_load_block_editor_scripts_and_styles', array( $this, 'should_load_block_editor_scripts_and_styles' ), 10 );
 		}
 
 		/**
@@ -56,6 +59,126 @@ if ( ! class_exists( 'YIT_Assets' ) ) {
 		public function register_common_scripts() {
 			wp_register_style( 'yith-plugin-fw-icon-font', YIT_CORE_PLUGIN_URL . '/assets/css/yith-icon.css', array(), $this->version );
 			wp_register_style( 'yith-plugin-fw-elementor', YIT_CORE_PLUGIN_URL . '/assets/css/elementor.css', array(), $this->version );
+		}
+
+		/**
+		 * Register Lapilli UI scripts
+		 */
+		public function register_lapilli_ui_scripts() {
+			$base_url  = YIT_CORE_PLUGIN_URL . '/dist/lapilli-ui/';
+			$base_path = YIT_CORE_PLUGIN_PATH . '/dist/lapilli-ui/';
+			$packages  = array(
+				'lapilli-ui-block-editor' => 'block-editor',
+				'lapilli-ui-components'   => 'components',
+				'lapilli-ui-styles'       => 'styles',
+				'lapilli-ui-date'         => 'date',
+			);
+
+			foreach ( $packages as $handle => $package ) {
+				$asset_file = $base_path . $package . '/index.asset.php';
+
+				if ( file_exists( $asset_file ) ) {
+					$script_asset = include $asset_file;
+					$dependencies = $script_asset['dependencies'] ?? array();
+					$version      = $script_asset['version'] ?? '1.0.0';
+
+					$script = $base_url . $package . '/index.js';
+
+					if ( 'lapilli-ui-date' === $handle ) {
+						$dependencies[] = 'wp-date';
+					}
+
+					wp_register_script( $handle, $script, $dependencies, $version, true );
+				}
+			}
+
+			$locale_options = array(
+				'options' => array(
+					'weekStartsOn' => (int) get_option( 'start_of_week', 0 ),
+				),
+			);
+
+			$date_formats = array(
+				'year'         => 'Y',
+				'month'        => 'F',
+				'dayOfMonth'   => 'j',
+				'monthShort'   => 'M',
+				'weekday'      => 'l',
+				'weekdayShort' => 'D',
+				'fullDate'     => get_option( 'date_format', 'F j, Y' ),
+				'inputDate'    => 'Y-m-d',
+				'monthAndDate' => 'F j',
+				'monthAndYear' => 'F Y',
+			);
+
+			wp_add_inline_script(
+				'lapilli-ui-date',
+				'lapilliUI.date.setLocale( ' . wp_json_encode( $locale_options ) . ' );
+				lapilliUI.date.setDateFormats( ' . wp_json_encode( $date_formats ) . ' );
+				lapilliUI.date.setFormatDate( wp.date.format );'
+			);
+		}
+
+		/**
+		 * Should load block editor scripts and styles.
+		 *
+		 * @param bool $should_load Should load flag.
+		 *
+		 * @return bool
+		 */
+		public function should_load_block_editor_scripts_and_styles( $should_load ) {
+			if ( ! $should_load ) {
+				$should_load = wp_script_is( 'lapilli-ui-block-editor', 'enqueued' );
+			}
+
+			return $should_load;
+		}
+
+		/**
+		 * Get the WC script handle, based on the WC version
+		 *
+		 * @param string $handle The handle
+		 *
+		 * @return mixed|string
+		 */
+		public static function wc_script_handle( $handle ) {
+			$mapping = [];
+			if ( function_exists( 'wc' ) ) {
+				$wc_version = explode( '-', wc()->version ?? '1.0.0', 2 )[0];
+
+				// New handle => legacy handle (since WooCommerce 10.3.0).
+				$mapping = [
+					'wc-select2'               => 'select2',
+					'wc-jquery-blockui'        => 'jquery-blockui',
+					'wc-jquery-tiptip'         => 'jquery-tiptip',
+					'wc-round'                 => 'round',
+					'wc-qrcode'                => 'qrcode',
+					'wc-stupidtable'           => 'stupidtable',
+					'wc-serializejson'         => 'serializejson',
+					'wc-flot'                  => 'flot',
+					'wc-flot-resize'           => 'flot-resize',
+					'wc-flot-time'             => 'flot-time',
+					'wc-flot-pie'              => 'flot-pie',
+					'wc-flot-stack'            => 'flot-stack',
+					'wc-js-cookie'             => 'js-cookie',
+					'wc-dompurify'             => 'dompurify',
+					'wc-accounting'            => 'accounting',
+					// Frontend
+					'wc-flexslider'            => 'flexslider',
+					'wc-jquery-cookie'         => 'jquery-cookie',
+					'wc-photoswipe'            => 'photoswipe',
+					'wc-photoswipe-ui-default' => 'photoswipe-ui-default',
+					'wc-prettyPhoto'           => 'prettyPhoto',
+					'wc-prettyPhoto-init'      => 'prettyPhoto-init',
+					'wc-zoom'                  => 'zoom',
+				];
+
+				if ( version_compare( $wc_version, '10.3.0', '>=' ) ) {
+					$mapping = array_flip( $mapping );
+				}
+			}
+
+			return $mapping[ $handle ] ?? $handle;
 		}
 
 		/**
@@ -71,15 +194,15 @@ if ( ! class_exists( 'YIT_Assets' ) ) {
 			// Register scripts.
 			wp_register_script( 'yith-ui', YIT_CORE_PLUGIN_URL . '/assets/js/yith-ui' . $suffix . '.js', array( 'jquery' ), $this->version, true );
 			wp_register_script( 'yith-colorpicker', YIT_CORE_PLUGIN_URL . '/assets/js/yith-colorpicker.min.js', array( 'jquery', 'wp-color-picker' ), '3.0.0', true );
-			wp_register_script( 'yith-plugin-fw-fields', YIT_CORE_PLUGIN_URL . '/assets/js/yith-fields' . $suffix . '.js', array( 'jquery', 'jquery-ui-datepicker', 'yith-colorpicker', 'jquery-ui-slider', 'jquery-ui-sortable', 'jquery-tiptip', 'yith-ui' ), $this->version, true );
+			wp_register_script( 'yith-plugin-fw-fields', YIT_CORE_PLUGIN_URL . '/assets/js/yith-fields' . $suffix . '.js', array( 'jquery', 'jquery-ui-datepicker', 'yith-colorpicker', 'jquery-ui-slider', 'jquery-ui-sortable', self::wc_script_handle( 'wc-jquery-tiptip' ), 'yith-ui' ), $this->version, true );
 			wp_register_script( 'yith-date-format', YIT_CORE_PLUGIN_URL . '/assets/js/yith-date-format' . $suffix . '.js', array( 'jquery', 'jquery-ui-datepicker' ), $this->version, true );
 
 			wp_register_script( 'yit-metabox', YIT_CORE_PLUGIN_URL . '/assets/js/metabox' . $suffix . '.js', array( 'jquery', 'wp-color-picker', 'yith-plugin-fw-fields', 'yith-ui' ), $this->version, true );
-			wp_register_script( 'yit-plugin-panel', YIT_CORE_PLUGIN_URL . '/assets/js/yit-plugin-panel' . $suffix . '.js', array( 'jquery', 'wp-color-picker', 'jquery-ui-sortable', 'yith-plugin-fw-fields', 'yith-ui', 'utils', 'jquery-blockui' ), $this->version, true );
+			wp_register_script( 'yit-plugin-panel', YIT_CORE_PLUGIN_URL . '/assets/js/yit-plugin-panel' . $suffix . '.js', array( 'jquery', 'wp-color-picker', 'jquery-ui-sortable', 'yith-plugin-fw-fields', 'yith-ui', 'utils', self::wc_script_handle( 'wc-jquery-blockui' ) ), $this->version, true );
 			wp_register_script( 'colorbox', YIT_CORE_PLUGIN_URL . '/assets/js/jquery.colorbox' . $suffix . '.js', array( 'jquery' ), '1.6.3', true );
 			wp_register_script( 'yith_how_to', YIT_CORE_PLUGIN_URL . '/assets/js/how-to' . $suffix . '.js', array( 'jquery' ), $this->version, true );
 			wp_register_script( 'yith-plugin-fw-wp-pages', YIT_CORE_PLUGIN_URL . '/assets/js/wp-pages' . $suffix . '.js', array( 'jquery' ), $this->version, false );
-			wp_register_script( 'yith-bh-onboarding', YIT_CORE_PLUGIN_URL . '/assets/js/yith-bh-onboarding' . $suffix . '.js', array( 'jquery', 'yit-plugin-panel', 'yith-plugin-fw-fields', 'jquery-blockui' ), $this->version, true );
+			wp_register_script( 'yith-bh-onboarding', YIT_CORE_PLUGIN_URL . '/assets/js/yith-bh-onboarding' . $suffix . '.js', array( 'jquery', 'yit-plugin-panel', 'yith-plugin-fw-fields', self::wc_script_handle( 'wc-jquery-blockui' ) ), $this->version, true );
 			wp_register_script( 'yith-plugin-fw-welcome-modal', YIT_CORE_PLUGIN_URL . '/assets/js/welcome-modal' . $suffix . '.js', array( 'jquery', 'wp-util', 'yith-ui' ), $this->version, true );
 
 			// Register styles.
@@ -101,12 +224,61 @@ if ( ! class_exists( 'YIT_Assets' ) ) {
 
 				wp_register_style( 'woocommerce_admin_styles', $woocommerce->plugin_url() . '/assets/css/admin.css', array(), $woocommerce_version );
 			} else {
-				wp_register_script( 'jquery-tiptip', YIT_CORE_PLUGIN_URL . '/assets/js/jquery-tiptip/jquery.tipTip' . $suffix . '.js', array( 'jquery' ), '1.3', true );
-				wp_register_script( 'select2', YIT_CORE_PLUGIN_URL . '/assets/js/select2/select2.min.js', array( 'jquery' ), '4.0.3', true );
+
+				$wc_scripts = array(
+					array(
+						'legacy_handle' => 'jquery-blockui',
+						'handle'        => 'wc-jquery-blockui',
+						'path'          => YIT_CORE_PLUGIN_URL . '/assets/js/jquery-blockui/jquery.blockUI.min.js',
+						'dependencies'  => array( 'jquery' ),
+						'version'       => '2.70',
+						'args'          => array(
+							'in_footer' => true,
+						),
+					),
+					array(
+						'legacy_handle' => 'jquery-tiptip',
+						'handle'        => 'wc-jquery-tiptip',
+						'path'          => YIT_CORE_PLUGIN_URL . '/assets/js/jquery-tiptip/jquery.tipTip.min.js',
+						'dependencies'  => array( 'jquery' ),
+						'version'       => '1.3',
+						'args'          => array(
+							'in_footer' => true,
+						),
+					),
+					array(
+						'legacy_handle' => 'select2',
+						'handle'        => 'wc-select2',
+						'path'          => YIT_CORE_PLUGIN_URL . '/assets/js/select2/select2.min.js',
+						'dependencies'  => array( 'jquery' ),
+						'version'       => '4.0.3',
+					),
+				);
+
+				foreach ( $wc_scripts as $script ) {
+					wp_register_script(
+						$script['handle'],
+						$script['path'],
+						$script['dependencies'] ?? array(),
+						$script['version'] ?? null,
+						$script['args'] ?? array( 'in_footer' => false )
+					);
+
+					if ( isset( $script['legacy_handle'] ) ) {
+						wp_register_script(
+							$script['legacy_handle'],
+							$script['path'],
+							$script['dependencies'] ?? array(),
+							$script['version'] ?? null,
+							$script['args'] ?? array( 'in_footer' => false )
+						);
+					}
+				}
+
 				wp_register_style( 'yith-select2-no-wc', YIT_CORE_PLUGIN_URL . '/assets/css/yith-select2-no-wc.css', false, $this->version );
 			}
 
-			wp_register_script( 'yith-enhanced-select', YIT_CORE_PLUGIN_URL . '/assets/js/yith-enhanced-select' . $wc_version_suffix . $suffix . '.js', array( 'jquery', 'select2' ), $this->version, true );
+			wp_register_script( 'yith-enhanced-select', YIT_CORE_PLUGIN_URL . '/assets/js/yith-enhanced-select' . $wc_version_suffix . $suffix . '.js', array( 'jquery', self::wc_script_handle( 'wc-select2' ) ), $this->version, true );
 			wp_localize_script(
 				'yith-enhanced-select',
 				'yith_framework_enhanced_select_params',

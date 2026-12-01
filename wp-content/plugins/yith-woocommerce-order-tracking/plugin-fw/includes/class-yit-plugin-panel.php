@@ -1386,7 +1386,8 @@ if ( ! class_exists( 'YIT_Plugin_Panel' ) ) {
 				$item = wp_parse_args( $item, $item_defaults );
 
 				if ( $item['url'] ) {
-					$item['url'] = $this->add_utm_data( $item['url'], 'your-store-tools' );
+					$plugin_ref  = basename( wp_parse_url( $item['url'] )['path'] ?? '' );
+					$item['url'] = $this->add_utm_data( $item['url'], 'your-store-tools', 'button-cta', $plugin_ref );
 				}
 
 				$options['items'][ $key ] = $item;
@@ -1945,7 +1946,17 @@ if ( ! class_exists( 'YIT_Plugin_Panel' ) ) {
 		 */
 		public function get_options() {
 			$options = get_option( 'yit_' . $this->settings['parent'] . '_options' );
-			if ( false === $options || ( isset( $_REQUEST['yit-action'] ) && 'reset' === sanitize_key( wp_unslash( $_REQUEST['yit-action'] ) ) ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+			if (
+				isset( $_REQUEST['yit-action'] ) &&
+				'reset' === sanitize_key( wp_unslash( $_REQUEST['yit-action'] ) ) &&
+				isset( $_POST['yith_panel_reset_options_nonce'] ) &&
+				wp_verify_nonce( sanitize_key( wp_unslash( $_POST['yith_panel_reset_options_nonce'] ) ), 'yith_panel_reset_options' )
+			) {
+				$options = false; // Set options to "false" to get the default ones.
+			}
+
+			if ( false === $options ) {
 				$options = $this->get_default_options();
 			}
 
@@ -2532,14 +2543,17 @@ if ( ! class_exists( 'YIT_Plugin_Panel' ) ) {
 		 *
 		 * @param string $url      The url.
 		 * @param string $campaign The campaign.
+		 * @param string $content  The content.
+		 * @param string $term     The term.
 		 *
 		 * @return string
 		 * @since 4.1.0
+		 * @since 4.5.8 Added $content and $term prams.
 		 */
-		public function add_utm_data( $url, $campaign ) {
+		public function add_utm_data( $url, $campaign, $content = '', $term = '' ) {
 			$plugin_slug = $this->get_plugin_slug();
 			if ( $plugin_slug ) {
-				$url = yith_plugin_fw_add_utm_data( $url, $plugin_slug, $campaign, $this->get_plugin_version_type() );
+				$url = yith_plugin_fw_add_utm_data( $url, $plugin_slug, $campaign, $this->get_plugin_version_type(), $content, $term );
 			}
 
 			return $url;

@@ -12,7 +12,7 @@ list ( $field_id, $name, $class, $fields, $value, $data, $custom_attributes ) = 
 
 $class         = ! ! $class ? $class : '';
 $value         = maybe_unserialize( $value );
-$allowed_types = apply_filters( 'yith_plugin_fw_inline_fields_allowed_types', array( 'select', 'select-buttons', 'number', 'text', 'slider', 'hidden', 'html', 'datepicker' ), $name, $field );
+$allowed_types = apply_filters( 'yith_plugin_fw_inline_fields_allowed_types', array( 'select', 'select-buttons', 'number', 'text', 'slider', 'hidden', 'html', 'datepicker', 'colorpicker' ), $name, $field );
 $default_args  = array( 'type' => 'select' );
 ?>
 <?php if ( ! empty( $fields ) && is_array( $fields ) ) : ?>
@@ -31,7 +31,19 @@ $default_args  = array( 'type' => 'select' );
 			}
 			$default = isset( $inline_field['default'] ) ? $inline_field['default'] : '';
 
-			$inline_field['value'] = isset( $value[ $key ] ) ? maybe_unserialize( $value[ $key ] ) : $default;
+			if ( isset( $value[ $key ] ) ) {
+				$inline_field['value'] = $value[ $key ];
+
+				if ( is_serialized( $value[ $key ] ) ) {
+					$inline_field['value'] = unserialize(
+						trim( $value[ $key ] ),
+						array( 'allowed_classes' => false )
+					);
+				}
+			} else {
+				$inline_field['value'] = $default;
+			}
+
 			$inline_field['class'] = isset( $inline_field['class'] ) ? $inline_field['class'] : '';
 			$inline_field['id']    = $field_id . '_' . $key;
 			$inline_field['name']  = $name . '[' . $key . ']';
