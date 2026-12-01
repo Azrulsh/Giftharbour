@@ -40,34 +40,30 @@ if ( ! class_exists( 'um\core\Profile' ) ) {
 		/**
 		 * Profile constructor.
 		 */
-		function __construct() {
+		public function __construct() {
 			add_action( 'template_redirect', array( &$this, 'active_tab' ), 10002 );
 			add_action( 'template_redirect', array( &$this, 'active_subnav' ), 10002 );
 		}
-
 
 		/**
 		 * @param array $args
 		 *
 		 * @return string
 		 */
-		function get_show_bio_key( $args ) {
-			$key = apply_filters( 'um_profile_bio_key', 'description', $args );
-			return $key;
+		public function get_show_bio_key( $args ) {
+			return apply_filters( 'um_profile_bio_key', 'description', $args );
 		}
-
 
 		/**
 		 * Delete profile avatar AJAX handler
 		 */
 		public function ajax_delete_profile_photo() {
-			UM()->check_ajax_nonce();
-
 			if ( ! array_key_exists( 'user_id', $_REQUEST ) ) {
 				wp_send_json_error( __( 'Invalid data', 'ultimate-member' ) );
 			}
-
 			$user_id = absint( $_REQUEST['user_id'] );
+
+			check_ajax_referer( 'um-reset-profile-photo' . $user_id );
 
 			if ( ! UM()->roles()->um_current_user_can( 'edit', $user_id ) ) {
 				die( esc_html__( 'You can not edit this user', 'ultimate-member' ) );
@@ -76,18 +72,16 @@ if ( ! class_exists( 'um\core\Profile' ) ) {
 			UM()->files()->delete_core_user_photo( $user_id, 'profile_photo' );
 		}
 
-
 		/**
 		 * Delete cover photo AJAX handler
 		 */
 		public function ajax_delete_cover_photo() {
-			UM()->check_ajax_nonce();
-
 			if ( ! array_key_exists( 'user_id', $_REQUEST ) ) {
 				wp_send_json_error( __( 'Invalid data', 'ultimate-member' ) );
 			}
-
 			$user_id = absint( $_REQUEST['user_id'] );
+
+			check_ajax_referer( 'um-reset-cover-photo' . $user_id );
 
 			if ( ! UM()->roles()->um_current_user_can( 'edit', $user_id ) ) {
 				die( esc_html__( 'You can not edit this user', 'ultimate-member' ) );
@@ -96,14 +90,30 @@ if ( ! class_exists( 'um\core\Profile' ) ) {
 			UM()->files()->delete_core_user_photo( $user_id, 'cover_photo' );
 		}
 
-
 		/**
 		 * Pre-defined privacy options
 		 *
 		 * @return array
 		 */
 		public function tabs_privacy() {
-			$privacy = apply_filters(
+			/**
+			 * Filters a privacy list extend.
+			 *
+			 * @since 2.7.0
+			 * @hook um_profile_tabs_privacy_list
+			 *
+			 * @param {array} $privacy_option Add options for profile tabs' privacy.
+			 *
+			 * @return {array} Options for profile tabs' privacy.
+			 *
+			 * @example <caption>Add options for profile tabs' privacy.</caption>
+			 * function um_profile_menu_link_attrs( $privacy_option ) {
+			 *     // your code here
+			 *     return $privacy_option;
+			 * }
+			 * add_filter( 'um_profile_tabs_privacy_list', 'um_profile_tabs_privacy_list', 10, 1 );
+			 */
+			return apply_filters(
 				'um_profile_tabs_privacy_list',
 				array(
 					0 => __( 'Anyone', 'ultimate-member' ),
@@ -114,53 +124,46 @@ if ( ! class_exists( 'um\core\Profile' ) ) {
 					5 => __( 'Owner and specific roles', 'ultimate-member' ),
 				)
 			);
-
-			return $privacy;
 		}
-
 
 		/**
 		 * All tab data
 		 *
 		 * @return array
 		 */
-		function tabs() {
-
-			/**
-			 * UM hook
-			 *
-			 * @type filter
-			 * @title um_profile_tabs
-			 * @description Extend user profile tabs
-			 * @input_vars
-			 * [{"var":"$tabs","type":"array","desc":"Profile tabs"}]
-			 * @change_log
-			 * ["Since: 2.0"]
-			 * @usage
-			 * <?php add_filter( 'um_profile_tabs', 'function_name', 10, 1 ); ?>
-			 * @example
-			 * <?php
-			 * add_filter( 'um_profile_tabs', 'my_profile_tabs', 10, 1 );
-			 * function my_profile_tabs( $tabs ) {
-			 *     // your code here
-			 *     return $tabs;
-			 * }
-			 * ?>
-			 */
-			$tabs = apply_filters( 'um_profile_tabs', array(
-				'main' => array(
+		public function tabs() {
+			$tabs = array(
+				'main'     => array(
 					'name' => __( 'About', 'ultimate-member' ),
-					'icon' => 'um-faicon-user'
+					'icon' => 'um-faicon-user',
 				),
-				'posts' => array(
+				'posts'    => array(
 					'name' => __( 'Posts', 'ultimate-member' ),
-					'icon' => 'um-faicon-pencil'
+					'icon' => 'um-faicon-pencil',
 				),
 				'comments' => array(
 					'name' => __( 'Comments', 'ultimate-member' ),
-					'icon' => 'um-faicon-comment'
-				)
-			) );
+					'icon' => 'um-faicon-comment',
+				),
+			);
+			/**
+			 * Filters user profile tabs
+			 *
+			 * @since 1.3.x
+			 * @hook um_profile_tabs
+			 *
+			 * @param {array} $tabs tabs list.
+			 *
+			 * @return {array} tabs list.
+			 *
+			 * @example <caption>Add user profile tabs.</caption>
+			 * function um_profile_tabs( $tabs ) {
+			 *     // your code here
+			 *     return $tabs;
+			 * }
+			 * add_filter( 'um_profile_tabs', 'um_profile_tabs' );
+			 */
+			$tabs = apply_filters( 'um_profile_tabs', $tabs );
 
 			// disable private tabs
 			if ( ! is_admin() ) {
@@ -418,6 +421,18 @@ if ( ! class_exists( 'um\core\Profile' ) ) {
 			if ( ! empty( $array ) ) {
 				foreach ( $array as $key ) {
 					if ( $key ) {
+						$field_data = UM()->fields()->get_field( $key );
+						if ( ! um_can_view_field( $field_data ) ) {
+							continue;
+						}
+
+						if ( '_um_last_login' === $key ) {
+							$show_last_login = get_user_meta( um_user( 'ID' ), 'um_show_last_login', true );
+							if ( ! empty( $show_last_login ) && 'no' === $show_last_login[0] ) {
+								continue;
+							}
+						}
+
 						$data = array();
 						if ( isset( UM()->builtin()->all_user_fields[ $key ] ) ) {
 							$data = UM()->builtin()->all_user_fields[ $key ];
@@ -431,22 +446,25 @@ if ( ! class_exists( 'um\core\Profile' ) ) {
 						if ( $description_key === $key ) {
 							$global_setting = UM()->options()->get( 'profile_show_html_bio' );
 							$bio_html       = ! empty( $global_setting );
-
-							if ( ! empty( $args['custom_fields'][ $description_key ] ) ) {
-								if ( empty( $args['custom_fields'][ $description_key ]['html'] ) ) {
-									$bio_html = false;
-								}
+							if ( ! empty( $args['custom_fields'][ $description_key ] ) && empty( $args['custom_fields'][ $description_key ]['html'] ) ) {
+								$bio_html = false;
 							}
 
 							if ( $bio_html ) {
-								$data['html'] = true;
-								$value = um_filtered_value( $key, $data );
-								$res = wp_kses_post( make_clickable( wpautop( $value ) ) );
+								$value = wp_kses( make_clickable( $value ), 'user_description' );
 							} else {
-								$res = esc_html( $value );
+								$value = wp_kses(
+									make_clickable( $value ),
+									array(
+										'a' => array(
+											'href' => array(),
+											'rel'  => array(),
+										),
+									)
+								);
 							}
 
-							$value = nl2br( $res );
+							$value = nl2br( $value );
 						}
 
 						if ( ! $value && ( ! array_key_exists( 'type', $data ) || ! in_array( $data['type'], $fields_without_metakey, true ) ) ) {
@@ -506,35 +524,28 @@ if ( ! class_exists( 'um\core\Profile' ) ) {
 			<?php
 		}
 
-
 		/**
 		 * UM Placeholders for user link, avatar link
-		 *
+		 * @deprecated 2.10.5
 		 * @param $placeholders
 		 *
 		 * @return array
 		 */
-		function add_placeholder( $placeholders ) {
-			$placeholders[] = '{user_profile_link}';
-			$placeholders[] = '{user_avatar_url}';
-			$placeholders[] = '{password}';
+		public function add_placeholder( $placeholders ) {
+			_deprecated_function( __METHOD__, '2.10.5' );
 			return $placeholders;
 		}
 
-
 		/**
 		 * UM Replace Placeholders for user link, avatar link
-		 *
+		 * @deprecated 2.10.5
 		 * @param $replace_placeholders
 		 *
 		 * @return array
 		 */
-		function add_replace_placeholder( $replace_placeholders ) {
-			$replace_placeholders[] = um_get_user_avatar_url();
-			$replace_placeholders[] = um_user_profile_url();
-			$replace_placeholders[] = esc_html__( 'Your set password', 'ultimate-member' );
+		public function add_replace_placeholder( $replace_placeholders ) {
+			_deprecated_function( __METHOD__, '2.10.5' );
 			return $replace_placeholders;
 		}
-
 	}
 }

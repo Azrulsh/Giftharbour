@@ -51,6 +51,13 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 		public $processing = null;
 
 		/**
+		 * Set to `true` on the form preview screen through wp-admin > Ultimate Member > Forms
+		 *
+		 * @var bool
+		 */
+		public $preview = false;
+
+		/**
 		 * @var array
 		 */
 		public $all_fields = array();
@@ -65,55 +72,30 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 		public $usermeta_whitelist = array();
 
 		/**
-		 * Form constructor.
+		 * Hook for singleton
+		 * @since 2.8.0
 		 */
-		public function __construct() {
+		public function hooks() {
 			add_action( 'template_redirect', array( &$this, 'form_init' ), 2 );
-			add_action( 'init', array( &$this, 'field_declare' ), 10 );
-		}
-
-		/**
-		 *
-		 */
-		public function ajax_muted_action() {
-			UM()->check_ajax_nonce();
-
-			// phpcs:disable WordPress.Security.NonceVerification
-			if ( ! isset( $_REQUEST['hook'] ) ) {
-				die( esc_html__( 'Invalid hook', 'ultimate-member' ) );
-			}
-
-			if ( isset( $_REQUEST['user_id'] ) ) {
-				$user_id = absint( $_REQUEST['user_id'] );
-			}
-			if ( ! isset( $user_id ) || ! UM()->roles()->um_current_user_can( 'edit', $user_id ) ) {
-				die( esc_html__( 'You can not edit this user.', 'ultimate-member' ) );
-			}
-
-			$hook = sanitize_key( $_REQUEST['hook'] );
-			/**
-			 * Fires on AJAX muted action.
-			 *
-			 * @since 1.3.x
-			 * @hook  um_run_ajax_function__{$hook}
-			 *
-			 * @param {array} $request Request.
-			 *
-			 * @example <caption>Make any custom action on AJAX muted action.</caption>
-			 * function my_run_ajax_function( $request ) {
-			 *     // your code here
-			 * }
-			 * add_action( 'um_run_ajax_function__{$hook}', 'my_run_ajax_function', 10, 1 );
-			 */
-			do_action( "um_run_ajax_function__{$hook}", $_REQUEST );
-			// phpcs:enable WordPress.Security.NonceVerification
+			add_action( 'init', array( &$this, 'field_declare' ) );
 		}
 
 		/**
 		 *
 		 */
 		public function ajax_select_options() {
-			UM()->check_ajax_nonce();
+			if ( ! isset( $_POST['parent_option_name'] ) ) {
+				$arr_options['status']  = 'error';
+				$arr_options['message'] = __( 'Invalid parent option.', 'ultimate-member' );
+
+				wp_send_json( $arr_options );
+			}
+
+			check_ajax_referer( 'um-select-options' . sanitize_text_field( $_POST['parent_option_name'] ) );
+
+			if ( UM()->is_rate_limited( 'select_options' ) ) {
+				wp_send_json_error( __( 'Too many requests', 'ultimate-member' ) );
+			}
 
 			$arr_options           = array();
 			$arr_options['status'] = 'success';
@@ -163,9 +145,9 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 			if ( isset( $_POST['form_id'] ) ) {
 				UM()->fields()->set_id = absint( $_POST['form_id'] );
 			}
-			UM()->fields()->set_mode  = 'profile';
-			$form_fields              = UM()->fields()->get_fields();
-			$arr_options['fields']    = $form_fields;
+			UM()->fields()->set_mode = 'profile';
+			$form_fields             = UM()->fields()->get_fields();
+			$arr_options['fields']   = $form_fields;
 
 			if ( isset( $arr_options['post']['members_directory'] ) && 'yes' === $arr_options['post']['members_directory'] ) {
 				global $wpdb;
@@ -181,7 +163,7 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 				);
 
 				if ( ! empty( $values_array ) ) {
-					$parent_dropdown = isset( $arr_options['field']['parent_dropdown_relationship'] ) ? $arr_options['field']['parent_dropdown_relationship'] : '';
+					$parent_dropdown      = isset( $arr_options['post']['parent_option_name'] ) ? $arr_options['post']['parent_option_name'] : '';
 					$arr_options['items'] = call_user_func( $ajax_source_func, $parent_dropdown );
 
 					if ( array_keys( $arr_options['items'] ) !== range( 0, count( $arr_options['items'] ) - 1 ) ) {
@@ -241,10 +223,10 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 					}
 				}
 
+				// phpcs:enable WordPress.Security.NonceVerification
 				wp_send_json( $arr_options );
 			}
 		}
-
 
 		/**
 		 * Count the form errors.
@@ -437,12 +419,22 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 					return;
 				}
 
-				$custom_fields = maybe_unserialize( $this->form_data['custom_fields'] );
+				$custom_fields = um_maybe_unserialize( $this->form_data['custom_fields'] );
 				if ( ! is_array( $custom_fields ) || empty( $custom_fields ) ) {
 					return;
 				}
 
 				$ignore_keys = array();
+
+				$arr_restricted_fields = array();
+				if ( 'profile' === $this->form_data['mode'] ) {
+					$arr_restricted_fields = UM()->fields()->get_restricted_fields_for_edit();
+				}
+
+				$password_fields = array(
+					'user_password',
+					'confirm_user_password',
+				);
 
 				$field_types_without_metakey = UM()->builtin()->get_fields_without_metakey();
 				foreach ( $custom_fields as $cf_k => $cf_data ) {
@@ -453,6 +445,9 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 					if ( array_key_exists( 'type', $cf_data ) && 'password' === $cf_data['type'] ) {
 						$ignore_keys[] = $cf_k;
 						$ignore_keys[] = 'confirm_' . $cf_k;
+
+						$password_fields[] = $cf_k;
+						$password_fields[] = 'confirm_' . $cf_k;
 					}
 
 					if ( 'profile' === $this->form_data['mode'] ) {
@@ -489,7 +484,7 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 					// Column names from wp_users table.
 					$cf_metakeys = array_values( array_diff( $cf_metakeys, array( 'user_login' ) ) );
 					// Hidden for edit fields
-					$cf_metakeys = array_values( array_diff( $cf_metakeys, UM()->fields()->get_restricted_fields_for_edit() ) );
+					$cf_metakeys = array_values( array_diff( $cf_metakeys, $arr_restricted_fields ) );
 
 					$cf_metakeys[] = 'profile_photo';
 					$cf_metakeys[] = 'cover_photo';
@@ -505,7 +500,6 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 				// Add required usermeta for register.
 				if ( 'register' === $this->form_data['mode'] ) {
 					$cf_metakeys[] = 'form_id';
-					$cf_metakeys[] = 'timestamp';
 				}
 
 				/**
@@ -548,6 +542,18 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 				 */
 				do_action( 'um_before_submit_form_post', $this );
 
+				$formdata = wp_unslash( $_POST );
+
+				if ( isset( $formdata['form_id'] ) ) {
+					// Don't un-slash passwords in manner of WordPress native password field.
+					$form_id = absint( $formdata['form_id'] );
+					foreach ( $password_fields as &$password_field ) {
+						$password_field .= '-' . $form_id;
+					}
+					unset( $password_field );
+					$formdata = UM()->form()::ignore_formdata_unslash( $formdata, $password_fields );
+				}
+
 				/* save entire form as global */
 				/**
 				 * Filters $_POST submitted data by the UM login, registration or profile form.
@@ -566,7 +572,7 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 				 * }
 				 * add_filter( 'um_submit_post_form', 'my_submit_post_form' );
 				 */
-				$this->post_form = apply_filters( 'um_submit_post_form', wp_unslash( $_POST ) );
+				$this->post_form = apply_filters( 'um_submit_post_form', $formdata );
 
 				// Validate form submission by honeypot.
 				if ( isset( $this->post_form[ UM()->honeypot ] ) && '' !== $this->post_form[ UM()->honeypot ] ) {
@@ -581,14 +587,25 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 				$maybe_set_default_role = true;
 				if ( array_key_exists( 'role', $this->post_form ) ) {
 					if ( 'login' === $this->form_data['mode'] ) {
+						// No need role field on the user login form.
 						unset( $this->post_form['role'] );
 					} else {
+						// Check if the Registration or Profile Form has a role select or role radio custom field.
 						$form_has_role_field = count( array_intersect( $all_cf_metakeys, array( 'role_select', 'role_radio' ) ) ) > 0;
 						if ( ! $form_has_role_field ) {
-							unset( $this->post_form['role'] );
+							if ( ! empty( $this->post_form['role'] ) ) {
+								// High-level escape if hacking. If there aren't the user role fields on the form, it isn't possible to submit the role data.
+								wp_die( esc_html__( 'This is not possible for security reasons.', 'ultimate-member' ) );
+							}
 						} else {
+							// Parse custom fields if the Registration or Profile Form.
 							$custom_field_roles = $this->custom_field_roles( $this->form_data['custom_fields'] );
-							if ( ! empty( $custom_field_roles ) && ! empty( $this->post_form['role'] ) ) {
+							if ( empty( $custom_field_roles ) ) {
+								if ( ! empty( $this->post_form['role'] ) ) {
+									// High-level escape if hacking. If there aren't the user role fields on the form, it isn't possible to submit the role data.
+									wp_die( esc_html__( 'This is not possible for security reasons.', 'ultimate-member' ) );
+								}
+							} elseif ( ! empty( $this->post_form['role'] ) ) {
 								if ( is_array( $this->post_form['role'] ) ) {
 									$role = current( $this->post_form['role'] );
 									$role = sanitize_key( $role );
@@ -599,14 +616,20 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 								global $wp_roles;
 								$exclude_roles = array_diff( array_keys( $wp_roles->roles ), UM()->roles()->get_editable_user_roles() );
 
-								if ( ! empty( $role ) &&
-									( ! in_array( $role, $custom_field_roles, true ) || in_array( $role, $exclude_roles, true ) ) ) {
-									// High level escape if hacking.
+								if ( ! empty( $role ) && ( ! in_array( $role, $custom_field_roles, true ) || in_array( $role, $exclude_roles, true ) ) ) {
+									// High-level escape if hacking.
 									wp_die( esc_html__( 'This is not possible for security reasons.', 'ultimate-member' ) );
 								}
 
-								$this->post_form['role'] = $role;
-								$maybe_set_default_role  = false;
+								if ( ! empty( $role ) ) {
+									$this->post_form['role'] = $role;
+									$maybe_set_default_role  = false;
+
+									// Force adding `role` metakey if there is a role-type field on the form. It's required to User Profile.
+									$this->usermeta_whitelist[] = 'role';
+								} else {
+									unset( $this->post_form['role'] );
+								}
 							}
 						}
 					}
@@ -671,6 +694,7 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 				/* Continue based on form mode - store data. */
 				/**
 				 * Fires for make main actions on UM login, registration or profile form submission.
+				 * Where $mode equals login, registration or profile
 				 *
 				 * Internal Ultimate Member callbacks (Priority -> Callback name -> Excerpt):
 				 * ### um_submit_form_login:
@@ -685,16 +709,16 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 				 * * 10 - `um_submit_form_profile()` Profile form main handler.
 				 *
 				 * @since 1.3.x
-				 * @hook um_submit_form_errors_hook
+				 * @hook um_submit_form_{$mode}
 				 *
 				 * @param {array} $post      $_POST Submission array.
 				 * @param {array} $form_data UM form data. Since 2.6.7
 				 *
-				 * @example <caption>Make any custom action.</caption>
-				 * function my_custom_before_submit_form_post( $post, $form_data ) {
+				 * @example <caption>Make any custom action on profile submission.</caption>
+				 * function my_custom_submit_form_profile( $post, $form_data ) {
 				 *     // your code here
 				 * }
-				 * add_action( 'um_submit_form_errors_hook', 'my_custom_submit_form_errors_hook', 10, 2 );
+				 * add_action( 'um_submit_form_profile', 'my_custom_submit_form_profile', 10, 2 );
 				 */
 				do_action( "um_submit_form_{$this->form_data['mode']}", $this->post_form, $this->form_data );
 			}
@@ -709,8 +733,10 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 		 */
 		public function beautify( $form ) {
 			if ( isset( $form['form_id'] ) ) {
-				$this->form_suffix = '-' . $form['form_id'];
-				$this->processing  = absint( $form['form_id'] );
+				$form_id = absint( $form['form_id'] );
+
+				$this->form_suffix = '-' . $form_id;
+				$this->processing  = $form_id;
 
 				foreach ( $form as $key => $value ) {
 					if ( strstr( $key, $this->form_suffix ) ) {
@@ -724,6 +750,59 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 			return $form;
 		}
 
+		/**
+		 * Use PHP tidy extension if it's active for getting clean HTML without unclosed tags.
+		 *
+		 * @param string $html_fragment Textarea with active HTML option field value.
+		 * @param array  $field_data    Ultimate Member form field data.
+		 *
+		 * @return string|\tidy
+		 */
+		private static function maybe_apply_tidy( $html_fragment, $field_data ) {
+			// Break if extension isn't active in php.ini
+			if ( ! function_exists( 'tidy_parse_string' ) ) {
+				return $html_fragment;
+			}
+
+			$tidy_config = array(
+				'clean'          => true,
+				'output-xhtml'   => true,
+				'show-body-only' => true,
+				'wrap'           => 0,
+			);
+			/**
+			 * Filters PHP tidy extension config.
+			 * Get more info here https://www.php.net/manual/en/tidy.parsestring.php
+			 *
+			 * @param {array} $tidy_config Config.
+			 * @param {array} $field_data  UM Form Field Data.
+			 *
+			 * @return {array} Config.
+			 *
+			 * @since 2.8.9
+			 * @hook um_tidy_config
+			 *
+			 * @example <caption>Customize tidy config based on field data.</caption>
+			 * function my_um_tidy_config( $tidy_config, $field_data ) {
+			 *     // your code here
+			 *     if ( 'custom_metakey' === $field_data['metakey'] ) {
+			 *         $tidy_config['clean'] = false;
+			 *     }
+			 *     return $tidy_config;
+			 * }
+			 * add_filter( 'um_tidy_config', 'my_um_tidy_config', 10, 2 );
+			 */
+			$tidy_config = apply_filters( 'um_tidy_config', $tidy_config, $field_data );
+
+			// since PHP8.0 $tidy_config, 'UTF8' variables are nullable https://www.php.net/manual/en/tidy.parsestring.php
+			$tidy   = tidy_parse_string( $html_fragment, $tidy_config, 'UTF8' );
+			$result = $tidy->cleanRepair();
+			if ( $result ) {
+				return $tidy;
+			}
+
+			return $html_fragment;
+		}
 
 		/**
 		 * Beautify form data
@@ -733,9 +812,12 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 		 * @return array $form
 		 */
 		public function sanitize( $form ) {
+			$submission_input = $form;
 			if ( isset( $form['form_id'] ) ) {
+				$form['form_id'] = absint( $form['form_id'] );
+
 				if ( isset( $this->form_data['custom_fields'] ) ) {
-					$custom_fields = maybe_unserialize( $this->form_data['custom_fields'] );
+					$custom_fields = um_maybe_unserialize( $this->form_data['custom_fields'] );
 
 					if ( is_array( $custom_fields ) ) {
 						foreach ( $custom_fields as $k => $field ) {
@@ -748,31 +830,22 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 											$form[ $k ] = apply_filters( 'um_sanitize_form_field', $form[ $k ], $field );
 											break;
 										case 'number':
-											$form[ $k ] = (int) $form[ $k ];
+											$form[ $k ] = '' !== $form[ $k ] ? (int) $form[ $k ] : '';
 											break;
 										case 'textarea':
-											if ( ! empty( $field['html'] ) || ( UM()->profile()->get_show_bio_key( $form ) === $k && UM()->options()->get( 'profile_show_html_bio' ) ) ) {
-												$allowed_html = UM()->get_allowed_html( 'templates' );
-												if ( empty( $allowed_html['iframe'] ) ) {
-													$allowed_html['iframe'] = array(
-														'allow'           => true,
-														'frameborder'     => true,
-														'loading'         => true,
-														'name'            => true,
-														'referrerpolicy'  => true,
-														'sandbox'         => true,
-														'src'             => true,
-														'srcdoc'          => true,
-														'title'           => true,
-														'width'           => true,
-														'height'          => true,
-														'allowfullscreen' => true,
-													);
+											$description_key = UM()->profile()->get_show_bio_key( $form );
+											if ( ! empty( $field['html'] ) || ( $description_key === $k && UM()->options()->get( 'profile_show_html_bio' ) ) ) {
+												$allowed_html = UM()->get_allowed_html( 'user_input', true );
+												if ( $description_key === $k ) {
+													$allowed_html = 'user_description';
 												}
-												$form[ $k ] = wp_kses( $form[ $k ], $allowed_html );
-												add_filter( 'wp_kses_allowed_html', array( &$this, 'wp_kses_user_desc' ), 10, 2 );
+
+												$form[ $k ] = html_entity_decode( $form[ $k ] ); // required because WP_Editor send sometimes encoded content.
+												$form[ $k ] = self::maybe_apply_tidy( $form[ $k ], $field );
+												$form[ $k ] = wp_kses( strip_shortcodes( $form[ $k ] ), $allowed_html );
 											} else {
-												$form[ $k ] = sanitize_textarea_field( $form[ $k ] );
+												// When save textarea value without HTML supported property, strip shortcodes, sanitize like a standard textarea.
+												$form[ $k ] = sanitize_textarea_field( strip_shortcodes( $form[ $k ] ) );
 											}
 											break;
 										case 'oembed':
@@ -780,7 +853,7 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 											$f = UM()->builtin()->get_a_field( $k );
 
 											if ( is_array( $f ) && array_key_exists( 'match', $f ) && array_key_exists( 'advanced', $f ) && 'social' === $f['advanced'] ) {
-												$v = sanitize_text_field( $form[ $k ] );
+												$v = $form[ $k ];
 
 												// Make a proper social link
 												if ( ! empty( $v ) ) {
@@ -827,9 +900,9 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 													}
 												}
 
-												$form[ $k ] = $v;
+												$form[ $k ] = esc_url_raw( strip_shortcodes( $v ) );
 											} else {
-												$form[ $k ] = esc_url_raw( $form[ $k ] );
+												$form[ $k ] = esc_url_raw( strip_shortcodes( $form[ $k ] ) );
 											}
 											break;
 										case 'password':
@@ -850,12 +923,13 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 										case 'vimeo_video':
 										case 'soundcloud_track':
 										case 'spotify':
-											$form[ $k ] = sanitize_text_field( $form[ $k ] );
+										case 'tel':
+											$form[ $k ] = sanitize_text_field( strip_shortcodes( $form[ $k ] ) );
 											break;
 										case 'multiselect':
 										case 'radio':
 										case 'checkbox':
-											$form[ $k ] = is_array( $form[ $k ] ) ? array_map( 'sanitize_text_field', $form[ $k ] ) : sanitize_text_field( $form[ $k ] );
+											$form[ $k ] = is_array( $form[ $k ] ) ? array_map( 'sanitize_text_field', array_map( 'strip_shortcodes', $form[ $k ] ) ) : sanitize_text_field( strip_shortcodes( $form[ $k ] ) );
 											break;
 									}
 								}
@@ -881,93 +955,62 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 				}
 
 				$description_key = UM()->profile()->get_show_bio_key( $this->form_data );
+				// Case when user_description is added to the User Profile header, and it's editable and not empty.
 				if ( $show_bio && ! empty( $form[ $description_key ] ) ) {
 					$field_exists = false;
+					// Check the case when user_description is also added to the User Profile form, and it's editable and not empty.
 					if ( ! empty( $this->form_data['custom_fields'] ) ) {
-						$custom_fields = maybe_unserialize( $this->form_data['custom_fields'] );
+						$custom_fields = um_maybe_unserialize( $this->form_data['custom_fields'] );
 						if ( array_key_exists( $description_key, $custom_fields ) ) {
 							$field_exists = true;
 							if ( ! empty( $custom_fields[ $description_key ]['html'] ) && $bio_html ) {
-								$allowed_html = UM()->get_allowed_html( 'templates' );
-								if ( empty( $allowed_html['iframe'] ) ) {
-									$allowed_html['iframe'] = array(
-										'allow'           => true,
-										'frameborder'     => true,
-										'loading'         => true,
-										'name'            => true,
-										'referrerpolicy'  => true,
-										'sandbox'         => true,
-										'src'             => true,
-										'srcdoc'          => true,
-										'title'           => true,
-										'width'           => true,
-										'height'          => true,
-										'allowfullscreen' => true,
-									);
-								}
-								$form[ $description_key ] = wp_kses( $form[ $description_key ], $allowed_html );
-
-								add_filter( 'wp_kses_allowed_html', array( &$this, 'wp_kses_user_desc' ), 10, 2 );
+								$form[ $description_key ] = html_entity_decode( $form[ $description_key ] ); // required because WP_Editor send sometimes encoded content.
+								$form[ $description_key ] = self::maybe_apply_tidy( $form[ $description_key ], $custom_fields[ $description_key ] );
+								$form[ $description_key ] = wp_kses( strip_shortcodes( $form[ $description_key ] ), 'user_description' );
 							} else {
-								$form[ $description_key ] = sanitize_textarea_field( $form[ $description_key ] );
+								// When save user_description value without HTML supported property, strip shortcodes, sanitize like a standard textarea.
+								$form[ $description_key ] = sanitize_textarea_field( strip_shortcodes( $form[ $description_key ] ) );
 							}
 						}
 					}
 
 					if ( ! $field_exists ) {
 						if ( $bio_html ) {
-							$allowed_html = UM()->get_allowed_html( 'templates' );
-							if ( empty( $allowed_html['iframe'] ) ) {
-								$allowed_html['iframe'] = array(
-									'allow'           => true,
-									'frameborder'     => true,
-									'loading'         => true,
-									'name'            => true,
-									'referrerpolicy'  => true,
-									'sandbox'         => true,
-									'src'             => true,
-									'srcdoc'          => true,
-									'title'           => true,
-									'width'           => true,
-									'height'          => true,
-									'allowfullscreen' => true,
-								);
-							}
-							$form[ $description_key ] = wp_kses( $form[ $description_key ], $allowed_html );
-
-							add_filter( 'wp_kses_allowed_html', array( &$this, 'wp_kses_user_desc' ), 10, 2 );
+							$form[ $description_key ] = html_entity_decode( $form[ $description_key ] ); // required because WP_Editor send sometimes encoded content.
+							$form[ $description_key ] = self::maybe_apply_tidy( $form[ $description_key ], array() );
+							$form[ $description_key ] = wp_kses( strip_shortcodes( $form[ $description_key ] ), 'user_description' );
 						} else {
-							$form[ $description_key ] = sanitize_textarea_field( $form[ $description_key ] );
+							// When save user_description value without HTML supported property, strip shortcodes, sanitize like a standard textarea.
+							$form[ $description_key ] = sanitize_textarea_field( strip_shortcodes( $form[ $description_key ] ) );
 						}
 					}
 				}
 			}
-
-			return $form;
-		}
-
-		public function wp_kses_user_desc( $tags, $context ) {
-			if ( 'user_description' === $context || 'pre_user_description' === $context ) {
-				$allowed_html = UM()->get_allowed_html( 'templates' );
-				if ( empty( $allowed_html['iframe'] ) ) {
-					$allowed_html['iframe'] = array(
-						'allow'           => true,
-						'frameborder'     => true,
-						'loading'         => true,
-						'name'            => true,
-						'referrerpolicy'  => true,
-						'sandbox'         => true,
-						'src'             => true,
-						'srcdoc'          => true,
-						'title'           => true,
-						'width'           => true,
-						'height'          => true,
-						'allowfullscreen' => true,
-					);
-				}
-				$tags = $allowed_html;
-			}
-			return $tags;
+			/**
+			 * Filters submitted via the UM forms data array.
+			 *
+			 * @param {array} $form             Submitted and sanitized by default UM methods data array.
+			 * @param {array} $submission_input Original submitted data array before sanitize.
+			 * @param {array} $form_data        Submitted form data. Since 2.11.3
+			 *
+			 * @return {array} Submitted and sanitized data array.
+			 *
+			 * @since 2.11.2
+			 * @since 2.11.3 Added $form_data attribute.
+			 * @hook um_sanitize_form_submission
+			 *
+			 * @example <caption>Change standard methods of sanitize for `user_description` field.</caption>
+			 * function my_email_templates_path_by_slug( $form, $submission_input, $form_data ) {
+			 *     // your code here
+			 *     $description_key = UM()->profile()->get_show_bio_key( $form_data );
+			 *     if ( ! empty( $form[ $description_key ] ) && ! empty( $submission_input[ $description_key ] ) ) {
+			 *         $form[ $description_key ] = wp_kses( $submission_input[ $description_key ], UM()->get_allowed_html( 'templates' ) );
+			 *     }
+			 *     return $form;
+			 * }
+			 * add_filter( 'um_sanitize_form_submission', 'my_sanitize_form_submission', 10, 3 );
+			 */
+			return apply_filters( 'um_sanitize_form_submission', $form, $submission_input, $this->form_data );
 		}
 
 		/**
@@ -1003,7 +1046,9 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 			$global_role = get_option( 'default_role' ); // WP Global settings
 
 			$um_global_role = UM()->options()->get( 'register_role' ); // UM Settings Global settings
-			if ( ! empty( $um_global_role ) ) {
+
+			$existing_roles = array_keys( wp_roles()->roles );
+			if ( ! empty( $um_global_role ) && in_array( $um_global_role, $existing_roles, true ) ) {
 				$global_role = $um_global_role; // Form Global settings
 			}
 
@@ -1017,7 +1062,7 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 				$role = get_post_meta( $post_id, "_um_{$mode}_role", true );
 			}
 
-			if ( empty( $role ) ) { // custom role is default, return default role's slug
+			if ( empty( $role ) || ! in_array( $role, $existing_roles, true ) ) { // custom role is default, return default role's slug
 				$role = $global_role;
 			}
 
@@ -1035,7 +1080,6 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 			return $mode;
 		}
 
-
 		/**
 		 * Get custom field roles
 		 *
@@ -1043,8 +1087,7 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 		 * @return bool|array roles
 		 */
 		public function custom_field_roles( $custom_fields ) {
-
-			$fields = maybe_unserialize( $custom_fields );
+			$fields = um_maybe_unserialize( $custom_fields );
 			if ( ! is_array( $fields ) ) {
 				return false;
 			}
@@ -1055,7 +1098,7 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 
 			$roles = UM()->roles()->get_roles( false, $exclude_roles );
 			$roles = array_map(
-				function( $item ) {
+				function ( $item ) {
 					return html_entity_decode( $item, ENT_QUOTES );
 				},
 				$roles
@@ -1063,7 +1106,7 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 
 			foreach ( $fields as $field_key => $field_settings ) {
 
-				if ( strstr( $field_key, 'role_' ) && array_key_exists( 'options', $field_settings ) && is_array( $field_settings['options'] ) ) {
+				if ( ( 'role_radio' === $field_key || 'role_select' === $field_key ) && array_key_exists( 'options', $field_settings ) && is_array( $field_settings['options'] ) ) {
 
 					if ( isset( $this->post_form['mode'] ) && 'profile' === $this->post_form['mode'] ) {
 						// It's for a legacy case `array_key_exists( 'editable', $field_settings )`.
@@ -1091,6 +1134,25 @@ if ( ! class_exists( 'um\core\Form' ) ) {
 			}
 
 			return false;
+		}
+
+		/**
+		 * Ignore of `wp_unslash()` for form data
+		 *
+		 * @param array $formdata   The form data to process
+		 * @param array $fields_map The fields map array
+		 *
+		 * @return array The updated form data
+		 */
+		public static function ignore_formdata_unslash( $formdata, $fields_map ) {
+			foreach ( $fields_map as $field ) {
+				if ( ! isset( $_POST[ $field ] ) ) {
+					continue;
+				}
+				$formdata[ $field ] = trim( $_POST[ $field ] );
+			}
+
+			return $formdata;
 		}
 	}
 }

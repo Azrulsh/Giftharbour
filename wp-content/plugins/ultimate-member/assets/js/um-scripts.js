@@ -16,96 +16,6 @@ function um_unsanitize_value( input ) {
 	return e.childNodes.length === 0 ? "" : e.childNodes[0].nodeValue;
 }
 
-
-function um_init_datetimepicker() {
-	jQuery('.um-datepicker:not(.picker__input)').each(function(){
-		var elem = jQuery(this);
-
-		var disable = false;
-		if ( typeof elem.attr('data-disabled_weekdays') != 'undefined' && elem.attr('data-disabled_weekdays') !== '' ) {
-			disable = JSON.parse( elem.attr('data-disabled_weekdays') );
-		}
-
-		var years_n = null;
-		if ( typeof elem.attr('data-years') != 'undefined' ) {
-			years_n = elem.attr('data-years');
-		}
-
-		var minRange = elem.attr('data-date_min');
-		var maxRange = elem.attr('data-date_max');
-
-		var minSplit = [], maxSplit = [];
-		if ( typeof minRange != 'undefined' ) {
-			minSplit = minRange.split(",");
-		}
-		if ( typeof maxRange != 'undefined' ) {
-			maxSplit = maxRange.split(",");
-		}
-
-		var min = minSplit.length ? new Date(minSplit) : null;
-		var max = minSplit.length ? new Date(maxSplit) : null;
-
-		// fix min date for safari
-		if ( min && min.toString() == 'Invalid Date' && minSplit.length == 3 ) {
-			var minDateString = minSplit[1] + '/' + minSplit[2] + '/' + minSplit[0];
-			min = new Date(Date.parse(minDateString));
-		}
-
-		// fix max date for safari
-		if ( max && max.toString() == 'Invalid Date' && maxSplit.length == 3 ) {
-			var maxDateString = maxSplit[1] + '/' + maxSplit[2] + '/' + maxSplit[0];
-			max = new Date(Date.parse(maxDateString));
-		}
-
-		var data = {
-			disable: disable,
-			format: elem.attr( 'data-format' ),
-			formatSubmit: 'yyyy/mm/dd',
-			hiddenName: true,
-			onOpen: function() { elem.blur(); },
-			onClose: function() { elem.blur(); }
-		};
-
-		if ( years_n !== null ) {
-			data.selectYears = years_n;
-		}
-
-		if ( min !== null ) {
-			data.min = min;
-		}
-
-		if ( max !== null ) {
-			data.max = max;
-		}
-
-		elem.pickadate( data );
-	});
-
-	jQuery('.um-timepicker:not(.picker__input)').each(function(){
-		var elem = jQuery(this);
-
-		elem.pickatime({
-			format: elem.attr('data-format'),
-			interval: parseInt( elem.attr('data-intervals') ),
-			formatSubmit: 'HH:i',
-			hiddenName: true,
-			onOpen: function() { elem.blur(); },
-			onClose: function() { elem.blur(); }
-		});
-	});
-}
-
-
-
-function init_tipsy() {
-	if ( typeof( jQuery.fn.tipsy ) === 'function' ) {
-		jQuery('.um-tip-n').tipsy({gravity: 'n', opacity: 1, live: 'a.live', offset: 3 });
-		jQuery('.um-tip-w').tipsy({gravity: 'w', opacity: 1, live: 'a.live', offset: 3 });
-		jQuery('.um-tip-e').tipsy({gravity: 'e', opacity: 1, live: 'a.live', offset: 3 });
-		jQuery('.um-tip-s').tipsy({gravity: 's', opacity: 1, live: 'a.live', offset: 3 });
-	}
-}
-
 jQuery(document).ready(function() {
 
 	jQuery( document.body ).on('click', '.um-dropdown a.real_url', function() {
@@ -195,8 +105,6 @@ jQuery(document).ready(function() {
 		} );
 	}
 
-	init_tipsy();
-
 	if ( typeof( jQuery.fn.um_raty ) === 'function' ) {
 		jQuery('.um-rating').um_raty({
 			half:       false,
@@ -255,72 +163,133 @@ jQuery(document).ready(function() {
 		}
 	});
 
-
-	um_init_datetimepicker();
-
-	jQuery(document).on('click', '.um .um-single-image-preview a.cancel', function( e ) {
+	jQuery(document.body).on('click', '.um-single-image-preview a.cancel', function(e) {
 		e.preventDefault();
-		var parent = jQuery(this).parents('.um-field');
 
-		var filename = parent.find( 'input[type="hidden"]#' + parent.data('key') + '-' + jQuery(this).parents('form').find('input[type="hidden"][name="form_id"]').val() ).val();
+		let isModal = false;
+		if ( jQuery(this).parents('.um-modal-body').length > 0 ) {
+			isModal = true;
+		}
 
-		var src = jQuery(this).parents('.um-field').find('.um-single-image-preview img').attr('src');
-		var mode = parent.data('mode');
+		let nonce = jQuery(this).data('nonce');
 
-		var args = {
-			data: {
-				mode: mode,
-				filename: filename,
-				src: src,
-				nonce: um_scripts.nonce
-			},
-			success: function() {
-				parent.find('.um-single-image-preview img').attr( 'src', '' );
-				parent.find('.um-single-image-preview').hide();
-				parent.find('.um-btn-auto-width').html( parent.data('upload-label') );
-				parent.find('input[type="hidden"]').val( 'empty_file' );
+		let parent, mode, src, args;
+
+		if ( ! isModal ) {
+			parent = jQuery(this).parents('.um-field');
+			mode   = parent.data('mode');
+			src    = parent.find('.um-single-image-preview img').attr('src');
+
+			let filename = parent.find( 'input[type="hidden"]#' + parent.data('key') + '-' + jQuery(this).parents('form').find('input[type="hidden"][name="form_id"]').val() ).val();
+
+			args = {
+				data: {
+					mode: mode,
+					filename: filename,
+					src: src,
+					key: parent.data('key'),
+					_wpnonce: nonce
+				},
+				success: function() {
+					parent.find('.um-single-image-preview img').replaceWith('<img src="" alt="" />');
+					parent.find('.um-single-image-preview').removeAttr('style').hide();
+					parent.find('.um-btn-auto-width').html( parent.data('upload-label') );
+					parent.find('input[type="hidden"]').val( 'empty_file' );
+				}
+			};
+
+			if ( mode !== 'register' ) {
+				args.data.user_id = jQuery(this).parents('form').find('#user_id').val();
 			}
-		};
+		} else {
+			parent = jQuery(this).parents('.um-modal-body');
+			mode   = parent.find('.um-single-image-upload').data('set_mode');
+			src    = parent.find('.um-single-image-preview img').attr('src');
 
-		if ( mode !== 'register' ) {
-			args.data.user_id = jQuery(this).parents('form' ).find( '#user_id' ).val();
+			args = {
+				data: {
+					src: src,
+					mode: mode,
+					key: parent.find('.um-single-image-upload').data('key'),
+					_wpnonce: nonce
+				},
+				success: function() {
+					wp.hooks.doAction( 'um_after_removing_preview' );
+
+					parent.find('.um-single-image-preview img').replaceWith('<img src="" alt="" />'); // required replaceWith for flushing DOM before re-init Cropper.
+					parent.find('.um-single-image-preview').removeAttr('style').hide();
+					parent.find('.ajax-upload-dragdrop').show();
+					parent.find('.um-modal-btn.um-finish-upload').addClass( 'disabled' );
+
+					um_modal_responsive();
+				}
+			};
 		}
 
 		wp.ajax.send( 'um_remove_file', args );
-
-		return false;
 	});
 
-	jQuery(document).on('click', '.um .um-single-file-preview a.cancel', function( e ) {
+	jQuery(document.body).on('click', '.um-single-file-preview a.cancel', function(e) {
 		e.preventDefault();
-		var parent = jQuery(this).parents('.um-field');
-		var filename = parent.find( 'input[type="hidden"]#' + parent.data('key') + '-' + jQuery(this).parents('form').find('input[type="hidden"][name="form_id"]').val() ).val();
-		var src = jQuery(this).parents('.um-field').find('.um-single-fileinfo a').attr('href');
-		var mode = parent.data('mode');
 
-		var args = {
-			data: {
-				mode: mode,
-				filename: filename,
-				src: src,
-				nonce: um_scripts.nonce
-			},
-			success: function() {
-				parent.find('.um-single-file-preview').hide();
-				parent.find('.um-btn-auto-width').html( parent.data('upload-label') );
-				parent.find('input[type=hidden]').val( 'empty_file' );
-			}
-		};
-
-		if ( mode !== 'register' ) {
-			args.data.user_id = jQuery(this).parents('form' ).find( '#user_id' ).val();
+		let isModal = false;
+		if ( jQuery(this).parents('.um-modal-body').length > 0 ) {
+			isModal = true;
 		}
 
-		wp.ajax.send( 'um_remove_file', args );
+		let nonce = jQuery(this).data('nonce');
 
-		return false;
+		let parent, mode, src, args;
+
+		if ( ! isModal ) {
+			parent = jQuery(this).parents('.um-field');
+			src    = parent.find('.um-single-fileinfo a').attr('href');
+			mode   = parent.data('mode');
+
+			let filename = parent.find( 'input[type="hidden"]#' + parent.data('key') + '-' + jQuery(this).parents('form').find('input[type="hidden"][name="form_id"]').val() ).val();
+
+			args = {
+				data: {
+					mode: mode,
+					filename: filename,
+					src: src,
+					key: parent.data('key'),
+					_wpnonce: nonce
+				},
+				success: function() {
+					parent.find('.um-single-file-preview').hide();
+					parent.find('.um-btn-auto-width').html( parent.data('upload-label') );
+					parent.find('input[type=hidden]').val( 'empty_file' );
+				}
+			};
+
+			if ( mode !== 'register' ) {
+				args.data.user_id = jQuery(this).parents('form' ).find( '#user_id' ).val();
+			}
+		} else {
+			parent = jQuery(this).parents('.um-modal-body');
+			src    = parent.find('.um-single-fileinfo a').attr('href');
+			mode   = parent.find('.um-single-file-upload').data('set_mode');
+
+			args = {
+				data: {
+					src: src,
+					mode: mode,
+					key: parent.find('.um-single-file-upload').data('key'),
+					_wpnonce: nonce
+				},
+				success: function() {
+					parent.find('.um-single-file-preview').hide();
+					parent.find('.ajax-upload-dragdrop').show();
+					parent.find('.um-modal-btn.um-finish-upload').addClass('disabled');
+					um_modal_responsive();
+				}
+			};
+		}
+		wp.ajax.send( 'um_remove_file', args );
 	});
 
+	// @todo deprecate
 	jQuery(document).on('click', '.um-field-group-head:not(.disabled)', function() {
 		var field = jQuery(this).parents('.um-field-group');
 		var limit = field.data('max_entries');
@@ -348,7 +317,7 @@ jQuery(document).ready(function() {
 
 		}
 	});
-
+	// @todo deprecate
 	jQuery(document).on('click', '.um-field-group-cancel', function( e ) {
 		e.preventDefault();
 		var field = jQuery(this).parents('.um-field-group');
@@ -380,6 +349,7 @@ jQuery(document).ready(function() {
 		var next_page = obj.data('page')*1 + 1;
 
 		var hook = obj.data('hook');
+		let nonce = obj.data('nonce');
 
 		if ( 'um_load_posts' === hook ) {
 
@@ -390,7 +360,7 @@ jQuery(document).ready(function() {
 					action: 'um_ajax_paginate_posts',
 					author: jQuery(this).data('author'),
 					page:   next_page,
-					nonce: um_scripts.nonce
+					_wpnonce: nonce
 				},
 				complete: function() {
 					parent.removeClass( 'loading' );
@@ -413,7 +383,7 @@ jQuery(document).ready(function() {
 					action: 'um_ajax_paginate_comments',
 					user_id: jQuery(this).data('user_id'),
 					page: next_page,
-					nonce: um_scripts.nonce
+					_wpnonce: nonce
 				},
 				complete: function() {
 					parent.removeClass( 'loading' );
@@ -429,7 +399,8 @@ jQuery(document).ready(function() {
 			});
 		} else {
 			var args = jQuery(this).data('args');
-			var container = jQuery(this).parents('.um').find('.um-ajax-items');
+			var user_id = jQuery(this).data('user_id');
+			var container = jQuery(this).parents('.um.um-profile.um-viewing').find('.um-ajax-items');
 
 			jQuery.ajax({
 				url: wp.ajax.settings.url,
@@ -437,8 +408,9 @@ jQuery(document).ready(function() {
 				data: {
 					action: 'um_ajax_paginate',
 					hook: hook,
+					user_id: user_id,
 					args: args,
-					nonce: um_scripts.nonce
+					_wpnonce: nonce
 				},
 				complete: function() {
 					parent.removeClass( 'loading' );
@@ -451,88 +423,63 @@ jQuery(document).ready(function() {
 		}
 	});
 
-
-	jQuery(document).on('click', '.um-ajax-action', function( e ) {
+	jQuery( document.body ).on('click', '#um-search-button', function(e) {
 		e.preventDefault();
-		var hook = jQuery(this).data('hook');
-		var user_id = jQuery(this).data('user_id');
-		var arguments = jQuery(this).data('arguments');
 
-		if ( jQuery(this).data('js-remove') ){
-			jQuery(this).parents('.'+jQuery(this).data('js-remove')).fadeOut('fast');
+		let $btn = jQuery(this);
+		if ( $btn.hasClass( 'um-disabled' ) ) {
+			return;
 		}
 
-		jQuery.ajax({
-			url: wp.ajax.settings.url,
-			type: 'post',
+		let $form = $btn.parents('.um-search-form');
+		let search = $form.find('.um-search-field').val();
+		let nonce = $form.data('nonce');
+
+		$btn.addClass('um-disabled');
+		wp.ajax.send( 'um_search_widget_request', {
 			data: {
-				action: 'um_muted_action',
-				hook: hook,
-				user_id: user_id,
-				arguments: arguments,
-				nonce: um_scripts.nonce
+				search: search,
+				_wpnonce: nonce
 			},
-			success: function(data){
-
+			success: function(response) {
+				$btn.removeClass('um-disabled');
+				window.location = response.url;
+			},
+			error: function(e) {
+				console.log(e);
+				$btn.removeClass('um-disabled');
 			}
 		});
-		return false;
-	});
-
-	jQuery( document.body ).on('click', '#um-search-button', function() {
-		var action = jQuery(this).parents('.um-search-form').data('members_page');
-
-		var search_keys = [];
-		jQuery(this).parents('.um-search-form').find('input[name="um-search-keys[]"]').each( function() {
-			search_keys.push( jQuery(this).val() );
-		});
-
-		var search = jQuery(this).parents('.um-search-form').find('.um-search-field').val();
-
-		var url;
-		if ( search === '' ) {
-			url = action;
-		} else {
-			var query = '?';
-			for ( var i = 0; i < search_keys.length; i++ ) {
-				query += search_keys[i] + '=' + search;
-				if ( i !== search_keys.length - 1 ) {
-					query += '&';
-				}
-			}
-
-			url = action + query;
-		}
-		window.location = url;
 	});
 
 	//make search on Enter click
 	jQuery( document.body ).on( 'keypress', '.um-search-field', function(e) {
 		if ( e.which === 13 ) {
-			var action = jQuery(this).parents('.um-search-form').data('members_page');
+			let $field = jQuery(this);
+			let $form = $field.parents('.um-search-form');
 
-			var search_keys = [];
-			jQuery(this).parents('.um-search-form').find('input[name="um-search-keys[]"]').each( function() {
-				search_keys.push( jQuery(this).val() );
-			});
-
-			var search = jQuery(this).val();
-
-			var url;
-			if ( search === '' ) {
-				url = action;
-			} else {
-				var query = '?';
-				for ( var i = 0; i < search_keys.length; i++ ) {
-					query += search_keys[i] + '=' + search;
-					if ( i !== search_keys.length - 1 ) {
-						query += '&';
-					}
-				}
-
-				url = action + query;
+			let $btn = $form.find('#um-search-button');
+			if ( $btn.hasClass( 'um-disabled' ) ) {
+				return;
 			}
-			window.location = url;
+			let search = $field.val();
+			let nonce = $form.data('nonce');
+
+			$btn.addClass('um-disabled');
+			wp.ajax.send( 'um_search_widget_request', {
+				data: {
+					search: search,
+					_wpnonce: nonce
+				},
+				success: function(response) {
+					$btn.removeClass('um-disabled');
+					window.location = response.url;
+				},
+				error: function(e) {
+					console.log(e);
+					$btn.removeClass('um-disabled');
+				}
+			});
 		}
 	});
 
@@ -553,6 +500,7 @@ jQuery(document).ready(function() {
 
 		var me = jQuery(this);
 		var parent_option = me.data('um-parent');
+		let parent_nonce = me.data('parent-nonce');
 		var um_ajax_source = me.data('um-ajax-source');
 
 		me.attr('data-um-init-field', true );
@@ -593,7 +541,7 @@ jQuery(document).ready(function() {
 						child_name: me.attr('name'),
 						members_directory: me.attr('data-member-directory'),
 						form_id: form_id,
-						nonce: um_scripts.nonce
+						_wpnonce: parent_nonce
 					},
 					success: function( data ) {
 						if ( data.status === 'success' && arr_key !== '' ) {
@@ -658,11 +606,22 @@ jQuery(document).ready(function() {
 		});
 
 		me.select2('destroy');
-		me.select2({
-			data: arr_items,
-			allowClear: true,
-			minimumResultsForSearch: 10
-		});
+		if ( me.hasClass( 'um-s1' ) ) {
+			me.select2({
+				data: arr_items,
+				allowClear: true,
+				dropdownParent: me.parent()
+			});
+		} else if ( me.hasClass( 'um-s2' ) ) {
+			me.select2({
+				data: arr_items,
+				allowClear: true,
+				minimumResultsForSearch: 10,
+				dropdownParent: me.parent()
+			});
+		}
+
+
 
 		if ( data.post.members_directory === 'yes' ) {
 			me.find('option').each( function() {
@@ -726,3 +685,12 @@ jQuery(document).ready(function() {
 		}
 	});
 });
+
+// Makes the honeypot.
+jQuery( window ).on( 'load', function() {
+	let $honeypotField = jQuery('input[name="um_request"]');
+	if ( $honeypotField.length ) {
+		$honeypotField.val('');
+	}
+});
+

@@ -1,6 +1,10 @@
 <?php
 namespace um\core;
 
+use Exception;
+use WP_Post;
+use WP_User_Query;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -42,6 +46,11 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 		 */
 		var $filter_fields = array();
 
+		/**
+		 * @var array
+		 */
+		public $searching_fields = array();
+
 
 		/**
 		 * @var array
@@ -58,8 +67,12 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 
 		var $filter_types = array();
 
-
-		var $core_search_fields = array(
+		/**
+		 * Fields used for searching from wp_users table.
+		 *
+		 * @var string[]
+		 */
+		public static $core_search_fields = array(
 			'user_login',
 			'user_url',
 			'display_name',
@@ -67,6 +80,19 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 			'user_nicename',
 		);
 
+		/**
+		 * Fields used for sorting from wp_users table.
+		 *
+		 * @var string[]
+		 */
+		var $core_users_fields = array(
+			'user_login',
+			'user_url',
+			'display_name',
+			'user_email',
+			'user_nicename',
+			'user_registered',
+		);
 
 		/**
 		 * @var
@@ -98,14 +124,108 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 		public function __construct() {
 			add_filter( 'init', array( &$this, 'init_variables' ) );
 
+			add_action( 'wp_insert_post', array( &$this, 'set_token' ), 10, 3 );
 			add_action( 'template_redirect', array( &$this, 'access_members' ), 555 );
 		}
 
 		/**
+		 * Set member directory token as soon as it's created.
+		 *
+		 * @param int     $post_ID
+		 * @param WP_Post $post
+		 * @param bool    $update
+		 *
+		 * @return void
+		 */
+		public function set_token( $post_ID, $post, $update ) {
+			if ( 'um_directory' === $post->post_type && ! $update ) {
+				$this->set_directory_hash( $post_ID );
+			}
+		}
+
+		/**
+		 * Check if the user can view the member directory.
+		 *
+		 * @param int      $directory_id
+		 * @param int|null $user_id
+		 *
+		 * @return bool
+		 */
+		public function can_view_directory( $directory_id, $user_id = null ) {
+			if ( is_null( $user_id ) && is_user_logged_in() ) {
+				$user_id = get_current_user_id();
+			}
+
+			$can_view = false;
+			$privacy  = get_post_meta( $directory_id, '_um_privacy', true );
+			if ( '' === $privacy ) {
+				$can_view = true;
+			} else {
+				$privacy = absint( $privacy );
+
+				switch ( $privacy ) {
+					case 0:
+						$can_view = true;
+						break;
+					case 1:
+						if ( ! is_user_logged_in() ) {
+							$can_view = true;
+						}
+						break;
+					case 2:
+						if ( is_user_logged_in() ) {
+							$can_view = true;
+						}
+						break;
+					case 3:
+						if ( is_user_logged_in() ) {
+							$privacy_roles = get_post_meta( $directory_id, '_um_privacy_roles', true );
+							$privacy_roles = ! empty( $privacy_roles ) && is_array( $privacy_roles ) ? $privacy_roles : array();
+
+							$current_user_roles = um_user( 'roles' );
+							if ( ! empty( $current_user_roles ) && count( array_intersect( $current_user_roles, $privacy_roles ) ) > 0 ) {
+								$can_view = true;
+							}
+						}
+						break;
+				}
+			}
+
+			return apply_filters( 'um_directory_user_can_view', $can_view, $directory_id, $user_id );
+		}
+
+		/**
 		 * Get the WordPress core searching fields in wp_users query.
+		 *
+		 * @since 2.6.10
+		 * @version 2.10.2
+		 * @param array|null  $qv     WP_User_Query variables.
+		 * @param string|null $search Search line value.
 		 * @return array
 		 */
-		private function get_core_search_fields() {
+		protected function get_core_search_fields( $qv = null, $search = null ) {
+			$search_columns = array();
+			if ( ! is_null( $qv ) && ! empty( $search ) ) {
+				// WordPress native code from wp-includes/class-wp-user-query.php is below in this condition.
+				if ( $qv['search_columns'] ) {
+					$search_columns = array_intersect( $qv['search_columns'], array( 'ID', 'user_login', 'user_email', 'user_url', 'user_nicename', 'display_name' ) );
+				}
+				if ( ! $search_columns ) {
+					if ( str_contains( $search, '@' ) ) {
+						$search_columns = array( 'user_email' );
+					} elseif ( is_numeric( $search ) ) {
+						$search_columns = array( 'user_login', 'ID' );
+					} elseif ( preg_match( '|^https?://|', $search ) && ! ( is_multisite() && wp_is_large_network( 'users' ) ) ) {
+						$search_columns = array( 'user_url' );
+					} else {
+						$search_columns = array( 'user_login', 'user_url', 'user_email', 'user_nicename', 'display_name' );
+					}
+				}
+				/** This filter is documented in wp-includes/class-wp-user-query.php */
+				$search_columns = apply_filters( 'user_search_columns', $search_columns, $search, $this );
+			} else {
+				$search_columns = self::$core_search_fields;
+			}
 			/**
 			 * Filters the WordPress core searching fields in wp_users query for UM Member directory query.
 			 *
@@ -125,7 +245,7 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 			 * }
 			 * add_filter( 'um_member_directory_core_search_fields', 'my_um_member_directory_core_search_fields' );
 			 */
-			return apply_filters( 'um_member_directory_core_search_fields', $this->core_search_fields );
+			return apply_filters( 'um_member_directory_core_search_fields', $search_columns );
 		}
 
 		/**
@@ -142,38 +262,117 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 			return $default;
 		}
 
-
 		/**
-		 * Getting member directory post ID via hash
+		 * Getting member directory post ID via hash.
 		 * Hash is unique attr, which we use visible at frontend
 		 *
 		 * @param string $hash
 		 *
 		 * @return bool|int
 		 */
-		function get_directory_by_hash( $hash ) {
+		public function get_directory_by_hash( $hash ) {
 			global $wpdb;
 
-			$directory_id = $wpdb->get_var( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE SUBSTRING( MD5( ID ), 11, 5 ) = %s", $hash ) );
-
+			$directory_id = $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT post_id
+					FROM {$wpdb->postmeta} pm
+					LEFT JOIN {$wpdb->posts} p ON pm.post_id = p.ID
+					WHERE p.post_type = 'um_directory' AND
+						  p.post_status = 'publish' AND
+						  pm.meta_key = '_um_directory_token' AND
+						  pm.meta_value = %s
+					LIMIT 1",
+					$hash
+				)
+			);
 			if ( empty( $directory_id ) ) {
-				return false;
+				// Fallback, use old value.
+				$directory_id = $wpdb->get_var(
+					$wpdb->prepare(
+						"SELECT ID
+						FROM {$wpdb->posts}
+						WHERE SUBSTRING( MD5( ID ), 11, 5 ) = %s AND
+							  post_type='um_directory' AND
+							  post_status = 'publish'",
+						$hash
+					)
+				);
+				if ( empty( $directory_id ) ) {
+					return false;
+				}
 			}
 
 			return (int) $directory_id;
 		}
 
+		/**
+		 * Generate a secure random token for each directory
+		 *
+		 * @param int $id
+		 *
+		 * @return false|string
+		 */
+		public function set_directory_hash( $id ) {
+			$unique_hash = wp_generate_password( 5, false );
+			$result      = update_post_meta( $id, '_um_directory_token', $unique_hash );
+			if ( false === $result ) {
+				return false;
+			}
+			return $unique_hash;
+		}
 
 		/**
 		 * @param $id
 		 *
 		 * @return bool|string
 		 */
-		function get_directory_hash( $id ) {
-			$hash = substr( md5( $id ), 10, 5 );
+		public function get_directory_hash( $id ) {
+			$hash = get_post_meta( $id, '_um_directory_token', true );
+			if ( '' === $hash ) {
+				// Set the hash if empty.
+				$hash = $this->set_directory_hash( $id );
+			}
+			if ( empty( $hash ) ) {
+				// Fallback, use old value.
+				$hash = substr( md5( $id ), 10, 5 );
+			}
 			return $hash;
 		}
 
+		/**
+		 * Generate a secure random token for each user card
+		 *
+		 * @param int $id
+		 *
+		 * @return false|string
+		 */
+		public function set_user_hash( $id ) {
+			$unique_hash = wp_generate_password( 5, false );
+			$result      = update_user_meta( $id, '_um_card_anchor_token', $unique_hash );
+			if ( false === $result ) {
+				return false;
+			}
+			return $unique_hash;
+		}
+
+		/**
+		 * @param $id
+		 *
+		 * @return bool|string
+		 */
+		public function get_user_hash( $id ) {
+			$hash = get_user_meta( $id, '_um_card_anchor_token', true );
+			if ( '' === $hash ) {
+				// Set the hash if empty.
+				$hash = $this->set_user_hash( $id );
+			}
+			if ( empty( $hash ) ) {
+				// Fallback, use old value.
+				$hash = substr( md5( $id ), 10, 5 );
+			}
+			return $hash;
+		}
 
 		/**
 		 * Get view Type template
@@ -215,8 +414,8 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 		 * can be disabled by "Enable Members Directory" option
 		 *
 		 */
-		function access_members() {
-			if ( UM()->options()->get( 'members_page' ) == 0 && um_is_core_page( 'members' ) ) {
+		public function access_members() {
+			if ( um_is_predefined_page( 'members' ) && ! UM()->options()->get( 'members_page' ) ) {
 				um_redirect_home();
 			}
 		}
@@ -230,97 +429,107 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 		 * @return array
 		 */
 		public function before_save_data( $value, $key, $post_id ) {
-
 			$post = get_post( $post_id );
 
-			if ( 'um_directory' === $post->post_type ) {
+			if ( 'um_directory' !== $post->post_type ) {
+				return $value;
+			}
 
-				if ( ! empty( $value ) && in_array( $key, array( '_um_view_types', '_um_roles', '_um_roles_can_search', '_um_roles_can_filter' ), true ) ) {
-					$value = array_keys( $value );
-				} elseif ( '_um_search_filters' === $key ) {
-					$temp_value = array();
+			if ( ! empty( $value ) && in_array( $key, array( '_um_view_types', '_um_roles', '_um_roles_can_search', '_um_roles_can_filter' ), true ) ) {
+				$value = array_keys( $value );
+			} elseif ( '_um_search_filters' === $key ) {
+				$temp_value = array();
 
-					if ( ! empty( $value ) ) {
-						foreach ( $value as $k ) {
-							$filter_type = $this->filter_types[ $k ];
-							if ( ! empty( $filter_type ) ) {
-								if ( 'slider' === $filter_type ) {
-									if ( ! empty( $_POST[ $k ] ) ) {
-										if ( count( $_POST[ $k ] ) > 1 ) {
-											$temp_value[ $k ] = array_map( 'intval', $_POST[ $k ] );
-										} else {
-											$temp_value[ $k ] = (int) $_POST[ $k ];
-										}
+				// phpcs:disable WordPress.Security.NonceVerification -- already verified here
+				if ( ! empty( $value ) ) {
+					foreach ( $value as $k ) {
+						$filter_type = $this->filter_types[ $k ];
+						if ( ! empty( $filter_type ) ) {
+							if ( 'slider' === $filter_type ) {
+								if ( ! empty( $_POST[ $k ] ) ) {
+									if ( count( $_POST[ $k ] ) > 1 ) {
+										$temp_value[ $k ] = array_map( 'intval', $_POST[ $k ] );
+									} else {
+										$temp_value[ $k ] = (int) $_POST[ $k ];
 									}
-								} elseif ( 'timepicker' === $filter_type || 'datepicker' === $filter_type ) {
-									if ( ! empty( $_POST[ $k . '_from' ] ) && ! empty( $_POST[ $k . '_to' ] ) ) {
-										$temp_value[ $k ] = array(
-											sanitize_text_field( $_POST[ $k . '_from' ] ),
-											sanitize_text_field( $_POST[ $k . '_to' ] ),
-										);
+								}
+							} elseif ( 'datepicker' === $filter_type ) {
+								if ( ! empty( $_POST[ $k . '_from' ] ) ) {
+									$temp_value[ $k ][0] = sanitize_text_field( $_POST[ $k . '_from' ] );
+								}
+								if ( ! empty( $_POST[ $k . '_to' ] ) ) {
+									$temp_value[ $k ][1] = sanitize_text_field( $_POST[ $k . '_to' ] );
+								}
+							} elseif ( 'timepicker' === $filter_type ) {
+								if ( ! empty( $_POST[ $k . '_from' ] ) ) {
+									$temp_value[ $k ][0] = sanitize_text_field( $_POST[ $k . '_from' ] );
+								}
+								if ( ! empty( $_POST[ $k . '_to' ] ) ) {
+									$temp_value[ $k ][1] = sanitize_text_field( $_POST[ $k . '_to' ] );
+								}
+							} elseif ( 'select' === $filter_type ) {
+								if ( ! empty( $_POST[ $k ] ) ) {
+									if ( is_array( $_POST[ $k ] ) ) {
+										$temp_value[ $k ] = array_map( 'trim', $_POST[ $k ] );
+									} else {
+										$temp_value[ $k ] = array( trim( $_POST[ $k ] ) );
 									}
-								} elseif ( 'select' === $filter_type ) {
-									if ( ! empty( $_POST[ $k ] ) ) {
-										if ( is_array( $_POST[ $k ] ) ) {
-											$temp_value[ $k ] = array_map( 'trim', $_POST[ $k ] );
-										} else {
-											$temp_value[ $k ] = array( trim( $_POST[ $k ] ) );
-										}
 
-										$temp_value[ $k ] = array_map( 'sanitize_text_field', $temp_value[ $k ] );
-									}
-								} else {
-									if ( ! empty( $_POST[ $k ] ) ) {
-										$temp_value[ $k ] = trim( sanitize_text_field( $_POST[ $k ] ) );
-									}
+									$temp_value[ $k ] = array_map( 'sanitize_text_field', $temp_value[ $k ] );
+								}
+							} else {
+								if ( ! empty( $_POST[ $k ] ) ) {
+									$temp_value[ $k ] = trim( sanitize_text_field( $_POST[ $k ] ) );
 								}
 							}
 						}
 					}
-
-					$value = $temp_value;
-				} elseif ( '_um_sorting_fields' === $key ) {
-					if ( ! empty( $value['other_data'] ) ) {
-						$other_data = $value['other_data'];
-						unset( $value['other_data'] );
-
-						foreach ( $value as $k => &$row ) {
-							if ( ! empty( $other_data[ $k ]['meta_key'] ) ) {
-								$metakey = sanitize_text_field( $other_data[ $k ]['meta_key'] );
-								if ( ! empty( $metakey ) ) {
-									if ( ! empty( $other_data[ $k ]['label'] ) ) {
-										$metalabel = wp_strip_all_tags( $other_data[ $k ]['label'] );
-									}
-									if ( ! empty( $other_data[ $k ]['data_type'] ) ) {
-										$data_type = sanitize_text_field( $other_data[ $k ]['data_type'] );
-									}
-									if ( ! empty( $other_data[ $k ]['order'] ) ) {
-										$order = sanitize_text_field( $other_data[ $k ]['order'] );
-									}
-									$row = array(
-										$metakey => $metakey,
-										'label'  => ! empty( $metalabel ) ? $metalabel : $metakey,
-										'type'   => ! empty( $data_type ) ? $data_type : '',
-										'order'  => ! empty( $order ) ? $order : '',
-									);
-								}
-							}
-						}
-					}
-				} elseif ( '_um_sortby_custom' === $key ) {
-					$value = sanitize_text_field( $value );
-				} elseif ( '_um_sortby_custom_label' === $key ) {
-					$value = wp_strip_all_tags( $value );
-				} elseif ( '_um_sortby_custom_type' === $key ) {
-					$value = sanitize_text_field( $value );
-				} elseif ( '_um_sortby_custom_order' === $key ) {
-					$value = sanitize_text_field( $value );
 				}
+
+				$value = $temp_value;
+
+				// phpcs:enable WordPress.Security.NonceVerification -- already verified here
+			} elseif ( '_um_sorting_fields' === $key ) {
+				if ( ! empty( $value['other_data'] ) ) {
+					$other_data = $value['other_data'];
+					unset( $value['other_data'] );
+
+					foreach ( $value as $k => &$row ) {
+						if ( ! empty( $other_data[ $k ]['meta_key'] ) ) {
+							$metakey = sanitize_text_field( $other_data[ $k ]['meta_key'] );
+							if ( ! empty( $metakey ) ) {
+								if ( ! empty( $other_data[ $k ]['label'] ) ) {
+									$metalabel = wp_strip_all_tags( $other_data[ $k ]['label'] );
+								}
+								if ( ! empty( $other_data[ $k ]['data_type'] ) ) {
+									$data_type = sanitize_text_field( $other_data[ $k ]['data_type'] );
+								}
+								if ( ! empty( $other_data[ $k ]['order'] ) ) {
+									$order = sanitize_text_field( $other_data[ $k ]['order'] );
+								}
+								$row = array(
+									$metakey => $metakey,
+									'label'  => ! empty( $metalabel ) ? $metalabel : $metakey,
+									'type'   => ! empty( $data_type ) ? $data_type : '',
+									'order'  => ! empty( $order ) ? $order : '',
+								);
+							}
+						}
+					}
+					unset( $row );
+				}
+			} elseif ( '_um_sortby_custom' === $key ) {
+				$value = sanitize_text_field( $value );
+			} elseif ( '_um_sortby_custom_label' === $key ) {
+				$value = wp_strip_all_tags( $value );
+			} elseif ( '_um_sortby_custom_type' === $key ) {
+				$value = sanitize_text_field( $value );
+			} elseif ( '_um_sortby_custom_order' === $key ) {
+				$value = sanitize_text_field( $value );
 			}
 
 			return $value;
 		}
-
 
 		/**
 		 *
@@ -364,7 +573,7 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 
 			if ( ! empty( UM()->builtin()->saved_fields ) ) {
 				foreach ( UM()->builtin()->saved_fields as $key => $data ) {
-					if ( $key == '_um_last_login' ) {
+					if ( '_um_last_login' === $key ) {
 						continue;
 					}
 
@@ -408,7 +617,7 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 				'first_name'            => __( 'First Name', 'ultimate-member' ),
 				'last_name'             => __( 'Last Name', 'ultimate-member' ),
 				'nickname'              => __( 'Nickname', 'ultimate-member' ),
-				'secondary_user_email'  => __( 'Secondary E-mail Address', 'ultimate-member' ),
+				'secondary_user_email'  => __( 'Secondary Email Address', 'ultimate-member' ),
 				'description'           => __( 'Biography', 'ultimate-member' ),
 				'phone_number'          => __( 'Phone Number', 'ultimate-member' ),
 				'mobile_number'         => __( 'Mobile Number', 'ultimate-member' ),
@@ -416,10 +625,29 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 
 			$this->filter_supported_fields = apply_filters( 'um_members_directory_custom_field_types_supported_filter', array( 'date', 'time', 'select', 'multiselect', 'radio', 'checkbox', 'rating', 'text', 'textarea', 'number' ) );
 
+			$core_search_keys = $this->get_core_search_fields();
+
+			$this->searching_fields = array();
+			if ( ! empty( UM()->builtin()->all_user_fields() ) ) {
+				foreach ( UM()->builtin()->all_user_fields() as $key => $data ) {
+					if ( in_array( $key, $core_search_keys, true ) ) {
+						if ( isset( $data['title'] ) && in_array( $data['title'], $this->searching_fields, true ) ) {
+							$data['title'] = $data['title'] . ' (' . $key . ')';
+						}
+
+						$title = isset( $data['title'] ) ? $data['title'] : ( isset( $data['label'] ) ? $data['label'] : '' );
+						if ( empty( $title ) ) {
+							continue;
+						}
+
+						$this->searching_fields[ $key ] = $title;
+					}
+				}
+			}
 			if ( ! empty( UM()->builtin()->saved_fields ) ) {
 				foreach ( UM()->builtin()->saved_fields as $key => $data ) {
 
-					if ( $key == '_um_last_login' ) {
+					if ( '_um_last_login' === $key ) {
 						continue;
 					}
 
@@ -441,6 +669,9 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 			$this->filter_fields = apply_filters( 'um_members_directory_filter_fields', $this->filter_fields );
 
 			ksort( $this->filter_fields );
+
+			$this->searching_fields = array_merge( $this->searching_fields, $this->filter_fields );
+			asort( $this->searching_fields );
 
 			$this->filter_types = apply_filters( 'um_members_directory_filter_types', array(
 				'country'               => 'select',
@@ -509,28 +740,27 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 		 *
 		 * @return string $filter
 		 */
-		function show_filter( $filter, $directory_data, $default_value = false, $admin = false ) {
+		public function show_filter( $filter, $directory_data, $default_value = false, $admin = false ) {
 
 			if ( empty( $this->filter_types[ $filter ] ) ) {
 				return '';
 			}
 
-			if ( $default_value === false ) {
+			if ( false === $default_value ) {
 				$default_filters = array();
 				if ( ! empty( $directory_data['search_filters'] ) ) {
-					$default_filters = maybe_unserialize( $directory_data['search_filters'] );
+					$default_filters = um_maybe_unserialize( $directory_data['search_filters'] );
 				}
 
-				if ( ! empty( $default_filters[ $filter ] ) && $this->filter_types[ $filter ] != 'select' ) {
+				if ( ! empty( $default_filters[ $filter ] ) && 'select' !== $this->filter_types[ $filter ] ) {
 					return '';
 				}
 			}
 
 			$field_key = $filter;
-			if ( $filter == 'last_login' ) {
+			if ( 'last_login' === $filter ) {
 				$field_key = '_um_last_login';
-			}
-			if ( $filter == 'role' ) {
+			} elseif ( 'role' === $filter ) {
 				$field_key = 'role_select';
 			}
 
@@ -591,33 +821,34 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 			 */
 			$attrs = apply_filters( 'um_search_fields', $attrs, $field_key, $directory_data['form_id'] );
 
-			$unique_hash = substr( md5( $directory_data['form_id'] ), 10, 5 );
+			$unique_hash = $this->get_directory_hash( $directory_data['form_id'] );
 
 			ob_start();
 
 			switch ( $this->filter_types[ $filter ] ) {
-				default: {
-
+				default:
 					do_action( "um_member_directory_filter_type_{$this->filter_types[ $filter ]}", $filter, $directory_data, $unique_hash, $attrs, $default_value );
-
 					break;
-				}
-				case 'text': {
+
+				case 'text':
 					$label = '';
 					if ( isset( $attrs['label'] ) ) {
 						$label = $attrs['label'];
-					} elseif ( ! isset( $attrs['label'] ) && isset( $attrs['title'] ) ) {
+					} elseif ( isset( $attrs['title'] ) ) {
 						$label = $attrs['title'];
 					}
 
-					$filter_from_url = ! empty( $_GET[ 'filter_' . $filter . '_' . $unique_hash ] ) ? sanitize_text_field( $_GET[ 'filter_' . $filter . '_' . $unique_hash ] ) : $default_value; ?>
-						<input type="text" autocomplete="off" id="<?php echo $filter; ?>" name="<?php echo $filter; ?>"
-						   placeholder="<?php esc_attr_e( stripslashes( $label ), 'ultimate-member' ); ?>"
-								  value="<?php echo esc_attr( $filter_from_url ) ?>" class="um-form-field"
-							   aria-label="<?php esc_attr_e( stripslashes( $label ), 'ultimate-member' ); ?>" />
+					$label = stripslashes( $label );
+
+					$filter_from_url = ! empty( $_GET[ 'filter_' . $filter . '_' . $unique_hash ] ) ? sanitize_text_field( $_GET[ 'filter_' . $filter . '_' . $unique_hash ] ) : $default_value;
+					?>
+					<input type="text" autocomplete="off" id="<?php echo esc_attr( $filter ); ?>" name="<?php echo esc_attr( $filter ); ?>"
+						placeholder="<?php echo esc_attr( $label ); ?>"
+						value="<?php echo esc_attr( $filter_from_url ); ?>" class="um-form-field"
+						aria-label="<?php echo esc_attr( $label ); ?>" />
 					<?php
 					break;
-				}
+
 				case 'select': {
 
 					// getting value from GET line
@@ -641,9 +872,9 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 						$values_array = ( ! empty( $users_roles['avail_roles'] ) && is_array( $users_roles['avail_roles'] ) ) ? array_keys( array_filter( $users_roles['avail_roles'] ) ) : array();
 					}
 
-					if ( ! empty( $values_array ) && in_array( $attrs['type'], array( 'select', 'multiselect', 'checkbox', 'radio' ) ) ) {
+					if ( ! empty( $values_array ) && in_array( $attrs['type'], array( 'select', 'multiselect', 'checkbox', 'radio' ), true ) ) {
 						$values_array = array_map( 'maybe_unserialize', $values_array );
-						$temp_values = array();
+						$temp_values  = array();
 						foreach ( $values_array as $values ) {
 							if ( is_array( $values ) ) {
 								$temp_values = array_merge( $temp_values, $values );
@@ -654,12 +885,12 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 						$values_array = array_unique( $temp_values );
 					}
 
-					if ( $attrs['metakey'] != 'online_status' && empty( $values_array ) ) {
+					if ( 'online_status' !== $attrs['metakey'] && empty( $values_array ) ) {
 						ob_get_clean();
 						return '';
 					}
 
-					if ( isset( $attrs['metakey'] ) && strstr( $attrs['metakey'], 'role_' ) ) {
+					if ( isset( $attrs['metakey'] ) && ( 'role_select' === $attrs['metakey'] || 'role_radio' === $attrs['metakey'] ) ) {
 						$shortcode_roles = get_post_meta( $directory_data['form_id'], '_um_roles', true );
 						$um_roles = UM()->roles()->get_roles( false );
 
@@ -688,6 +919,7 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 
 							$custom_dropdown .= ' data-member-directory="yes"';
 							$custom_dropdown .= ' data-um-parent="' . esc_attr( $attrs['parent_dropdown_relationship'] ) . '"';
+							$custom_dropdown .= ' data-parent-nonce="' . esc_attr( wp_create_nonce( 'um-select-options' . $attrs['parent_dropdown_relationship'] ) ) . '"';
 
 							if ( isset( $_GET[ 'filter_' . $attrs['parent_dropdown_relationship'] . '_' . $unique_hash ] ) ) {
 								$_POST['parent_option_name'] = $attrs['parent_dropdown_relationship'];
@@ -721,7 +953,7 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 
 					$attrs['options'] = apply_filters( 'um_member_directory_filter_select_options', $attrs['options'], $values_array, $attrs );
 
-					if ( empty( $attrs['options'] ) || ! is_array( $attrs['options'] ) ) {
+					if ( ( empty( $attrs['options'] ) || ! is_array( $attrs['options'] ) ) && ! ( ! empty( $attrs['custom_dropdown_options_source'] ) && ! empty( $attrs['parent_dropdown_relationship'] ) ) ) {
 						ob_get_clean();
 						return '';
 					}
@@ -765,7 +997,7 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 
 								$opt = $v;
 
-								if ( strstr( $filter, 'role_' ) || $filter == 'role' ) {
+								if ( 'role_select' === $filter || 'role_radio' === $filter || 'role' === $filter ) {
 									$opt = $k;
 								}
 
@@ -812,37 +1044,48 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 
 					break;
 				}
-				case 'datepicker': {
-
+				case 'datepicker':
 					$range = $this->datepicker_filters_range( $filter );
 
 					$label = ! empty( $attrs['label'] ) ? $attrs['label'] : $attrs['title'];
+					$label = stripslashes( $label );
 
-					if ( $range ) { ?>
+					$default_value_min = '';
+					$default_value_max = '';
+					if ( ! empty( $default_value[0] ) ) {
+						$default_value_min = $default_value[0];
+					}
+					if ( ! empty( $default_value[1] ) ) {
+						$default_value_max = $default_value[1];
+					}
 
-						<input type="text" id="<?php echo $filter; ?>_from" name="<?php echo $filter; ?>_from" class="um-datepicker-filter"
-							   placeholder="<?php esc_attr_e( sprintf( '%s From', stripslashes( $label ) ), 'ultimate-member' ); ?>"
-							   data-filter-label="<?php echo esc_attr( stripslashes( $label ) ); ?>"
-							   data-date_min="<?php echo $range[0] ?>" data-date_max="<?php echo $range[1] ?>"
-							   data-filter_name="<?php echo $filter; ?>" data-range="from" data-value="<?php echo ! empty( $default_value ) ? esc_attr( strtotime( min( $default_value ) ) ) : '' ?>" />
-						<input type="text" id="<?php echo $filter; ?>_to" name="<?php echo $filter; ?>_to" class="um-datepicker-filter"
-							   placeholder="<?php esc_attr_e( sprintf( '%s To', stripslashes( $label ) ), 'ultimate-member' ); ?>"
-							   data-filter-label="<?php echo esc_attr( stripslashes( $label ) ); ?>"
-							   data-date_min="<?php echo $range[0] ?>" data-date_max="<?php echo $range[1] ?>"
-							   data-filter_name="<?php echo $filter; ?>" data-range="to" data-value="<?php echo ! empty( $default_value ) ? esc_attr( strtotime( max( $default_value ) ) ) : '' ?>" />
-
-					<?php }
-
+					if ( $range ) {
+						list( $min, $max ) = $range;
+						?>
+						<input type="text" id="<?php echo esc_attr( $filter ); ?>_from" name="<?php echo esc_attr( $filter ); ?>_from" class="um-datepicker-filter"
+							<?php // translators: %s: Datetime filter label. ?>
+							placeholder="<?php echo esc_attr( sprintf( __( '%s From', 'ultimate-member' ), $label ) ); ?>"
+							data-filter-label="<?php echo esc_attr( $label ); ?>"
+							data-date_min="<?php echo esc_attr( $min ); ?>" data-date_max="<?php echo esc_attr( $max ); ?>"
+							data-filter_name="<?php echo esc_attr( $filter ); ?>" data-range="from" data-value="<?php echo ! empty( $default_value_min ) ? esc_attr( strtotime( $default_value_min ) ) : ''; ?>" />
+						<input type="text" id="<?php echo esc_attr( $filter ); ?>_to" name="<?php echo esc_attr( $filter ); ?>_to" class="um-datepicker-filter"
+							<?php // translators: %s: Datetime filter label. ?>
+							placeholder="<?php echo esc_attr( sprintf( __( '%s To', 'ultimate-member' ), $label ) ); ?>"
+							data-filter-label="<?php echo esc_attr( $label ); ?>"
+							data-date_min="<?php echo esc_attr( $min ); ?>" data-date_max="<?php echo esc_attr( $max ); ?>"
+							data-filter_name="<?php echo esc_attr( $filter ); ?>" data-range="to" data-value="<?php echo ! empty( $default_value_max ) ? esc_attr( strtotime( $default_value_max ) ) : ''; ?>" />
+						<?php
+					}
 					break;
-				}
-				case 'timepicker': {
-
+				case 'timepicker':
 					$range = $this->timepicker_filters_range( $filter );
 
 					$label = ! empty( $attrs['label'] ) ? $attrs['label'] : $attrs['title'];
+					$label = stripslashes( $label );
 
 					switch ( $attrs['format'] ) {
 						case 'g:i a':
+						default:
 							$js_format = 'h:i a';
 							break;
 						case 'g:i A':
@@ -853,25 +1096,35 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 							break;
 					}
 
-					if ( $range ) { ?>
+					$default_value_min = '';
+					$default_value_max = '';
+					if ( ! empty( $default_value[0] ) ) {
+						$default_value_min = $default_value[0];
+					}
+					if ( ! empty( $default_value[1] ) ) {
+						$default_value_max = $default_value[1];
+					}
 
-						<input type="text" id="<?php echo $filter; ?>_from" name="<?php echo $filter; ?>_from" class="um-timepicker-filter"
-							   placeholder="<?php esc_attr_e( sprintf( '%s From', stripslashes( $label ) ), 'ultimate-member' ); ?>"
-							   data-filter-label="<?php echo esc_attr( stripslashes( $label ) ); ?>"
-							   data-min="<?php echo $range[0] ?>" data-max="<?php echo $range[1] ?>"
-							   data-format="<?php echo esc_attr( $js_format ) ?>" data-intervals="<?php echo esc_attr( $attrs['intervals'] ) ?>"
-							   data-filter_name="<?php echo $filter; ?>" data-range="from" />
-						<input type="text" id="<?php echo $filter; ?>_to" name="<?php echo $filter; ?>_to" class="um-timepicker-filter"
-							   placeholder="<?php esc_attr_e( sprintf( '%s To', stripslashes( $label ) ), 'ultimate-member' ); ?>"
-							   data-filter-label="<?php echo esc_attr( stripslashes( $label ) ); ?>"
-							   data-min="<?php echo $range[0] ?>" data-max="<?php echo $range[1] ?>"
-							   data-format="<?php echo esc_attr( $js_format ) ?>" data-intervals="<?php echo esc_attr( $attrs['intervals'] ) ?>"
-							   data-filter_name="<?php echo $filter; ?>" data-range="to" />
-
-					<?php }
+					if ( $range ) {
+						?>
+						<input type="text" id="<?php echo esc_attr( $filter ); ?>_from" name="<?php echo esc_attr( $filter ); ?>_from" class="um-timepicker-filter"
+							<?php // translators: %s: Timepicker filter label. ?>
+							placeholder="<?php echo esc_attr( sprintf( __( '%s From', 'ultimate-member' ), $label ) ); ?>"
+							data-filter-label="<?php echo esc_attr( $label ); ?>"
+							data-min="<?php echo esc_attr( $range[0] ); ?>" data-max="<?php echo esc_attr( $range[1] ); ?>"
+							data-format="<?php echo esc_attr( $js_format ); ?>" data-intervals="<?php echo esc_attr( $attrs['intervals'] ); ?>"
+							data-filter_name="<?php echo esc_attr( $filter ); ?>" data-range="from" data-value="<?php echo ! empty( $default_value_min ) ? esc_attr( $default_value_min ) : ''; ?>" />
+						<input type="text" id="<?php echo esc_attr( $filter ); ?>_to" name="<?php echo esc_attr( $filter ); ?>_to" class="um-timepicker-filter"
+							<?php // translators: %s: Timepicker filter label. ?>
+							placeholder="<?php echo esc_attr( sprintf( __( '%s To', 'ultimate-member' ), $label ) ); ?>"
+							data-filter-label="<?php echo esc_attr( $label ); ?>"
+							data-min="<?php echo esc_attr( $range[0] ); ?>" data-max="<?php echo esc_attr( $range[1] ); ?>"
+							data-format="<?php echo esc_attr( $js_format ); ?>" data-intervals="<?php echo esc_attr( $attrs['intervals'] ); ?>"
+							data-filter_name="<?php echo esc_attr( $filter ); ?>" data-range="to" data-value="<?php echo ! empty( $default_value_max ) ? esc_attr( $default_value_max ) : ''; ?>" />
+						<?php
+					}
 
 					break;
-				}
 			}
 
 			$filter = ob_get_clean();
@@ -891,17 +1144,19 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 			$range = false;
 
 			switch ( $filter ) {
-
-				default: {
-
-					$meta = $wpdb->get_row( $wpdb->prepare(
-						"SELECT MIN( CONVERT( meta_value, DECIMAL ) ) as min_meta,
-						MAX( CONVERT( meta_value, DECIMAL ) ) as max_meta,
-						COUNT( DISTINCT meta_value ) as amount
-						FROM {$wpdb->usermeta}
-						WHERE meta_key = %s",
-						$filter
-					), ARRAY_A );
+				default:
+					$meta = $wpdb->get_row(
+						$wpdb->prepare(
+							"SELECT MIN( CONVERT( meta_value, DECIMAL ) ) as min_meta,
+							MAX( CONVERT( meta_value, DECIMAL ) ) as max_meta,
+							COUNT( DISTINCT meta_value ) as amount
+							FROM {$wpdb->usermeta}
+							WHERE meta_key = %s AND
+								  meta_value != ''",
+							$filter
+						),
+						ARRAY_A
+					);
 
 					if ( isset( $meta['min_meta'] ) && isset( $meta['max_meta'] ) && isset( $meta['amount'] ) && $meta['amount'] > 1 ) {
 						$range = array( (float) $meta['min_meta'], (float) $meta['max_meta'] );
@@ -909,28 +1164,9 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 
 					$range = apply_filters( 'um_member_directory_filter_slider_common', $range, $directory_data, $filter );
 					$range = apply_filters( "um_member_directory_filter_{$filter}_slider", $range, $directory_data );
-
 					break;
-				}
-				case 'birth_date': {
 
-//					$meta = $wpdb->get_col(
-//						"SELECT meta_value
-//						FROM {$wpdb->usermeta}
-//						WHERE meta_key = 'birth_date' AND
-//						      meta_value != ''"
-//					);
-//
-//					if ( empty( $meta ) || count( $meta ) < 2 ) {
-//						$range = false;
-//					} elseif ( is_array( $meta ) ) {
-//						$birth_dates = array_filter( array_map( 'strtotime', $meta ), 'is_numeric' );
-//						sort( $birth_dates );
-//						$min_meta = array_shift( $birth_dates );
-//						$max_meta = array_pop( $birth_dates );
-//						$range = array( $this->borndate( $max_meta ), $this->borndate( $min_meta ) );
-//					}
-
+				case 'birth_date':
 					$meta = $wpdb->get_row(
 						"SELECT MIN( meta_value ) as min_meta,
 						MAX( meta_value ) as max_meta,
@@ -938,82 +1174,86 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 						FROM {$wpdb->usermeta}
 						WHERE meta_key = 'birth_date' AND
 							  meta_value != ''",
-					ARRAY_A );
+						ARRAY_A
+					);
 
 					if ( isset( $meta['min_meta'] ) && isset( $meta['max_meta'] ) && isset( $meta['amount'] ) && $meta['amount'] > 1 ) {
 						$range = array( $this->borndate( strtotime( $meta['max_meta'] ) ), $this->borndate( strtotime( $meta['min_meta'] ) ) );
 					}
-
 					break;
-				}
 
 			}
 
 			return $range;
 		}
 
-
 		/**
-		 * @param $filter
+		 * Get the placeholders array for the slider-type filter.
+		 * Format `array( 'singular-placeholder', 'plural-placeholder' )`.
 		 *
-		 * @return mixed
+		 * @param string $filter
+		 * @param array  $attrs
+		 *
+		 * @return array
 		 */
-		function slider_range_placeholder( $filter, $attrs ) {
+		public function slider_range_placeholder( $filter, $attrs ) {
 			switch ( $filter ) {
-				default: {
-					$label = ! empty( $attrs['label'] ) ? $attrs['label'] : $filter;
-					$label = ucwords( str_replace( array( 'um_', '_' ), array( '', ' ' ), $label ) );
+				default:
+					$label        = ! empty( $attrs['label'] ) ? $attrs['label'] : $filter;
+					$label        = ucwords( str_replace( array( 'um_', '_' ), array( '', ' ' ), $label ) );
 					$placeholders = apply_filters( 'um_member_directory_filter_slider_range_placeholder', false, $filter );
 
 					if ( ! $placeholders ) {
 						switch ( $attrs['type'] ) {
 							default:
 								$placeholders = array(
-									"<strong>$label:</strong>&nbsp;{value}",
-									"<strong>$label:</strong>&nbsp;{min_range} - {max_range}",
+									"$label:&nbsp;{value}",
+									"$label:&nbsp;{min_range} - {max_range}",
 								);
 								break;
 							case 'rating':
 								$placeholders = array(
-									"<strong>$label:</strong>&nbsp;{value}" . __( ' stars', 'ultimate-member' ),
-									"<strong>$label:</strong>&nbsp;{min_range} - {max_range}" . __( ' stars', 'ultimate-member' )
+									"$label:&nbsp;{value}" . __( ' stars', 'ultimate-member' ),
+									"$label:&nbsp;{min_range} - {max_range}" . __( ' stars', 'ultimate-member' ),
 								);
 								break;
 						}
 					}
-
 					break;
-				}
-				case 'birth_date': {
+
+				case 'birth_date':
 					$placeholders = array(
-						__( '<strong>Age:</strong>&nbsp;{value} years old', 'ultimate-member' ),
-						__( '<strong>Age:</strong>&nbsp;{min_range} - {max_range} years old', 'ultimate-member' )
+						__( 'Age:&nbsp;{value} years old', 'ultimate-member' ),
+						__( 'Age:&nbsp;{min_range} - {max_range} years old', 'ultimate-member' ),
 					);
 					break;
-				}
+
 			}
 
 			return $placeholders;
 		}
-
 
 		/**
 		 * @param $filter
 		 *
 		 * @return mixed
 		 */
-		function datepicker_filters_range( $filter ) {
+		public function datepicker_filters_range( $filter ) {
 			global $wpdb;
 
 			switch ( $filter ) {
-
-				default: {
-
+				default:
 					global $wpdb;
-					$meta = $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT meta_value
-						FROM {$wpdb->usermeta}
-						WHERE meta_key = %s
-						ORDER BY meta_value DESC", $filter ) );
+					$meta = $wpdb->get_col(
+						$wpdb->prepare(
+							"SELECT DISTINCT meta_value
+							FROM {$wpdb->usermeta}
+							WHERE meta_key = %s AND
+								  meta_value != ''
+							ORDER BY meta_value DESC",
+							$filter
+						)
+					);
 
 					if ( empty( $meta ) || count( $meta ) === 1 ) {
 						$range = false;
@@ -1024,22 +1264,23 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 					$range = apply_filters( "um_member_directory_filter_{$filter}_datepicker", $range );
 
 					break;
-				}
-				case 'last_login': {
-					$meta = $wpdb->get_col( "SELECT DISTINCT meta_value
+				case 'last_login':
+					$meta = $wpdb->get_row(
+						"SELECT DISTINCT COUNT(*) AS total,
+							MIN(meta_value) AS min,
+							MAX(meta_value) AS max
 						FROM {$wpdb->usermeta}
-						WHERE meta_key='_um_last_login'
-						ORDER BY meta_value DESC" );
-
-					if ( empty( $meta ) || count( $meta ) === 1 ) {
+						WHERE meta_key = '_um_last_login' AND
+							  meta_value != ''",
+						ARRAY_A
+					);
+					if ( empty( $meta['total'] ) || 1 === absint( $meta['total'] ) ) {
 						$range = false;
-					} elseif ( ! empty( $meta ) ) {
-						$range = array( min( $meta ), max( $meta ) );
+					} elseif ( array_key_exists( 'min', $meta ) && array_key_exists( 'max', $meta ) ) {
+						$range = array( strtotime( $meta['min'] ), strtotime( $meta['max'] ) );
 					}
-
 					break;
-				}
-				case 'user_registered': {
+				case 'user_registered':
 					$meta = $wpdb->get_col(
 						"SELECT DISTINCT user_registered
 						FROM {$wpdb->users}
@@ -1053,50 +1294,39 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 					}
 
 					break;
-				}
-
 			}
 
 			return $range;
 		}
-
 
 		/**
 		 * @param $filter
 		 *
 		 * @return mixed
 		 */
-		function timepicker_filters_range( $filter ) {
+		protected function timepicker_filters_range( $filter ) {
+			global $wpdb;
+			$meta = $wpdb->get_col(
+				$wpdb->prepare(
+					"SELECT DISTINCT meta_value
+					FROM {$wpdb->usermeta}
+					WHERE meta_key = %s AND
+						  meta_value != ''
+					ORDER BY meta_value DESC",
+					$filter
+				)
+			);
 
-			switch ( $filter ) {
+			$meta = array_filter( $meta );
 
-				default: {
-
-					global $wpdb;
-					$meta = $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT meta_value
-						FROM {$wpdb->usermeta}
-						WHERE meta_key = %s
-						ORDER BY meta_value DESC", $filter ) );
-
-					$meta = array_filter( $meta );
-
-					if ( empty( $meta ) || count( $meta ) === 1 ) {
-						$range = false;
-					} elseif ( ! empty( $meta ) ) {
-						$range = array( min( $meta ), max( $meta ) );
-					}
-
-
-					$range = apply_filters( "um_member_directory_filter_{$filter}_timepicker", $range );
-
-					break;
-				}
-
+			if ( empty( $meta ) || count( $meta ) === 1 ) {
+				$range = false;
+			} elseif ( ! empty( $meta ) ) {
+				$range = array( min( $meta ), max( $meta ) );
 			}
 
-			return $range;
+			return apply_filters( "um_member_directory_filter_{$filter}_timepicker", $range );
 		}
-
 
 		/**
 		 * @param $borndate
@@ -1122,12 +1352,30 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 			do_action( 'um_member_directory_restrictions_handle_extend' );
 		}
 
+		/**
+		 * Determine if the current user can edit other users
+		 *
+		 * @return bool Returns true if the current user can edit users, false otherwise
+		 */
+		protected function can_edit_users() {
+			if ( is_user_logged_in() ) {
+				$rolename = UM()->roles()->get_priority_user_role( get_current_user_id() );
+				$role     = get_role( $rolename );
+
+				// Don't specify only approved users  when the current user has 'edit_users' capability.
+				if ( current_user_can( 'edit_users' ) || ( ! is_null( $role ) && $role->has_cap( 'edit_users' ) ) ) {
+					return true;
+				}
+			}
+
+			return false;
+		}
 
 		/**
 		 *
 		 */
-		function hide_not_approved() {
-			if ( UM()->roles()->um_user_can( 'can_edit_everyone' )  ) {
+		public function hide_not_approved() {
+			if ( $this->can_edit_users() ) {
 				return;
 			}
 
@@ -1138,7 +1386,6 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 			) ) );
 		}
 
-
 		/**
 		 *
 		 */
@@ -1148,7 +1395,7 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 			}
 
 			$roles = um_user( 'can_view_roles' );
-			$roles = maybe_unserialize( $roles );
+			$roles = um_maybe_unserialize( $roles );
 
 			if ( UM()->roles()->um_user_can( 'can_view_all' ) && empty( $roles ) ) {
 				return;
@@ -1171,7 +1418,7 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 				return;
 			}
 
-			if ( UM()->roles()->um_user_can( 'can_edit_everyone' ) ) {
+			if ( $this->can_edit_users() ) {
 				return;
 			}
 
@@ -1210,9 +1457,9 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 				//since WP4.4 use 'role__in' argument
 				if ( ! empty( $this->query_args['role__in'] ) ) {
 					$this->query_args['role__in'] = is_array( $this->query_args['role__in'] ) ? $this->query_args['role__in'] : array( $this->query_args['role__in'] );
-					$this->query_args['role__in'] = array_intersect( $this->query_args['role__in'], maybe_unserialize( $directory_data['roles'] ) );
+					$this->query_args['role__in'] = array_intersect( $this->query_args['role__in'], um_maybe_unserialize( $directory_data['roles'] ) );
 				} else {
-					$this->query_args['role__in'] = maybe_unserialize( $directory_data['roles'] );
+					$this->query_args['role__in'] = um_maybe_unserialize( $directory_data['roles'] );
 				}
 			}
 		}
@@ -1257,7 +1504,7 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 		 */
 		function show_only_these_users( $directory_data ) {
 			if ( ! empty( $directory_data['show_these_users'] ) ) {
-				$show_these_users = maybe_unserialize( $directory_data['show_these_users'] );
+				$show_these_users = um_maybe_unserialize( $directory_data['show_these_users'] );
 
 				if ( is_array( $show_these_users ) && ! empty( $show_these_users ) ) {
 
@@ -1285,7 +1532,7 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 		 */
 		function exclude_these_users( $directory_data ) {
 			if ( ! empty( $directory_data['exclude_these_users'] ) ) {
-				$exclude_these_users = maybe_unserialize( $directory_data['exclude_these_users'] );
+				$exclude_these_users = um_maybe_unserialize( $directory_data['exclude_these_users'] );
 
 				if ( is_array( $exclude_these_users ) && ! empty( $exclude_these_users ) ) {
 
@@ -1314,7 +1561,7 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 		function pagination_options( $directory_data ) {
 			// number of profiles for mobile
 			$profiles_per_page = $directory_data['profiles_per_page'];
-			if ( UM()->mobile()->isMobile() && isset( $directory_data['profiles_per_page_mobile'] ) ) {
+			if ( wp_is_mobile() && isset( $directory_data['profiles_per_page_mobile'] ) ) {
 				$profiles_per_page = $directory_data['profiles_per_page_mobile'];
 			}
 
@@ -1322,24 +1569,24 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 			$this->query_args['paged'] = ! empty( $_POST['page'] ) ? absint( $_POST['page'] ) : 1;
 		}
 
-
 		/**
 		 * Add sorting attributes for \WP_Users_Query
 		 *
 		 * @param array $directory_data Member Directory options
 		 */
-		function sorting_query( $directory_data ) {
+		public function sorting_query( $directory_data ) {
 			// sort members by
 			$this->query_args['order'] = 'ASC';
+
 			$sortby = ! empty( $_POST['sorting'] ) ? sanitize_text_field( $_POST['sorting'] ) : $directory_data['sortby'];
-			$sortby = ( $sortby == 'other' ) ? $directory_data['sortby_custom'] : $sortby;
+			$sortby = ( 'other' === $sortby ) ? $directory_data['sortby_custom'] : $sortby;
 
 			$custom_sort = array();
 			if ( ! empty( $directory_data['sorting_fields'] ) ) {
-				$sorting_fields = maybe_unserialize( $directory_data['sorting_fields'] );
+				$sorting_fields = um_maybe_unserialize( $directory_data['sorting_fields'] );
 				foreach ( $sorting_fields as $field ) {
 					if ( is_array( $field ) ) {
-						$field_keys = array_keys( $field );
+						$field_keys    = array_keys( $field );
 						$custom_sort[] = $field_keys[0];
 					}
 				}
@@ -1349,7 +1596,7 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 
 			if ( ! empty( UM()->builtin()->saved_fields ) ) {
 				foreach ( UM()->builtin()->saved_fields as $key => $data ) {
-					if ( $key == '_um_last_login' ) {
+					if ( '_um_last_login' === $key ) {
 						continue;
 					}
 
@@ -1392,7 +1639,7 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 					$this->query_args['order'] = 'ASC';
 				}
 
-			} elseif ( in_array( $sortby, array( 'last_name', 'first_name', 'nickname' ) ) ) {
+			} elseif ( in_array( $sortby, array( 'last_name', 'first_name', 'nickname' ), true ) ) {
 
 				$this->query_args['meta_query'] = array_merge( $this->query_args['meta_query'], array( $sortby . '_c' => array(
 					'key'       => $sortby,
@@ -1402,22 +1649,25 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 				$this->query_args['orderby'] = array( $sortby . '_c' => 'ASC' );
 				unset( $this->query_args['order'] );
 
-			} elseif ( $sortby == 'last_login' ) {
-
+			} elseif ( 'last_login' === $sortby ) {
 				$this->query_args['orderby'] = array( 'um_last_login' => 'DESC' );
+				// Please use custom meta table for better results and sorting. Here we only hide the users without visible last login date.
 				$this->query_args['meta_query'][] = array(
-					'relation' => 'OR',
+					'relation'      => 'OR',
 					array(
-						'key'   => '_um_last_login',
-						'compare'   => 'EXISTS',
+						'key'     => '_um_last_login',
+						'compare' => 'EXISTS',
+						'type'    => 'DATETIME',
 					),
 					'um_last_login' => array(
-						'key'   => '_um_last_login',
-						'compare'   => 'NOT EXISTS',
+						'key'     => '_um_last_login',
+						'compare' => 'NOT EXISTS',
+						'type'    => 'DATETIME',
 					),
 				);
 				unset( $this->query_args['order'] );
 
+				add_filter( 'pre_user_query', array( &$this, 'sortby_last_login' ) );
 			} elseif ( $sortby == 'last_first_name' ) {
 
 				$this->query_args['meta_query'][] = array(
@@ -1434,7 +1684,7 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 				$this->query_args['orderby'] = array( 'last_name_c' => 'ASC', 'first_name_c' => 'ASC' );
 				unset( $this->query_args['order'] );
 
-			} elseif ( count( $numeric_sorting_keys ) && in_array( $sortby, $numeric_sorting_keys ) ) {
+			} elseif ( count( $numeric_sorting_keys ) && in_array( $sortby, $numeric_sorting_keys, true ) ) {
 
 				$order = 'DESC';
 				if ( strstr( $sortby, '_desc' ) ) {
@@ -1466,18 +1716,23 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 					)
 				);
 
-				$this->query_args['orderby'] = array( $sortby . '_ns' => $order, 'user_registered' => 'DESC' );
+				$this->query_args['orderby'] = array(
+					$sortby . '_ns'   => $order,
+					'user_registered' => 'DESC',
+				);
 				unset( $this->query_args['order'] );
 
-			} elseif ( ( ! empty( $directory_data['sortby_custom'] ) && $sortby == $directory_data['sortby_custom'] ) || in_array( $sortby, $custom_sort ) ) {
+			} elseif ( ( ! empty( $directory_data['sortby_custom'] ) && $sortby === $directory_data['sortby_custom'] ) || in_array( $sortby, $custom_sort, true ) ) {
 				$custom_sort_order = ! empty( $directory_data['sortby_custom_order'] ) ? $directory_data['sortby_custom_order'] : 'ASC';
 
 				$meta_query       = new \WP_Meta_Query();
 				$custom_sort_type = ! empty( $directory_data['sortby_custom_type'] ) ? $meta_query->get_cast_for_type( $directory_data['sortby_custom_type'] ) : 'CHAR';
+
 				if ( ! empty( $directory_data['sorting_fields'] ) ) {
 					// phpcs:ignore WordPress.Security.NonceVerification -- already verified here
 					$sorting        = sanitize_text_field( $_POST['sorting'] );
-					$sorting_fields = maybe_serialize( $directory_data['sorting_fields'] );
+					$sorting_fields = um_maybe_unserialize( $directory_data['sorting_fields'] );
+
 					if ( ! empty( $sorting_fields ) && is_array( $sorting_fields ) ) {
 						foreach ( $sorting_fields as $field ) {
 							if ( isset( $field[ $sorting ] ) ) {
@@ -1534,12 +1789,12 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 
 				if ( strstr( $sortby, '_desc' ) ) {
 					$sortby = str_replace( '_desc', '', $sortby );
-					$order = 'DESC';
+					$order  = 'DESC';
 				}
 
 				if ( strstr( $sortby, '_asc' ) ) {
 					$sortby = str_replace( '_asc', '', $sortby );
-					$order = 'ASC';
+					$order  = 'ASC';
 				}
 
 				$this->query_args['orderby'] = $sortby;
@@ -1549,7 +1804,6 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 
 				add_filter( 'pre_user_query', array( &$this, 'sortby_randomly' ), 10, 1 );
 			}
-
 
 			/**
 			 * UM hook
@@ -1614,6 +1868,24 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 			return $query;
 		}
 
+
+		/**
+		 * Sorting by last login
+		 *
+		 * @param object $query
+		 *
+		 * @return mixed
+		 */
+		public function sortby_last_login( $query ) {
+			if ( array_key_exists( 'um_last_login', $query->query_vars['orderby'] ) ) {
+				global $wpdb;
+				$query->query_from   .= " LEFT JOIN {$wpdb->prefix}usermeta AS umm_sort ON ( umm_sort.user_id = {$wpdb->prefix}users.ID AND umm_sort.meta_key = '_um_last_login' ) ";
+				$query->query_from   .= " LEFT JOIN {$wpdb->prefix}usermeta AS umm_show_login ON ( umm_show_login.user_id = {$wpdb->prefix}users.ID AND umm_show_login.meta_key = 'um_show_last_login' ) ";
+				$query->query_orderby = " ORDER BY CASE ISNULL(NULLIF(umm_show_login.meta_value,'a:1:{i:0;s:3:\"yes\";}')) WHEN 0 THEN '1970-01-01 00:00:00' ELSE CAST( umm_sort.meta_value AS DATETIME ) END DESC ";
+			}
+			return $query;
+		}
+
 		/**
 		 * Prepare the search line. Avoid the using mySQL statement.
 		 *
@@ -1627,22 +1899,6 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 			if ( empty( $search ) ) {
 				return '';
 			}
-
-			// Make the search line empty if it contains the mySQL query statements.
-			$regexp_map = array(
-				'/select(.*?)from/im',
-				'/update(.*?)set/im',
-				'/delete(.*?)from/im',
-			);
-
-			foreach ( $regexp_map as $regexp ) {
-				preg_match( $regexp, $search, $matches );
-				if ( ! empty( $matches ) ) {
-					$search = '';
-					break;
-				}
-			}
-
 			return $search;
 		}
 
@@ -1650,30 +1906,17 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 		 * Handle general search line request
 		 */
 		public function general_search() {
-			//general search
+			// General search
 			if ( ! empty( $_POST['search'] ) ) {
 				// complex using with change_meta_sql function
 				$search = $this->prepare_search( $_POST['search'] );
 				if ( ! empty( $search ) ) {
-					$meta_query = array(
-						'relation' => 'OR',
-						array(
-							'value'   => $search,
-							'compare' => '=',
-						),
-						array(
-							'value'   => $search,
-							'compare' => 'LIKE',
-						),
-						array(
-							'value'   => serialize( (string) $search ),
-							'compare' => 'LIKE',
-						),
-					);
-
+					$meta_query = array();
 					$meta_query = apply_filters( 'um_member_directory_general_search_meta_query', $meta_query, $search );
 
-					$this->query_args['meta_query'][] = $meta_query;
+					if ( ! empty( $meta_query ) ) {
+						$this->query_args['meta_query'][] = $meta_query;
+					}
 
 					$this->is_search = true;
 				}
@@ -1681,101 +1924,14 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 		}
 
 		/**
-		 * Change mySQL meta query join attribute
-		 * for search only by UM user meta fields and WP core fields in WP Users table
-		 *
-		 * @param array $sql Array containing the query's JOIN and WHERE clauses.
-		 * @param $queries
-		 * @param $type
-		 * @param $primary_table
-		 * @param $primary_id_column
-		 * @param \WP_User_Query $context
-		 *
-		 * @return array
-		 */
-		public function change_meta_sql( $sql, $queries, $type, $primary_table, $primary_id_column, $context ) {
-			if ( ! empty( $_POST['search'] ) ) {
-				$search = $this->prepare_search( $_POST['search'] );
-				if ( ! empty( $search ) ) {
-					global $wpdb;
-
-					$meta_value  = '%' . $wpdb->esc_like( $search ) . '%';
-					$search_meta = $wpdb->prepare( '%s', $meta_value );
-
-					preg_match( '~(?<=\{)(.*?)(?=\})~', $search_meta, $matches, PREG_OFFSET_CAPTURE, 0 );
-
-					// workaround for standard mySQL hashes which are used by $wpdb->prepare instead of the %symbol
-					// sometimes it breaks error for strings like that wp_postmeta.meta_value LIKE '{12f209b48a89eeab33424902879d05d503f251ca8812dde03b59484a2991dc74}AMS{12f209b48a89eeab33424902879d05d503f251ca8812dde03b59484a2991dc74}'
-					// {12f209b48a89eeab33424902879d05d503f251ca8812dde03b59484a2991dc74} isn't applied by the `preg_replace()` below
-					if ( $matches[0][0] ) {
-						$search_meta  = str_replace( '{' . $matches[0][0] . '}', '#%&', $search_meta );
-						$sql['where'] = str_replace( '{' . $matches[0][0] . '}', '#%&', $sql['where'] );
-					}
-
-					// str_replace( '/', '\/', wp_slash( $search_meta ) ) means that we add backslashes to special symbols + add backslash to slash(/) symbol for proper regular pattern.
-					preg_match(
-						'/^(.*).meta_value LIKE ' . str_replace( '/', '\/', wp_slash( $search_meta ) ) . '[^\)]/im',
-						$sql['where'],
-						$join_matches
-					);
-
-					$sql['where'] = str_replace( '#%&', '{' . $matches[0][0] . '}', $sql['where'] );
-
-					if ( isset( $join_matches[1] ) ) {
-						$meta_join_for_search = trim( $join_matches[1] );
-
-						// skip private invisible fields
-						$custom_fields = array();
-						foreach ( array_keys( UM()->builtin()->all_user_fields ) as $field_key ) {
-							if ( empty( $field_key ) ) {
-								continue;
-							}
-
-							$data = UM()->fields()->get_field( $field_key );
-							if ( ! um_can_view_field( $data ) ) {
-								continue;
-							}
-
-							$custom_fields[] = $field_key;
-						}
-
-						$custom_fields = apply_filters( 'um_general_search_custom_fields', $custom_fields );
-
-						if ( ! empty( $custom_fields ) ) {
-							$sql['join'] = preg_replace(
-								'/(' . $meta_join_for_search . ' ON \( ' . $wpdb->users . '\.ID = ' . $meta_join_for_search . '\.user_id )(\))/im',
-								"$1 AND " . $meta_join_for_search . ".meta_key IN( '" . implode( "','", $custom_fields ) . "' ) $2",
-								$sql['join']
-							);
-						}
-					}
-
-					// Add OR instead AND to search in WP core fields user_email, user_login, user_display_name
-					$search_where = $context->get_search_sql( $search, $this->get_core_search_fields(), 'both' );
-
-					$search_where = preg_replace( '/ AND \((.*?)\)/im', "$1 OR", $search_where );
-
-					// str_replace( '/', '\/', wp_slash( $search ) ) means that we add backslashes to special symbols + add backslash to slash(/) symbol for proper regular pattern.
-					$sql['where'] = preg_replace(
-						'/(' . $meta_join_for_search . '.meta_value = \'' . str_replace( '/', '\/', wp_slash( $search ) ) . '\')/im',
-						trim( $search_where ) . " $1",
-						$sql['where'],
-						1
-					);
-				}
-			}
-
-			return $sql;
-		}
-
-		/**
 		 * Handle filters request
 		 */
 		function filters( $directory_data ) {
+			global $wpdb;
 			//filters
 			$filter_query = array();
 			if ( ! empty( $directory_data['search_fields'] ) ) {
-				$search_filters = maybe_unserialize( $directory_data['search_fields'] );
+				$search_filters = um_maybe_unserialize( $directory_data['search_fields'] );
 
 				if ( ! empty( $search_filters ) && is_array( $search_filters ) ) {
 					$filter_query = array_intersect_key( $_POST, array_flip( $search_filters ) );
@@ -1804,9 +1960,11 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 					continue;
 				}
 
+				/** This filter is documented in includes/core/class-member-directory-meta.php */
+				$relation = apply_filters( 'um_members_directory_select_filter_relation', 'OR', $field );
+
 				switch ( $field ) {
 					default:
-
 						$filter_type = $this->filter_types[ $field ];
 
 						/**
@@ -1842,15 +2000,18 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 									$field_query = apply_filters( "um_query_args_{$field}_{$filter_type}__filter", false, $field, $value, $filter_type );
 
 									break;
-								case 'text':
 
+								case 'text':
 									$value = stripslashes( $value );
+
+									/** This filter is documented in includes/core/class-member-directory.php */
+									$compare     = apply_filters( 'um_members_directory_filter_text', 'LIKE', $field, false );
 									$field_query = array(
 										'relation' => 'OR',
 										array(
-											'key'       => $field,
-											'value'     => trim( $value ),
-											'compare'   => apply_filters( 'um_members_directory_filter_text', 'LIKE', $field )
+											'key'     => $field,
+											'value'   => trim( $value ),
+											'compare' => $compare,
 										),
 									);
 
@@ -1860,35 +2021,35 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 
 								case 'select':
 									if ( is_array( $value ) ) {
-										$field_query = array( 'relation' => 'OR' );
+										$field_query = array( 'relation' => esc_sql( $relation ) );
 
 										foreach ( $value as $single_val ) {
 											$single_val = trim( stripslashes( $single_val ) );
 
 											$arr_meta_query = array(
 												array(
-													'key'       => $field,
-													'value'     => $single_val,
-													'compare'   => '=',
+													'key'     => $field,
+													'value'   => $single_val,
+													'compare' => '=',
 												),
 												array(
-													'key'       => $field,
-													'value'     => serialize( (string) $single_val ),
-													'compare'   => 'LIKE',
+													'key'     => $field,
+													'value'   => serialize( (string) $single_val ),
+													'compare' => 'LIKE',
 												),
 												array(
-													'key'       => $field,
-													'value'     => '"' . $single_val . '"',
-													'compare'   => 'LIKE',
-												)
+													'key'     => $field,
+													'value'   => '"' . $single_val . '"',
+													'compare' => 'LIKE',
+												),
 											);
 
 											if ( is_numeric( $single_val ) ) {
 
 												$arr_meta_query[] = array(
-													'key'       => $field,
-													'value'     => serialize( (int) $single_val ),
-													'compare'   => 'LIKE',
+													'key'     => $field,
+													'value'   => serialize( absint( $single_val ) ),
+													'compare' => 'LIKE',
 												);
 
 											}
@@ -1962,31 +2123,43 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 						if ( ! empty( $field_query ) && $field_query !== true ) {
 							$this->query_args['meta_query'] = array_merge( $this->query_args['meta_query'], array( $field_query ) );
 						}
-
 						break;
 					case 'role':
 						$value = array_map( 'strtolower', $value );
 
-						if ( ! empty( $this->query_args['role__in'] ) ) {
-							$this->query_args['role__in'] = is_array( $this->query_args['role__in'] ) ? $this->query_args['role__in'] : array( $this->query_args['role__in'] );
-							$default_role = array_intersect( $this->query_args['role__in'], $value );
-							$um_role = array_diff( $value, $default_role );
-
-							foreach ( $um_role as $key => &$val ) {
-								$val = 'um_' . str_replace( ' ', '-', $val );
+						if ( 'OR' !== $relation ) {
+							$role__in_clauses = array( 'relation' => $relation );
+							foreach ( $value as $role ) {
+								$role__in_clauses[] = array(
+									'key'     => $wpdb->get_blog_prefix() . 'capabilities',
+									'value'   => '"' . $role . '"',
+									'compare' => 'LIKE',
+								);
 							}
-							$this->query_args['role__in'] = array_merge( $default_role, $um_role );
+
+							$this->query_args['meta_query'] = array_merge( $this->query_args['meta_query'], array( $role__in_clauses ) );
+
+							$this->custom_filters_in_query[ $field ] = $value;
 						} else {
-							$this->query_args['role__in'] = $value;
-						};
+							if ( ! empty( $this->query_args['role__in'] ) ) {
+								$this->query_args['role__in'] = is_array( $this->query_args['role__in'] ) ? $this->query_args['role__in'] : array( $this->query_args['role__in'] );
+								$default_role = array_intersect( $this->query_args['role__in'], $value );
+								$um_role = array_diff( $value, $default_role );
 
-						$this->custom_filters_in_query[ $field ] = $this->query_args['role__in'];
+								foreach ( $um_role as $key => &$val ) {
+									$val = 'um_' . str_replace( ' ', '-', $val );
+								}
+								$this->query_args['role__in'] = array_merge( $default_role, $um_role );
+							} else {
+								$this->query_args['role__in'] = $value;
+							}
 
+							$this->custom_filters_in_query[ $field ] = $this->query_args['role__in'];
+						}
 						break;
 					case 'birth_date':
-
 						$from_date = date( 'Y/m/d', mktime( 0,0,0, date( 'm', time() ), date( 'd', time() ), date( 'Y', time() - min( $value ) * YEAR_IN_SECONDS ) ) );
-						$to_date = date( 'Y/m/d', mktime( 0,0,0, date( 'm', time() ), date( 'd', time() ) + 1, date( 'Y', time() - ( max( $value ) + 1 ) * YEAR_IN_SECONDS ) ) );
+						$to_date   = date( 'Y/m/d', mktime( 0,0,0, date( 'm', time() ), date( 'd', time() ) + 1, date( 'Y', time() - ( max( $value ) + 1 ) * YEAR_IN_SECONDS ) ) );
 
 						$meta_query = array(
 							array(
@@ -1995,7 +2168,7 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 								'compare'   => 'BETWEEN',
 								'type'      => 'DATE',
 								'inclusive' => true,
-							)
+							),
 						);
 
 						$this->query_args['meta_query'] = array_merge( $this->query_args['meta_query'], array( $meta_query ) );
@@ -2004,14 +2177,13 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 
 						break;
 					case 'user_registered':
-
 						$offset = 0;
 						if ( isset( $_POST['gmt_offset'] ) && is_numeric( $_POST['gmt_offset'] ) ) {
 							$offset = (int) $_POST['gmt_offset'];
 						}
 
-						$from_date = date( 'Y-m-d H:s:i', strtotime( date( 'Y-m-d H:s:i', min( $value ) ) . "+$offset hours" ) );
-						$to_date = date( 'Y-m-d H:s:i', strtotime( date( 'Y-m-d H:s:i', max( $value ) ) . "+$offset hours" ) );
+						$from_date = date( 'Y-m-d H:i:s', strtotime( date( 'Y-m-d H:i:s', min( $value ) ) . "+$offset hours" ) );
+						$to_date = date( 'Y-m-d H:i:s', strtotime( date( 'Y-m-d H:i:s', max( $value ) ) . "+$offset hours" ) );
 
 						$date_query = array(
 							array(
@@ -2032,7 +2204,6 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 
 						break;
 					case 'last_login':
-
 						$offset = 0;
 						if ( isset( $_POST['gmt_offset'] ) && is_numeric( $_POST['gmt_offset'] ) ) {
 							$offset = (int) $_POST['gmt_offset'];
@@ -2041,20 +2212,63 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 						$from_date = (int) min( $value ) + ( $offset * HOUR_IN_SECONDS ); // client time zone offset
 						$to_date   = (int) max( $value ) + ( $offset * HOUR_IN_SECONDS ) + DAY_IN_SECONDS - 1; // time 23:59
 						$meta_query = array(
+							'relation' => 'AND',
 							array(
 								'key'       => '_um_last_login',
-								'value'     =>  array( $from_date, $to_date ),
+								'value'     => array( gmdate( 'Y-m-d H:i:s', $from_date ), gmdate( 'Y-m-d H:i:s', $to_date ) ),
 								'compare'   => 'BETWEEN',
 								'inclusive' => true,
-							)
+								'type'      => 'DATETIME',
+							),
+							array(
+								'relation' => 'OR',
+								array(
+									'key'     => 'um_show_last_login',
+									'compare' => 'NOT EXISTS',
+								),
+								array(
+									'key'     => 'um_show_last_login',
+									'value'   => 'a:1:{i:0;s:2:"no";}',
+									'compare' => '!=',
+								),
+							),
 						);
 
 						$this->custom_filters_in_query[ $field ] = $value;
 
 						$this->query_args['meta_query'] = array_merge( $this->query_args['meta_query'], array( $meta_query ) );
 						break;
-				}
+					case 'gender':
+						if ( is_array( $value ) ) {
+							$field_query = array( 'relation' => $relation );
 
+							foreach ( $value as $single_val ) {
+								$single_val = trim( stripslashes( $single_val ) );
+
+								$arr_meta_query = array(
+									array(
+										'key'     => $field,
+										'value'   => $single_val,
+										'compare' => '=',
+									),
+									array(
+										'key'     => $field,
+										'value'   => '"' . $single_val . '"',
+										'compare' => 'LIKE',
+									),
+								);
+
+								$field_query = array_merge( $field_query, $arr_meta_query );
+							}
+						}
+
+						if ( ! empty( $field_query ) ) {
+							$this->query_args['meta_query'] = array_merge( $this->query_args['meta_query'], array( $field_query ) );
+
+							$this->custom_filters_in_query[ $field ] = $value;
+						}
+						break;
+				}
 			}
 		}
 
@@ -2064,10 +2278,10 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 		 *
 		 * @param $directory_data
 		 */
-		function default_filters( $directory_data ) {
+		public function default_filters( $directory_data ) {
 			$default_filters = array();
 			if ( ! empty( $directory_data['search_filters'] ) ) {
-				$default_filters = maybe_unserialize( $directory_data['search_filters'] );
+				$default_filters = um_maybe_unserialize( $directory_data['search_filters'] );
 			}
 
 			$gmt_offset = get_post_meta( $directory_data['form_id'], '_um_search_filters_gmt', true );
@@ -2080,7 +2294,6 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 
 				switch ( $field ) {
 					default:
-
 						$filter_type = $this->filter_types[ $field ];
 
 						/**
@@ -2110,19 +2323,39 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 
 							switch ( $filter_type ) {
 								default:
-
 									$field_query = apply_filters( "um_query_args_{$field}_{$filter_type}__filter", false, $field, $value, $filter_type );
-
 									break;
 
 								case 'text':
-
+									/**
+									 * Filters compare operator for member directory filters.
+									 *
+									 * @param {string} $compare    Compare operator. It's LIKE by default on the frontend and `=` for the wp-admin default filters.
+									 * @param {string} $field      Filter field key.
+									 * @param {bool}   $is_default Predefined pages. Since 2.13.1.
+									 *
+									 * @return {string} Compare operator.
+									 *
+									 * @since 2.1.17
+									 * @since 2.13.1 Added $is_default attribute.
+									 * @hook um_members_directory_filter_text
+									 *
+									 * @example <caption>Change compare operator for member directory `custom-key` filter.</caption>
+									 * function custom_um_members_directory_filter_text( $compare, $field, $is_default ) {
+									 *     // your code here
+									 *     if ( 'custom-key' === $field ) {
+									 *         $compare = 'IN';
+									 *     }
+									 *     return $compare;
+									 * }
+									 * add_filter( 'um_members_directory_filter_text', 'custom_um_members_directory_filter_text', 10, 3 );
+									 */
+									$compare     = apply_filters( 'um_members_directory_filter_text', '=', $field, true );
 									$field_query = array(
-										'key'       => $field,
-										'value'     => $value,
-										'compare'   => apply_filters( 'um_members_directory_filter_text', '=', $field ),
+										'key'     => $field,
+										'value'   => $value,
+										'compare' => $compare,
 									);
-
 									break;
 
 								case 'select':
@@ -2130,35 +2363,36 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 										$value = array( $value );
 									}
 
-									$field_query = array( 'relation' => 'OR' );
+									/** This filter is documented in includes/core/class-member-directory.php */
+									$field_query = apply_filters( 'um_members_directory_filter_select', array( 'relation' => 'OR' ), $field );
 
 									foreach ( $value as $single_val ) {
 										$single_val = trim( $single_val );
 
 										$arr_meta_query = array(
 											array(
-												'key'       => $field,
-												'value'     => $single_val,
-												'compare'   => '=',
+												'key'     => $field,
+												'value'   => $single_val,
+												'compare' => '=',
 											),
 											array(
-												'key'       => $field,
-												'value'     => serialize( (string) $single_val ),
-												'compare'   => 'LIKE',
+												'key'     => $field,
+												'value'   => serialize( (string) $single_val ),
+												'compare' => 'LIKE',
 											),
 											array(
-												'key'       => $field,
-												'value'     => '"' . $single_val . '"',
-												'compare'   => 'LIKE',
-											)
+												'key'     => $field,
+												'value'   => '"' . $single_val . '"',
+												'compare' => 'LIKE',
+											),
 										);
 
 										if ( is_numeric( $single_val ) ) {
 
 											$arr_meta_query[] = array(
-												'key'       => $field,
-												'value'     => serialize( (int) $single_val ),
-												'compare'   => 'LIKE',
+												'key'     => $field,
+												'value'   => serialize( absint( $single_val ) ),
+												'compare' => 'LIKE',
 											);
 
 										}
@@ -2168,38 +2402,61 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 
 									break;
 								case 'slider':
-
 									$field_query = array(
 										'key'       => $field,
 										'value'     => $value,
 										'compare'   => 'BETWEEN',
 										'inclusive' => true,
 									);
-
 									break;
-								case 'datepicker':
 
+								case 'datepicker':
 									$offset = 0;
 									if ( is_numeric( $gmt_offset ) ) {
 										$offset = $gmt_offset;
 									}
 
-									$from_date = (int) min( $value ) + ( $offset * HOUR_IN_SECONDS ); // client time zone offset
-									$to_date   = (int) max( $value ) + ( $offset * HOUR_IN_SECONDS ) + DAY_IN_SECONDS - 1; // time 23:59
+									if ( ! empty( $value[0] ) ) {
+										$min = $value[0];
+									} else {
+										$range = $this->datepicker_filters_range( $field );
+										$min   = strtotime( gmdate( 'Y/m/d', $range[0] ) );
+									}
+									if ( ! empty( $value[1] ) ) {
+										$max = $value[1];
+									} else {
+										$max = strtotime( gmdate( 'Y/m/d' ) );
+									}
+
+									$from_date = (int) $min + ( $offset * HOUR_IN_SECONDS ); // client time zone offset
+									$to_date   = (int) $max + ( $offset * HOUR_IN_SECONDS ) + DAY_IN_SECONDS - 1; // time 23:59
+
 									$field_query = array(
 										'key'       => $field,
-										'value'     =>  array( $from_date, $to_date ),
+										'value'     => array( $from_date, $to_date ),
 										'compare'   => 'BETWEEN',
 										'inclusive' => true,
 									);
 
 									break;
 								case 'timepicker':
+									if ( ! empty( $value[0] ) ) {
+										$value[0] = $value[0] . ':00';
+									} else {
+										$range    = $this->timepicker_filters_range( $field );
+										$value[0] = $range[0] . ':00';
+									}
+									if ( ! empty( $value[1] ) ) {
+										$value[1] = $value[1] . ':00';
+									} else {
+										$range    = $this->timepicker_filters_range( $field );
+										$value[1] = $range[1] . ':00';
+									}
 
-									if ( $value[0] == $value[1] ) {
+									if ( $value[0] === $value[1] ) {
 										$field_query = array(
-											'key'       => $field,
-											'value'     => $value[0],
+											'key'   => $field,
+											'value' => $value[0],
 										);
 									} else {
 										$field_query = array(
@@ -2210,10 +2467,8 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 											'inclusive' => true,
 										);
 									}
-
 									break;
 							}
-
 						}
 
 						if ( ! empty( $field_query ) && $field_query !== true ) {
@@ -2236,12 +2491,12 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 							$this->query_args['role__in'] = array_merge( $default_role, $um_role );
 						} else {
 							$this->query_args['role__in'] = $value;
-						};
+						}
 
 						break;
 					case 'birth_date':
 						$from_date = date( 'Y/m/d', mktime( 0,0,0, date( 'm', time() ), date( 'd', time() ), date( 'Y', time() - min( $value ) * YEAR_IN_SECONDS ) ) );
-						$to_date = date( 'Y/m/d', mktime( 0,0,0, date( 'm', time() ), date( 'd', time() ) + 1, date( 'Y', time() - ( max( $value ) + 1 ) * YEAR_IN_SECONDS ) ) );
+						$to_date   = date( 'Y/m/d', mktime( 0,0,0, date( 'm', time() ), date( 'd', time() ) + 1, date( 'Y', time() - ( max( $value ) + 1 ) * YEAR_IN_SECONDS ) ) );
 
 						$meta_query = array(
 							array(
@@ -2250,7 +2505,7 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 								'compare'   => 'BETWEEN',
 								'type'      => 'DATE',
 								'inclusive' => true,
-							)
+							),
 						);
 
 						$this->query_args['meta_query'] = array_merge( $this->query_args['meta_query'], array( $meta_query ) );
@@ -2262,8 +2517,8 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 							$offset = $gmt_offset;
 						}
 
-						$from_date = date( 'Y-m-d H:s:i', strtotime( date( 'Y-m-d H:s:i', min( $value ) ) . "+$offset hours" ) );
-						$to_date = date( 'Y-m-d H:s:i', strtotime( date( 'Y-m-d H:s:i', max( $value ) ) . "+$offset hours" ) );
+						$from_date = date( 'Y-m-d H:i:s', strtotime( date( 'Y-m-d H:i:s', min( $value ) ) . "+$offset hours" ) );
+						$to_date   = date( 'Y-m-d H:i:s', strtotime( date( 'Y-m-d H:i:s', max( $value ) ) . "+$offset hours" ) );
 
 						$date_query = array(
 							array(
@@ -2287,15 +2542,49 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 							$offset = $gmt_offset;
 						}
 
-						$from_date = (int) min( $value ) + ( $offset * HOUR_IN_SECONDS ); // client time zone offset
-						$to_date   = (int) max( $value ) + ( $offset * HOUR_IN_SECONDS ) + DAY_IN_SECONDS - 1; // time 23:59
+						$value = array_map(
+							function( $date ) {
+								return is_numeric( $date ) ? $date : strtotime( $date );
+							},
+							$value
+						);
+
+						if ( ! empty( $value[0] ) ) {
+							$min = $value[0];
+						} else {
+							$range = $this->datepicker_filters_range( 'last_login' );
+							$min   = strtotime( gmdate( 'Y/m/d', $range[0] ) );
+						}
+						if ( ! empty( $value[1] ) ) {
+							$max = $value[1];
+						} else {
+							$max = strtotime( gmdate( 'Y/m/d' ) );
+						}
+
+						$from_date = gmdate( 'Y-m-d H:i:s', (int) $min + ( $offset * HOUR_IN_SECONDS ) ); // client time zone offset
+						$to_date   = gmdate( 'Y-m-d H:i:s', (int) $max + ( $offset * HOUR_IN_SECONDS ) + DAY_IN_SECONDS - 1 ); // time 23:59
+
 						$meta_query = array(
+							'relation' => 'AND',
 							array(
 								'key'       => '_um_last_login',
-								'value'     =>  array( $from_date, $to_date ),
+								'value'     => array( $from_date, $to_date ),
 								'compare'   => 'BETWEEN',
 								'inclusive' => true,
-							)
+								'type'      => 'DATETIME',
+							),
+							array(
+								'relation' => 'OR',
+								array(
+									'key'     => 'um_show_last_login',
+									'compare' => 'NOT EXISTS',
+								),
+								array(
+									'key'     => 'um_show_last_login',
+									'value'   => 'a:1:{i:0;s:2:"no";}',
+									'compare' => '!=',
+								),
+							),
 						);
 
 						$this->query_args['meta_query'] = array_merge( $this->query_args['meta_query'], array( $meta_query ) );
@@ -2322,7 +2611,7 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 
 			// number of profiles for mobile
 			$profiles_per_page = $directory_data['profiles_per_page'];
-			if ( UM()->mobile()->isMobile() && isset( $directory_data['profiles_per_page_mobile'] ) ) {
+			if ( wp_is_mobile() && isset( $directory_data['profiles_per_page_mobile'] ) ) {
 				$profiles_per_page = $directory_data['profiles_per_page_mobile'];
 			}
 
@@ -2364,89 +2653,68 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 			return $pagination_data;
 		}
 
-
 		/**
 		 * @param int $user_id
 		 *
 		 * @return array
 		 */
-		function build_user_actions_list( $user_id ) {
-
+		private function build_user_actions_list( $user_id ) {
 			$actions = array();
 			if ( ! is_user_logged_in() ) {
 				return $actions;
 			}
 
-			if ( get_current_user_id() != $user_id ) {
-
+			if ( get_current_user_id() !== $user_id ) {
 				if ( UM()->roles()->um_current_user_can( 'edit', $user_id ) ) {
 					$actions['um-editprofile'] = array(
-						'title' => __( 'Edit Profile', 'ultimate-member' ),
-						'url' => um_edit_profile_url(),
+						'title' => esc_html__( 'Edit Profile', 'ultimate-member' ),
+						'url'   => um_edit_profile_url(),
 					);
 				}
 
-				/**
-				 * UM hook
-				 *
-				 * @type filter
-				 * @title um_admin_user_actions_hook
-				 * @description Extend admin actions for each user
-				 * @input_vars
-				 * [{"var":"$actions","type":"array","desc":"Actions for user"}]
-				 * @change_log
-				 * ["Since: 2.0"]
-				 * @usage
-				 * <?php add_filter( 'um_admin_user_actions_hook', 'function_name', 10, 1 ); ?>
-				 * @example
-				 * <?php
-				 * add_filter( 'um_admin_user_actions_hook', 'my_admin_user_actions', 10, 1 );
-				 * function my_admin_user_actions( $actions ) {
-				 *     // your code here
-				 *     return $actions;
-				 * }
-				 * ?>
-				 */
-				$admin_actions = apply_filters( 'um_admin_user_actions_hook', array(), $user_id );
+				$admin_actions = UM()->frontend()->users()->get_actions_list( $user_id );
 				if ( ! empty( $admin_actions ) ) {
 					foreach ( $admin_actions as $id => $arr ) {
-						$url = add_query_arg( array( 'um_action' => $id, 'uid' => $user_id ), um_get_core_page( 'user' ) );
+						$url = add_query_arg(
+							array(
+								'um_action' => $id,
+								'uid'       => $user_id,
+								'nonce'     => wp_create_nonce( $id . $user_id ),
+							),
+							um_user_profile_url( $user_id )
+						);
 
 						$actions[ $id ] = array(
-							'title' => $arr['label'],
-							'url'   => $url,
+							'title' => esc_html( $arr['label'] ),
+							'url'   => esc_url( $url ),
 						);
 					}
 				}
 
 				$actions = apply_filters( 'um_member_directory_users_card_actions', $actions, $user_id );
-
 			} else {
-
 				if ( empty( UM()->user()->cannot_edit ) ) {
 					$actions['um-editprofile'] = array(
-						'title' => __( 'Edit Profile', 'ultimate-member' ),
+						'title' => esc_html__( 'Edit Profile', 'ultimate-member' ),
 						'url'   => um_edit_profile_url(),
 					);
 				}
 
 				$actions['um-myaccount'] = array(
-					'title' => __( 'My Account', 'ultimate-member' ),
+					'title' => esc_html__( 'My Account', 'ultimate-member' ),
 					'url'   => um_get_core_page( 'account' ),
 				);
 
 				$actions['um-logout'] = array(
-					'title' => __( 'Logout', 'ultimate-member' ),
+					'title' => esc_html__( 'Logout', 'ultimate-member' ),
 					'url'   => um_get_core_page( 'logout' ),
 				);
 
 				$actions = apply_filters( 'um_member_directory_my_user_card_actions', $actions, $user_id );
 			}
 
-
 			return $actions;
 		}
-
 
 		/**
 		 * @param int $user_id
@@ -2454,13 +2722,14 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 		 *
 		 * @return array
 		 */
-		function build_user_card_data( $user_id, $directory_data ) {
+		public function build_user_card_data( $user_id, $directory_data ) {
+			$user_fields = UM()->builtin()->all_user_fields();
 
 			um_fetch_user( $user_id );
 
 			$dropdown_actions = $this->build_user_actions_list( $user_id );
 
-			$actions = array();
+			$actions  = array();
 			$can_edit = UM()->roles()->um_current_user_can( 'edit', $user_id );
 
 			// Replace hook 'um_members_just_after_name'
@@ -2474,56 +2743,130 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 			$hook_after_user_name = ob_get_clean();
 
 			$data_array = array(
-				'card_anchor'           => substr( md5( $user_id ), 10, 5 ),
-				'id'                    => $user_id,
-				'role'                  => um_user( 'role' ),
-				'account_status'        => um_user( 'account_status' ),
-				'account_status_name'   => um_user( 'account_status_name' ),
-				'cover_photo'           => um_user( 'cover_photo', $this->cover_size ),
-				'display_name'          => um_user( 'display_name' ),
-				'profile_url'           => um_user_profile_url(),
-				'can_edit'              => $can_edit,
-				'edit_profile_url'      => um_edit_profile_url(),
-				'avatar'                => get_avatar( $user_id, $this->avatar_size ),
-				'display_name_html'     => um_user( 'display_name', 'html' ),
-				'dropdown_actions'      => $dropdown_actions,
-				'hook_just_after_name'  => preg_replace( '/^\s+/im', '', $hook_just_after_name ),
-				'hook_after_user_name'  => preg_replace( '/^\s+/im', '', $hook_after_user_name ),
+				'card_anchor'          => esc_html( $this->get_user_hash( $user_id ) ),
+				'role'                 => 'undefined', // make the role hidden here.
+				'account_status'       => 'undefined', // make the status hidden here.
+				'account_status_name'  => esc_html__( 'Undefined', 'ultimate-member' ), // make the status hidden here.
+				'cover_photo'          => wp_kses( um_user( 'cover_photo', $this->cover_size ), UM()->get_allowed_html( 'templates' ) ),
+				'display_name'         => esc_html( um_user( 'display_name' ) ),
+				'profile_url'          => esc_url( um_user_profile_url() ),
+				'can_edit'             => (bool) $can_edit,
+				'edit_profile_url'     => $can_edit ? esc_url( um_edit_profile_url() ) : '',
+				'avatar'               => wp_kses( get_avatar( $user_id, $this->avatar_size ), UM()->get_allowed_html( 'templates' ) ),
+				'display_name_html'    => wp_kses( um_user( 'display_name', 'html' ), UM()->get_allowed_html( 'templates' ) ),
+				'dropdown_actions'     => $dropdown_actions,
+				'hook_just_after_name' => wp_kses( preg_replace( '/^\s+/im', '', $hook_just_after_name ), UM()->get_allowed_html( 'templates' ) ),
+				'hook_after_user_name' => wp_kses( preg_replace( '/^\s+/im', '', $hook_after_user_name ), UM()->get_allowed_html( 'templates' ) ),
 			);
 
-			if ( ! empty( $directory_data['show_tagline'] ) ) {
+			// Make the role and status visible for the user who can edit these users in the request.
+			if ( is_user_logged_in() && UM()->common()->users()->can_current_user_edit_user( $user_id ) ) {
+				$data_array['role']                = esc_html( um_user( 'role' ) );
+				$data_array['account_status']      = esc_html( UM()->common()->users()->get_status( $user_id ) );
+				$data_array['account_status_name'] = esc_html( UM()->common()->users()->get_status( $user_id, 'formatted' ) );
+			}
 
-				if ( ! empty( $directory_data['tagline_fields'] ) ) {
-					$directory_data['tagline_fields'] = maybe_unserialize( $directory_data['tagline_fields'] );
+			$description_key = UM()->profile()->get_show_bio_key( UM()->fields()->global_args );
 
-					if ( is_array( $directory_data['tagline_fields'] ) ) {
-						foreach ( $directory_data['tagline_fields'] as $key ) {
-							if ( ! $key ) {
-								continue;
-							}
+			$profile_forms = array();
+			if ( empty( UM()->fields()->set_id ) ) {
+				$profile_forms = get_posts(
+					array(
+						'post_type'      => 'um_form',
+						'meta_query'     => array(
+							array(
+								'key'   => '_um_mode',
+								'value' => 'profile',
+							),
+						),
+						'posts_per_page' => -1,
+						'fields'         => 'ids',
+					)
+				);
+			}
 
-							$value = um_filtered_value( $key );
+			if ( ! empty( $directory_data['show_tagline'] ) && ! empty( $directory_data['tagline_fields'] ) ) {
+				$directory_data['tagline_fields'] = um_maybe_unserialize( $directory_data['tagline_fields'] );
 
-							if ( ! $value ) {
-								continue;
-							}
-
-							$data_array[ $key ] = $value;
+				if ( is_array( $directory_data['tagline_fields'] ) ) {
+					foreach ( $directory_data['tagline_fields'] as $key ) {
+						if ( ! $key || ! array_key_exists( $key, $user_fields ) ) {
+							continue;
 						}
+
+						if ( empty( UM()->fields()->set_id ) ) {
+							foreach ( $profile_forms as $form_id ) {
+								UM()->fields()->set_id   = $form_id;
+								UM()->fields()->set_mode = 'profile';
+								$field_data              = UM()->fields()->get_field( $key );
+								if ( ! um_can_view_field( $field_data ) ) {
+									UM()->fields()->set_id   = null;
+									UM()->fields()->set_mode = null;
+									continue 2;
+								}
+							}
+						} else {
+							$field_data = UM()->fields()->get_field( $key );
+							if ( ! um_can_view_field( $field_data ) ) {
+								continue;
+							}
+						}
+
+						if ( '_um_last_login' === $key ) {
+							$show_last_login = get_user_meta( $user_id, 'um_show_last_login', true );
+							if ( ! empty( $show_last_login ) && 'no' === $show_last_login[0] ) {
+								continue;
+							}
+						}
+
+						$value = um_filtered_value( $key );
+						if ( ! $value ) {
+							continue;
+						}
+
+						if ( $description_key === $key ) {
+							$value = nl2br( wp_kses( make_clickable( $value ), 'user_description' ) );
+						}
+
+						$data_array[ $key ] = wp_kses( $value, UM()->get_allowed_html( 'templates' ) );
 					}
 				}
 			}
 
 			if ( ! empty( $directory_data['show_userinfo'] ) ) {
-
 				if ( ! empty( $directory_data['reveal_fields'] ) ) {
 
-					$directory_data['reveal_fields'] = maybe_unserialize( $directory_data['reveal_fields'] );
+					$directory_data['reveal_fields'] = um_maybe_unserialize( $directory_data['reveal_fields'] );
 
 					if ( is_array( $directory_data['reveal_fields'] ) ) {
 						foreach ( $directory_data['reveal_fields'] as $key ) {
-							if ( ! $key ) {
+							if ( ! $key || ! array_key_exists( $key, $user_fields ) ) {
 								continue;
+							}
+
+							if ( empty( UM()->fields()->set_id ) ) {
+								foreach ( $profile_forms as $form_id ) {
+									UM()->fields()->set_id   = $form_id;
+									UM()->fields()->set_mode = 'profile';
+									$field_data              = UM()->fields()->get_field( $key );
+									if ( ! um_can_view_field( $field_data ) ) {
+										UM()->fields()->set_id   = null;
+										UM()->fields()->set_mode = null;
+										continue 2;
+									}
+								}
+							} else {
+								$field_data = UM()->fields()->get_field( $key );
+								if ( ! um_can_view_field( $field_data ) ) {
+									continue;
+								}
+							}
+
+							if ( '_um_last_login' === $key ) {
+								$show_last_login = get_user_meta( $user_id, 'um_show_last_login', true );
+								if ( ! empty( $show_last_login ) && 'no' === $show_last_login[0] ) {
+									continue;
+								}
 							}
 
 							$value = um_filtered_value( $key );
@@ -2531,16 +2874,23 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 								continue;
 							}
 
-							$label = UM()->fields()->get_label( $key );
-							if ( $key == 'role_select' || $key == 'role_radio' ) {
-								$label = strtr( $label, array(
-									' (Dropdown)'   => '',
-									' (Radio)'      => ''
-								) );
+							if ( $description_key === $key ) {
+								$value = nl2br( wp_kses( make_clickable( $value ), 'user_description' ) );
 							}
 
-							$data_array[ "label_{$key}" ] = __( $label, 'ultimate-member' );
-							$data_array[ $key ] = $value;
+							$label = UM()->fields()->get_label( $key );
+							if ( 'role_select' === $key || 'role_radio' === $key ) {
+								$label = strtr(
+									$label,
+									array(
+										' (Dropdown)' => '',
+										' (Radio)'    => '',
+									)
+								);
+							}
+
+							$data_array[ "label_{$key}" ] = esc_html( $label );
+							$data_array[ $key ]           = wp_kses( $value, UM()->get_allowed_html( 'templates' ) );
 						}
 					}
 				}
@@ -2550,7 +2900,7 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 					UM()->fields()->show_social_urls();
 					$social_urls = ob_get_clean();
 
-					$data_array['social_urls'] = $social_urls;
+					$data_array['social_urls'] = wp_kses( $social_urls, UM()->get_allowed_html( 'templates' ) );
 				}
 			}
 
@@ -2561,16 +2911,15 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 			return $data_array;
 		}
 
-
 		/**
 		 * Update limit query
 		 *
-		 * @param $user_query
+		 * @param WP_User_Query $user_query
 		 */
-		function pagination_changes( $user_query ) {
+		public function pagination_changes( $user_query ) {
 			global $wpdb;
 
-			$directory_id = $this->get_directory_by_hash( sanitize_key( $_POST['directory_id'] ) );
+			$directory_id   = $this->get_directory_by_hash( sanitize_key( $_POST['directory_id'] ) );
 			$directory_data = UM()->query()->post_data( $directory_id );
 
 			$qv = $user_query->query_vars;
@@ -2586,6 +2935,102 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 					$user_query->query_limit = $wpdb->prepare( 'LIMIT %d, %d', $qv['offset'], $number );
 				} else {
 					$user_query->query_limit = $wpdb->prepare( 'LIMIT %d, %d', $qv['number'] * ( $qv['paged'] - 1 ), $number );
+				}
+			}
+		}
+
+		/**
+		 * Update search query
+		 *
+		 * @param WP_User_Query $user_query
+		 *
+		 * @throws Exception
+		 */
+		public function search_changes( $user_query ) {
+			global $wpdb;
+
+			if ( ! empty( $_POST['search'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification -- already verified here
+				$search = $this->prepare_search( $_POST['search'] ); // phpcs:ignore WordPress.Security.NonceVerification -- already verified here
+				if ( empty( $search ) ) {
+					return;
+				}
+
+				$directory_id = null;
+				if ( ! empty( $_POST['directory_id'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification -- already verified here
+					$directory_id = $this->get_directory_by_hash( sanitize_key( $_POST['directory_id'] ) ); // phpcs:ignore WordPress.Security.NonceVerification -- already verified here
+				}
+
+				$qv = $user_query->query_vars;
+
+				$exclude_fields = array();
+				$include_fields = array_keys( UM()->builtin()->all_user_fields );
+				if ( ! empty( $directory_id ) ) {
+					$exclude_fields = get_post_meta( $directory_id, '_um_search_exclude_fields', true );
+					$include_fields = get_post_meta( $directory_id, '_um_search_include_fields', true );
+
+					$exclude_fields = ! empty( $exclude_fields ) && is_array( $exclude_fields ) ? $exclude_fields : array();
+					$include_fields = ! empty( $include_fields ) && is_array( $include_fields ) ? $include_fields : array_keys( UM()->builtin()->all_user_fields );
+				}
+
+				$custom_fields = array();
+				foreach ( $include_fields as $field_key ) {
+					if ( empty( $field_key ) ) {
+						continue;
+					}
+
+					$data = UM()->fields()->get_field( $field_key );
+					if ( isset( $data['type'] ) && 'password' === $data['type'] ) {
+						continue;
+					}
+					if ( isset( $data['metakey'] ) && in_array( $data['metakey'], array( 'role_select', 'role_radio' ), true ) ) {
+						continue;
+					}
+					if ( ! empty( $data['account_only'] ) ) {
+						continue;
+					}
+
+					if ( ! um_can_view_field( $data ) ) {
+						continue;
+					}
+
+					$custom_fields[] = $field_key;
+				}
+
+				if ( ! empty( $custom_fields ) && ! empty( $exclude_fields ) ) {
+					$custom_fields = array_diff( $custom_fields, $exclude_fields );
+				}
+
+				$custom_fields = apply_filters( 'um_general_search_custom_fields', $custom_fields );
+				$custom_fields = array_values( array_unique( $custom_fields ) );
+
+				$search_columns = $this->get_core_search_fields( $qv, $search );
+
+				if ( ! empty( $directory_id ) ) {
+					$include_fields = get_post_meta( $directory_id, '_um_search_include_fields', true );
+					if ( ! empty( $include_fields ) ) {
+						$search_columns = array_intersect( $search_columns, $include_fields );
+					}
+				}
+				if ( ! empty( $exclude_fields ) ) {
+					$search_columns = array_diff( $search_columns, $exclude_fields );
+				}
+
+				if ( ! empty( $custom_fields ) ) {
+					$search_columns[] = 'um_search.meta_value';
+
+					$user_query->query_from .= " INNER JOIN {$wpdb->usermeta} AS um_search ON ( {$wpdb->users}.ID = um_search.user_id AND um_search.meta_key IN('" . implode( "','", $custom_fields ) . "'))";
+				}
+
+				if ( ! empty( $search_columns ) ) {
+					$search_where = $user_query->get_search_sql( $search, $search_columns, 'both' );
+					$search_where = apply_filters( 'um_general_search_custom_search_where', $search_where, $user_query, $search );
+
+					$user_query->query_where .= $search_where;
+				}
+
+				// Required `DISTINCT` if not exists, because we add `OR` condition manually.
+				if ( ( ! empty( $custom_fields ) || ! empty( $search_columns ) ) && false === strpos( $user_query->query_fields, 'DISTINCT' ) ) {
+					$user_query->query_fields = 'DISTINCT ' . $user_query->query_fields;
 				}
 			}
 		}
@@ -2608,23 +3053,30 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 			}
 		}
 
-
 		/**
 		 * Main Query function for getting members via AJAX
 		 */
-		function ajax_get_members() {
-			UM()->check_ajax_nonce();
-
-			global $wpdb;
-
+		public function ajax_get_members() {
 			if ( empty( $_POST['directory_id'] ) ) {
 				wp_send_json_error( __( 'Wrong member directory data', 'ultimate-member' ) );
 			}
+			$unique_hash = sanitize_text_field( $_POST['directory_id'] );
 
-			$directory_id = $this->get_directory_by_hash( sanitize_key( $_POST['directory_id'] ) );
+			check_ajax_referer( 'um-directory-' . $unique_hash );
 
+			if ( UM()->is_rate_limited( 'member_directory' ) ) {
+				wp_send_json_error( __( 'Too many requests', 'ultimate-member' ) );
+			}
+
+			global $wpdb;
+
+			$directory_id = $this->get_directory_by_hash( $unique_hash );
 			if ( empty( $directory_id ) ) {
 				wp_send_json_error( __( 'Wrong member directory data', 'ultimate-member' ) );
+			}
+
+			if ( ! $this->can_view_directory( $directory_id ) ) {
+				wp_send_json_error( __( 'You cannot see this member directory', 'ultimate-member' ) );
 			}
 
 			$directory_data = UM()->query()->post_data( $directory_id );
@@ -2639,13 +3091,12 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 
 			// Prepare default user query values
 			$this->query_args = array(
-				'fields'        => 'ids',
-				'number'        => 0,
-				'meta_query'    => array(
-					'relation' => 'AND'
+				'fields'     => 'ids',
+				'number'     => 0,
+				'meta_query' => array(
+					'relation' => 'AND',
 				),
 			);
-
 
 			// handle different restrictions
 			$this->restriction_options();
@@ -2723,16 +3174,13 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 			 */
 			do_action( 'um_user_before_query', $this->query_args, $this );
 
-			add_filter( 'get_meta_sql', array( &$this, 'change_meta_sql' ), 10, 6 );
+			add_action( 'pre_user_query', array( &$this, 'search_changes' ) );
+			add_action( 'pre_user_query', array( &$this, 'pagination_changes' ) );
 
-			add_filter( 'pre_user_query', array( &$this, 'pagination_changes' ), 10, 1 );
+			$user_query = new WP_User_Query( $this->query_args );
 
-			$user_query = new \WP_User_Query( $this->query_args );
-
-			remove_filter( 'pre_user_query', array( &$this, 'pagination_changes' ), 10 );
-
-			remove_filter( 'get_meta_sql', array( &$this, 'change_meta_sql' ), 10 );
-
+			remove_action( 'pre_user_query', array( &$this, 'search_changes' ) );
+			remove_action( 'pre_user_query', array( &$this, 'pagination_changes' ) );
 			/**
 			 * Fires just after the users query for getting users in member directory.
 			 *
@@ -2775,12 +3223,18 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 			$user_ids = apply_filters( 'um_prepare_user_results_array', $user_ids, $this->query_args );
 
 			$sizes = UM()->options()->get( 'cover_thumb_sizes' );
+			// Ensure we have valid sizes array and handle case when only one size is defined
+			if ( ! is_array( $sizes ) || empty( $sizes ) ) {
+				$sizes = array( 300 ); // fallback to default
+			}
 
-			$this->cover_size = UM()->mobile()->isTablet() ? $sizes[1] : end( $sizes );
+			// For mobile, use second size if available, otherwise use first size
+			$available_mobile = isset( $sizes[1] ) ? $sizes[1] : $sizes[0];
+			$this->cover_size = wp_is_mobile() ? $available_mobile : end( $sizes );
 
 			$this->cover_size = apply_filters( 'um_member_directory_cover_image_size', $this->cover_size, $directory_data );
 
-			$avatar_size = UM()->options()->get( 'profile_photosize' );
+			$avatar_size       = UM()->options()->get( 'profile_photosize' );
 			$this->avatar_size = str_replace( 'px', '', $avatar_size );
 			$this->avatar_size = apply_filters( 'um_member_directory_avatar_image_size', $this->avatar_size, $directory_data );
 
@@ -2849,16 +3303,15 @@ if ( ! class_exists( 'um\core\Member_Directory' ) ) {
 			<?php
 		}
 
-
 		/**
 		 * AJAX handler - Get options for the member directory "Admin filtering"
 		 * @version 2.1.12
 		 */
-		function default_filter_settings() {
-			UM()->admin()->check_ajax_nonce();
+		public function default_filter_settings() {
+			check_ajax_referer( 'um_md_default_filters_settings' );
 
 			// we can't use function "sanitize_key" because it changes uppercase to lowercase
-			$filter_key = sanitize_text_field( $_REQUEST['key'] );
+			$filter_key   = sanitize_text_field( $_REQUEST['key'] );
 			$directory_id = absint( $_REQUEST['directory_id'] );
 
 			$html = $this->show_filter( $filter_key, array( 'form_id' => $directory_id ), false, true );

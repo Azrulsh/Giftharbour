@@ -33,16 +33,19 @@ if ( ! class_exists( 'um\core\Query' ) ) {
 		 * Ajax pagination for posts
 		 */
 		public function ajax_paginate() {
-			UM()->check_ajax_nonce();
-
-			// phpcs:disable WordPress.Security.NonceVerification
 			if ( ! isset( $_REQUEST['hook'] ) ) {
 				wp_send_json_error( __( 'Invalid hook.', 'ultimate-member' ) );
 			}
 			$hook = sanitize_key( $_REQUEST['hook'] );
 
+			if ( ! isset( $_REQUEST['user_id'] ) ) {
+				wp_send_json_error( __( 'Invalid user ID.', 'ultimate-member' ) );
+			}
+			$user_id = sanitize_key( $_REQUEST['user_id'] );
+
+			check_ajax_referer( 'um-ajax-paginate-' . $hook . $user_id );
+
 			$args = ! empty( $_REQUEST['args'] ) ? $_REQUEST['args'] : array();
-			// phpcs:enable WordPress.Security.NonceVerification
 
 			ob_start();
 
@@ -89,13 +92,12 @@ if ( ! class_exists( 'um\core\Query' ) ) {
 				"SELECT *
 				FROM {$wpdb->posts}
 				WHERE post_type = 'page' AND
-				      post_status = 'publish'",
-				OBJECT
+					  post_status = 'publish'"
 			);
 
 			$array = array();
-			if( $wpdb->num_rows > 0 ){
-				foreach ($pages as $page_data) {
+			if ( $wpdb->num_rows > 0 ) {
+				foreach ( $pages as $page_data ) {
 					$array[ $page_data->ID ] = $page_data->post_title;
 				}
 			}
@@ -307,17 +309,24 @@ if ( ! class_exists( 'um\core\Query' ) ) {
 			return $users_count;
 		}
 
-
 		/**
 		 * Count all users
 		 *
-		 * @return mixed
+		 * @param bool $force Avoid transient. Default false.
+		 *
+		 * @return int
 		 */
-		function count_users() {
-			$result = count_users();
-			return $result['total_users'];
-		}
+		public function count_users( $force = false ) {
+			$users_count = get_transient( 'um_count_users_all' );
+			if ( $force || false === $users_count ) {
+				$result = count_users();
 
+				$users_count = $result['total_users'];
+				set_transient( 'um_count_users_all', $users_count, HOUR_IN_SECONDS );
+			}
+
+			return $users_count;
+		}
 
 		/**
 		 * Using wpdb instead of update_post_meta
@@ -412,42 +421,48 @@ if ( ! class_exists( 'um\core\Query' ) ) {
 			return false;
 		}
 
-
 		/**
 		 * Get post data
 		 *
-		 * @param $post_id
+		 * @param int $post_id
 		 *
-		 * @return mixed
+		 * @return array
 		 */
-		function post_data( $post_id ) {
-			$array['form_id'] = $post_id;
-			$mode = $this->get_attr('mode', $post_id);
+		public function post_data( $post_id ) {
+			$mode = $this->get_attr( 'mode', $post_id );
+
+			$array = array(
+				'form_id' => $post_id,
+				'mode'    => $mode,
+			);
+
 			$meta = get_post_custom( $post_id );
-			foreach ($meta as $k => $v){
-				if ( strstr($k, '_um_'.$mode.'_' ) ) {
-					$k = str_replace('_um_'.$mode.'_', '', $k);
-					$array[$k] = $v[0];
-				} elseif ($k == '_um_mode'){
-					$k = str_replace('_um_', '', $k);
-					$array[$k] = $v[0];
-				} elseif ( strstr($k, '_um_') ) {
-					$k = str_replace('_um_', '', $k);
-					$array[$k] = $v[0];
+			foreach ( $meta as $k => $v ) {
+				if ( '_um_mode' === $k ) {
+					continue;
 				}
 
+				if ( 0 === strpos( $k, '_um_' . $mode . '_' ) ) {
+					$k           = str_replace( '_um_' . $mode . '_', '', $k );
+					$array[ $k ] = $v[0];
+				} elseif ( 0 === strpos( $k, '_um_' ) ) {
+					$k           = str_replace( '_um_', '', $k );
+					$array[ $k ] = $v[0];
+				}
 			}
 
-			foreach( $array as $k => $v ) {
-				if ( strstr( $k, 'login_') || strstr( $k, 'register_' ) || strstr( $k, 'profile_' ) ){
-					if ( $mode != 'directory' ) {
-						unset($array[$k]);
+			// Remove another form mode meta if exists. E.g. login meta for the profile-mode form.
+			if ( 'directory' !== $mode ) {
+				// There isn't such meta in the member directory mode, so skip this.
+				foreach ( $array as $k => $v ) {
+					if ( 0 === strpos( $k, 'login_' ) || 0 === strpos( $k, 'register_' ) || 0 === strpos( $k, 'profile_' ) ) {
+						unset( $array[ $k ] );
 					}
 				}
 			}
+
 			return $array;
 		}
-
 
 		/**
 		 * Capture selected value

@@ -74,6 +74,8 @@ if ( ! class_exists( 'um\core\Shortcodes' ) ) {
 			add_shortcode( 'um_show_content', array( &$this, 'um_shortcode_show_content_for_role' ) );
 			add_shortcode( 'ultimatemember_searchform', array( &$this, 'ultimatemember_searchform' ) );
 
+			add_shortcode( 'um_author_profile_link', array( &$this, 'author_profile_link' ) );
+
 			add_filter( 'body_class', array( &$this, 'body_class' ), 0 );
 
 			add_filter( 'um_shortcode_args_filter', array( &$this, 'display_logout_form' ), 99 );
@@ -186,7 +188,6 @@ if ( ! class_exists( 'um\core\Shortcodes' ) ) {
 			return $args;
 		}
 
-
 		/**
 		 * Filter shortcode args
 		 *
@@ -194,44 +195,75 @@ if ( ! class_exists( 'um\core\Shortcodes' ) ) {
 		 *
 		 * @return array
 		 */
-		function parse_shortcode_args( $args ) {
-			if ( $this->message_mode == true ) {
-				if ( ! empty( $_REQUEST['um_role'] ) ) {
-					$args['template'] = 'message';
-					$roleID = sanitize_key( $_REQUEST['um_role'] );
-					$role = UM()->roles()->role_data( $roleID );
+		public function parse_shortcode_args( $args ) {
+			// phpcs:ignore WordPress.Security.NonceVerification -- result of the form submission verified earlier.
+			if ( $this->message_mode && ! empty( $_REQUEST['um_role'] ) ) {
+				$args['template'] = 'message';
+				$role             = sanitize_key( $_REQUEST['um_role'] ); // phpcs:ignore WordPress.Security.NonceVerification -- result of the form submission verified earlier.
+				$role_data        = UM()->roles()->role_data( $role );
 
-					if ( ! empty( $role ) && ! empty( $role['status'] ) ) {
-						$message_key = $role['status'] . '_message';
-						$this->custom_message = ! empty( $role[ $message_key ] ) ? $this->convert_user_tags( stripslashes( $role[ $message_key ] ) ) : '';
-					}
+				if ( ! empty( $role_data ) && ! empty( $role_data['status'] ) ) {
+					$message_key = $role_data['status'] . '_message';
+					$message     = ! empty( $role_data[ $message_key ] ) ? stripslashes( $role_data[ $message_key ] ) : '';
+					/**
+					 * Filters `pending` or `checkmail` status messages after registration.
+					 * Note: The message can have user placeholders. Please make sure that you use them in the proper context.
+					 * Allowed placeholders by default: '{first_name}', '{last_name}', '{display_name}', '{user_avatar_small}', '{username}', '{nickname}', '{user_email}'.
+					 *
+					 * @param {string} $message   After registration message based on the user status.
+					 * @param {string} $role      User role.
+					 * @param {array}  $role_data User role data.
+					 * @param {array}  $args      Registration form data arguments.
+					 *
+					 * @return {string} After registration message based on the user status.
+					 *
+					 * @since 2.11.3
+					 * @hook um_custom_{$message_key}
+					 *
+					 * @example <caption>Change the registration message if the user has status `Waiting for admin review`.</caption>
+					 * function um_custom_pending_message( $message, $role, $role_data, $args ) {
+					 *     $message = 'Your custom message is here';
+					 *     return $message;
+					 * }
+					 * add_filter( 'um_custom_pending_message', 'um_custom_pending_message', 10, 4 );
+					 * @example <caption>Change the registration message if the user has status `Waiting for email activation`.</caption>
+					 * function um_custom_checkmail_message( $message, $role, $role_data, $args ) {
+					 *      $message = 'Your custom message is here';
+					 *      return $message;
+					 * }
+					 * add_filter( 'um_custom_checkmail_message', 'um_custom_checkmail_message', 10, 4 );
+					 */
+					$message = apply_filters( 'um_custom_' . $message_key, $message, $role, $role_data, $args );
+
+					$args['message'] = $message ? $this->convert_user_tags( $message ) : '';
 				}
 			}
 
-			foreach ( $args as $k => $v ) {
-				$args[ $k ] = maybe_unserialize( $args[ $k ] );
-			}
-
-			return $args;
+			return array_map( 'maybe_unserialize', $args );
 		}
-
 
 		/**
 		 * Emoji support
 		 *
-		 * @param $content
+		 * @param string $content
+		 * @param bool   $stripslashes
 		 *
 		 * @return mixed|string
 		 */
-		function emotize( $content ) {
-			$content = stripslashes( $content );
+		public function emotize( $content, $stripslashes = true ) {
+			if ( $stripslashes ) {
+				$content = stripslashes( $content );
+			}
 			foreach ( $this->emoji as $code => $val ) {
-				$regex = str_replace(array('(', ')'), array("\\" . '(', "\\" . ')'), $code);
-				$content = preg_replace('/(' . $regex . ')(\s|$)/', '<img src="' . $val . '" alt="' . $code . '" title="' . $code . '" class="emoji" />$2', $content);
+				$regex   = str_replace( array( '(', ')' ), array( '\\' . '(', '\\' . ')' ), $code );
+				$content = preg_replace(
+					'/(' . $regex . ')(?=\s|$|<)/',
+					'<img src="' . $val . '" alt="' . $code . '" title="' . $code . '" class="emoji" />',
+					$content
+				);
 			}
 			return $content;
 		}
-
 
 		/**
 		 * Remove wpautop filter for post content if it's UM core page
@@ -242,15 +274,14 @@ if ( ! class_exists( 'um\core\Shortcodes' ) ) {
 			}
 		}
 
-
 		/**
-		 * Extend body classes
+		 * Extend body classes.
 		 *
-		 * @param $classes
+		 * @param array $classes
 		 *
 		 * @return array
 		 */
-		function body_class( $classes ) {
+		public function body_class( $classes ) {
 			$array = UM()->config()->permalinks;
 			if ( ! $array ) {
 				return $classes;
@@ -258,7 +289,7 @@ if ( ! class_exists( 'um\core\Shortcodes' ) ) {
 
 			foreach ( $array as $slug => $info ) {
 				if ( um_is_core_page( $slug ) ) {
-
+					$classes[] = 'um-page';
 					$classes[] = 'um-page-' . $slug;
 
 					if ( is_user_logged_in() ) {
@@ -266,7 +297,6 @@ if ( ! class_exists( 'um\core\Shortcodes' ) ) {
 					} else {
 						$classes[] = 'um-page-loggedout';
 					}
-
 				}
 			}
 
@@ -392,21 +422,18 @@ if ( ! class_exists( 'um\core\Shortcodes' ) ) {
 			return $classes;
 		}
 
-
 		/**
 		 * Logged-in only content
 		 *
-		 * @param array $args
+		 * @param array  $args
 		 * @param string $content
 		 *
 		 * @return string
 		 */
-		function um_loggedin( $args = array(), $content = "" ) {
-			ob_start();
-
+		public function um_loggedin( $args = array(), $content = '' ) {
 			$args = shortcode_atts(
 				array(
-					'lock_text' => __( 'This content has been restricted to logged in users only. Please <a href="{login_referrer}">login</a> to view this content.', 'ultimate-member' ),
+					'lock_text' => __( 'This content has been restricted to logged-in users only. Please <a href="{login_referrer}">log in</a> to view this content.', 'ultimate-member' ),
 					'show_lock' => 'yes',
 				),
 				$args,
@@ -414,62 +441,121 @@ if ( ! class_exists( 'um\core\Shortcodes' ) ) {
 			);
 
 			if ( ! is_user_logged_in() ) {
+				// Hide content for not logged-in users. Maybe display locked content notice.
 				if ( 'no' === $args['show_lock'] ) {
-					echo '';
-				} else {
-					$args['lock_text'] = $this->convert_locker_tags( $args['lock_text'] );
-					UM()->get_template( 'login-to-view.php', '', $args, true );
+					return '';
 				}
-			} else {
-				if ( version_compare( get_bloginfo('version'),'5.4', '<' ) ) {
-					echo do_shortcode( $this->convert_locker_tags( wpautop( $content ) ) );
-				} else {
-					echo apply_shortcodes( $this->convert_locker_tags( wpautop( $content ) ) );
-				}
+
+				$args['lock_text'] = $this->convert_locker_tags( $args['lock_text'] );
+				return UM()->get_template( 'login-to-view.php', '', $args );
 			}
 
-			$output = ob_get_clean();
+			$prepared_content = wp_kses( apply_shortcodes( $this->convert_locker_tags( wpautop( $content ) ) ), UM()->get_allowed_html( 'templates' ) );
 
-			return htmlspecialchars_decode( $output, ENT_NOQUOTES );
+			/**
+			 * Filters prepared inner content via Ultimate Member handlers in [um_loggedin] shortcode.
+			 *
+			 * @since 2.8.7
+			 * @hook  um_loggedin_inner_content
+			 *
+			 * @param {string} $prepared_content Prepared inner content via Ultimate Member handlers.
+			 * @param {string} $content          Original inner content.
+			 *
+			 * @return {string} Prepared inner content.
+			 *
+			 * @example <caption>Change inner content with own handlers.</caption>
+			 * function my_um_loggedin_inner_content( $prepared_content, $content ) {
+			 *     $prepared_content = esc_html( $content );
+			 *     return $prepared_content;
+			 * }
+			 * add_filter( 'um_loggedin_inner_content', 'my_um_loggedin_inner_content', 10, 2 );
+			 */
+			return apply_filters( 'um_loggedin_inner_content', $prepared_content, $content );
 		}
-
 
 		/**
 		 * Logged-out only content
 		 *
-		 * @param array $args
+		 * @param array  $args
 		 * @param string $content
 		 *
 		 * @return string
 		 */
-		function um_loggedout( $args = array(), $content = '' ) {
-			ob_start();
-
-			// Hide for logged in users
+		public function um_loggedout( $args = array(), $content = '' ) {
 			if ( is_user_logged_in() ) {
-				echo '';
-			} else {
-				if ( version_compare( get_bloginfo('version'),'5.4', '<' ) ) {
-					echo do_shortcode( wpautop( $content ) );
-				} else {
-					echo apply_shortcodes( wpautop( $content ) );
-				}
+				// Hide for logged-in users
+				return '';
 			}
-
-			$output = ob_get_clean();
-			return $output;
+			return apply_shortcodes( $this->convert_locker_tags( wpautop( $content ) ) );
 		}
 
+		/**
+		 * Display post author's link to UM User Profile.
+		 *
+		 * @since 2.8.2
+		 *
+		 * Example 1: [um_author_profile_link] current post author User Profile URL
+		 * Example 2: [um_author_profile_link title="User profile" user_id="29"]
+		 * Example 3: [um_author_profile_link title="User profile" user_id="29"]Visit Author Profile[/um_author_profile_link]
+		 * Example 4: [um_author_profile_link raw="1"] for result like http://localhost:8000/user/janedoe/
+		 *
+		 * @param array  $attr {
+		 *     Attributes of the shortcode.
+		 *
+		 *     @type string $class   A link class.
+		 *     @type string $title   A link text.
+		 *     @type int    $user_id User ID. Author ID if empty.
+		 *     @type bool   $raw     Get raw URL or link layout. `false` by default.
+		 * }
+		 * @param string $content
+		 * @return string Profile link HTML or profile link URL if the link text is empty.
+		 */
+		public function author_profile_link( $attr = array(), $content = '' ) {
+			$default_user_id = 0;
+			if ( is_singular() ) {
+				$default_user_id = get_post()->post_author;
+			} elseif ( is_author() ) {
+				$default_user_id = get_the_author_meta( 'ID' );
+			}
+
+			$defaults_atts = array(
+				'class'   => 'um-link um-profile-link',
+				'title'   => __( 'Go to profile', 'ultimate-member' ),
+				'user_id' => $default_user_id,
+				'raw'     => false,
+			);
+
+			$atts = shortcode_atts( $defaults_atts, $attr, 'um_author_profile_link' );
+
+			if ( empty( $atts['user_id'] ) ) {
+				return '';
+			}
+
+			$user_id = absint( $atts['user_id'] );
+			$url     = um_user_profile_url( $user_id );
+			if ( empty( $url ) ) {
+				return '';
+			}
+
+			if ( ! empty( $atts['raw'] ) ) {
+				return $url;
+			}
+
+			$title     = ! empty( $atts['title'] ) ? $atts['title'] : __( 'Go to profile', 'ultimate-member' );
+			$link_html = empty( $content ) ? $title : $content;
+
+			return '<a class="' . esc_attr( $atts['class'] ) . '" href="' . esc_url( $url ) . '" title="' . esc_attr( $title ) . '">' . wp_kses_post( $link_html ) . '</a>';
+		}
 
 		/**
 		 * @param array $args
 		 *
 		 * @return string
 		 */
-		function ultimatemember_login( $args = array() ) {
+		public function ultimatemember_login( $args = array() ) {
 			global $wpdb;
 
-			$args = ! empty( $args ) ? $args : array();
+			$args = shortcode_atts( array(), $args, 'ultimatemember_login' );
 
 			$default_login = $wpdb->get_var(
 				"SELECT pm.post_id
@@ -486,23 +572,18 @@ if ( ! class_exists( 'um\core\Shortcodes' ) ) {
 				$shortcode_attrs .= " {$key}=\"{$value}\"";
 			}
 
-			if ( version_compare( get_bloginfo('version'),'5.4', '<' ) ) {
-				return do_shortcode( "[ultimatemember {$shortcode_attrs} /]" );
-			} else {
-				return apply_shortcodes( "[ultimatemember {$shortcode_attrs} /]" );
-			}
+			return apply_shortcodes( "[ultimatemember {$shortcode_attrs} /]" );
 		}
-
 
 		/**
 		 * @param array $args
 		 *
 		 * @return string
 		 */
-		function ultimatemember_register( $args = array() ) {
+		public function ultimatemember_register( $args = array() ) {
 			global $wpdb;
 
-			$args = ! empty( $args ) ? $args : array();
+			$args = shortcode_atts( array(), $args, 'ultimatemember_register' );
 
 			$default_register = $wpdb->get_var(
 				"SELECT pm.post_id
@@ -519,23 +600,18 @@ if ( ! class_exists( 'um\core\Shortcodes' ) ) {
 				$shortcode_attrs .= " {$key}=\"{$value}\"";
 			}
 
-			if ( version_compare( get_bloginfo('version'),'5.4', '<' ) ) {
-				return do_shortcode( "[ultimatemember {$shortcode_attrs} /]" );
-			} else {
-				return apply_shortcodes( "[ultimatemember {$shortcode_attrs} /]" );
-			}
+			return apply_shortcodes( "[ultimatemember {$shortcode_attrs} /]" );
 		}
-
 
 		/**
 		 * @param array $args
 		 *
 		 * @return string
 		 */
-		function ultimatemember_profile( $args = array() ) {
+		public function ultimatemember_profile( $args = array() ) {
 			global $wpdb;
 
-			$args = ! empty( $args ) ? $args : array();
+			$args = shortcode_atts( array(), $args, 'ultimatemember_profile' );
 
 			$default_profile = $wpdb->get_var(
 				"SELECT pm.post_id
@@ -553,23 +629,18 @@ if ( ! class_exists( 'um\core\Shortcodes' ) ) {
 				$shortcode_attrs .= " {$key}=\"{$value}\"";
 			}
 
-			if ( version_compare( get_bloginfo('version'),'5.4', '<' ) ) {
-				return do_shortcode( "[ultimatemember {$shortcode_attrs} /]" );
-			} else {
-				return apply_shortcodes( "[ultimatemember {$shortcode_attrs} /]" );
-			}
+			return apply_shortcodes( "[ultimatemember {$shortcode_attrs} /]" );
 		}
-
 
 		/**
 		 * @param array $args
 		 *
 		 * @return string
 		 */
-		function ultimatemember_directory( $args = array() ) {
+		public function ultimatemember_directory( $args = array() ) {
 			global $wpdb;
 
-			$args = ! empty( $args ) ? $args : array();
+			$args = shortcode_atts( array(), $args, 'ultimatemember_directory' );
 
 			$default_directory = $wpdb->get_var(
 				"SELECT pm.post_id
@@ -587,11 +658,7 @@ if ( ! class_exists( 'um\core\Shortcodes' ) ) {
 				$shortcode_attrs .= " {$key}=\"{$value}\"";
 			}
 
-			if ( version_compare( get_bloginfo('version'),'5.4', '<' ) ) {
-				return do_shortcode( "[ultimatemember {$shortcode_attrs} /]" );
-			} else {
-				return apply_shortcodes( "[ultimatemember {$shortcode_attrs} /]" );
-			}
+			return apply_shortcodes( "[ultimatemember {$shortcode_attrs} /]" );
 		}
 
 		/**
@@ -615,6 +682,22 @@ if ( ! class_exists( 'um\core\Shortcodes' ) ) {
 			// Sanitize shortcode arguments.
 			$args['form_id']  = ! empty( $args['form_id'] ) ? absint( $args['form_id'] ) : '';
 			$args['is_block'] = (bool) $args['is_block'];
+
+			$form_post = get_post( $args['form_id'] );
+			// Invalid post ID. Maybe post doesn't exist.
+			if ( empty( $form_post ) ) {
+				return '';
+			}
+
+			// Invalid post type. It can be only `um_form` or `um_directory`
+			$post_types = array( 'um_form' );
+			if ( UM()->options()->get( 'members_page' ) ) {
+				$post_types[] = 'um_directory';
+			}
+
+			if ( ! in_array( $form_post->post_type, $post_types, true ) ) {
+				return '';
+			}
 
 			/**
 			 * Filters variable for enable singleton shortcode loading on the same page.
@@ -673,6 +756,8 @@ if ( ! class_exists( 'um\core\Shortcodes' ) ) {
 				return '';
 			}
 
+			UM()->fields()->set_id = absint( $this->form_id );
+
 			// get data into one global array
 			$post_data = UM()->query()->post_data( $this->form_id );
 			$args      = array_merge( $args, $post_data );
@@ -715,12 +800,11 @@ if ( ! class_exists( 'um\core\Shortcodes' ) ) {
 			}
 
 			if ( 'directory' === $args['mode'] ) {
-				wp_enqueue_script( 'um_members' );
-				if ( is_rtl() ) {
-					wp_enqueue_style( 'um_members_rtl' );
-				} else {
-					wp_enqueue_style( 'um_members' );
+				if ( ! UM()->member_directory()->can_view_directory( $this->form_id ) ) {
+					return ''; // Checking for privacy settings of the member directory
 				}
+				wp_enqueue_script( 'um_members' );
+				wp_enqueue_style( 'um_members' );
 			}
 
 			if ( 'directory' !== $args['mode'] ) {
@@ -759,7 +843,7 @@ if ( ! class_exists( 'um\core\Shortcodes' ) ) {
 			$mode = $args['mode'];
 
 			// Not display on admin preview.
-			if ( empty( $_POST['act_id'] ) || 'um_admin_preview_form' !== sanitize_key( $_POST['act_id'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
+			if ( false === UM()->form()->preview ) {
 				/**
 				 * Filters the ability to show registration form for the logged-in users.
 				 * Set it to true for displaying registration form for the logged-in users.
@@ -776,7 +860,7 @@ if ( ! class_exists( 'um\core\Shortcodes' ) ) {
 				 * add_filter( 'um_registration_for_loggedin_users', '__return_true' );
 				 */
 				$enable_loggedin_registration = apply_filters( 'um_registration_for_loggedin_users', false, $args );
-
+				// todo create UM capability (or use WordPress native) to create other users and check it there after `is_user_logged_in()`.
 				if ( ! $enable_loggedin_registration && 'register' === $mode && is_user_logged_in() ) {
 					ob_get_clean();
 					return __( 'You are already registered.', 'ultimate-member' );
@@ -797,7 +881,7 @@ if ( ! class_exists( 'um\core\Shortcodes' ) ) {
 
 				if ( ! empty( $args['use_custom_settings'] ) && ! empty( $args['role'] ) ) {
 					// Option "Apply custom settings to this form". Option "Make this profile form role-specific".
-					// Show the first Profile Form with role selected, don't show profile forms below the page with other role-specific setting.
+					// Show the first Profile Form with the role selected, don't show profile forms below the page with other role-specific settings.
 					if ( empty( $this->profile_role ) ) {
 						$current_user_roles = UM()->roles()->get_all_user_roles( um_profile_id() );
 
@@ -1137,9 +1221,9 @@ if ( ! class_exists( 'um\core\Shortcodes' ) ) {
 		 *
 		 * @return mixed|string
 		 */
-		function convert_locker_tags( $str ) {
-			add_filter( 'um_template_tags_patterns_hook', array( &$this, 'add_placeholder' ), 10, 1 );
-			add_filter( 'um_template_tags_replaces_hook', array( &$this, 'add_replace_placeholder' ), 10, 1 );
+		public function convert_locker_tags( $str ) {
+			add_filter( 'um_template_tags_patterns_hook', array( &$this, 'add_placeholder' ) );
+			add_filter( 'um_template_tags_replaces_hook', array( &$this, 'add_replace_placeholder' ) );
 			return um_convert_tags( $str, array(), false );
 		}
 
@@ -1264,18 +1348,22 @@ if ( ! class_exists( 'um\core\Shortcodes' ) ) {
 		 * @param  string $content
 		 * @return string
 		 */
-		function um_shortcode_show_content_for_role( $atts = array() , $content = '' ) {
+		public function um_shortcode_show_content_for_role( $atts = array(), $content = '' ) {
 			global $user_ID;
 
 			if ( ! is_user_logged_in() ) {
-				return;
+				return '';
 			}
 
-			$a = shortcode_atts( array(
-				'roles' => '',
-				'not' => '',
-				'is_profile' => false,
-			), $atts );
+			$a = shortcode_atts(
+				array(
+					'roles'      => '',
+					'not'        => '',
+					'is_profile' => false,
+				),
+				$atts,
+				'um_show_content'
+			);
 
 			if ( $a['is_profile'] ) {
 				um_fetch_user( um_profile_id() );
@@ -1286,46 +1374,31 @@ if ( ! class_exists( 'um\core\Shortcodes' ) ) {
 			$current_user_roles = um_user( 'roles' );
 
 			if ( ! empty( $a['not'] ) && ! empty( $a['roles'] ) ) {
-				if ( version_compare( get_bloginfo('version'),'5.4', '<' ) ) {
-					return do_shortcode( $this->convert_locker_tags( $content ) );
-				} else {
-					return apply_shortcodes( $this->convert_locker_tags( $content ) );
-				}
+				return apply_shortcodes( $this->convert_locker_tags( $content ) );
 			}
 
 			if ( ! empty( $a['not'] ) ) {
-				$not_in_roles = explode( ",", $a['not'] );
+				$not_in_roles = explode( ',', $a['not'] );
 
 				if ( is_array( $not_in_roles ) && ( empty( $current_user_roles ) || count( array_intersect( $current_user_roles, $not_in_roles ) ) <= 0 ) ) {
-					if ( version_compare( get_bloginfo('version'),'5.4', '<' ) ) {
-						return do_shortcode( $this->convert_locker_tags( $content ) );
-					} else {
-						return apply_shortcodes( $this->convert_locker_tags( $content ) );
-					}
+					return apply_shortcodes( $this->convert_locker_tags( $content ) );
 				}
 			} else {
-				$roles = explode( ",", $a['roles'] );
+				$roles = explode( ',', $a['roles'] );
 
 				if ( ! empty( $current_user_roles ) && is_array( $roles ) && count( array_intersect( $current_user_roles, $roles ) ) > 0 ) {
-					if ( version_compare( get_bloginfo('version'),'5.4', '<' ) ) {
-						return do_shortcode( $this->convert_locker_tags( $content ) );
-					} else {
-						return apply_shortcodes( $this->convert_locker_tags( $content ) );
-					}
+					return apply_shortcodes( $this->convert_locker_tags( $content ) );
 				}
 			}
 
 			return '';
 		}
 
-
 		/**
-		 * @param array $args
-		 * @param string $content
 		 *
 		 * @return string
 		 */
-		public function ultimatemember_searchform( $args = array(), $content = '' ) {
+		public function ultimatemember_searchform() {
 			if ( ! UM()->options()->get( 'members_page' ) ) {
 				return '';
 			}
@@ -1341,7 +1414,7 @@ if ( ! class_exists( 'um\core\Shortcodes' ) ) {
 				return '';
 			}
 
-			//current user priority role
+			// Current user priority role
 			$priority_user_role = false;
 			if ( is_user_logged_in() ) {
 				$priority_user_role = UM()->roles()->get_priority_user_role( get_current_user_id() );
@@ -1352,10 +1425,10 @@ if ( ! class_exists( 'um\core\Shortcodes' ) ) {
 				$directory_data = UM()->query()->post_data( $directory_id );
 
 				if ( isset( $directory_data['roles_can_search'] ) ) {
-					$directory_data['roles_can_search'] = maybe_unserialize( $directory_data['roles_can_search'] );
+					$directory_data['roles_can_search'] = um_maybe_unserialize( $directory_data['roles_can_search'] );
 				}
 
-				$show_search = empty( $directory_data['roles_can_search'] ) || ( ! empty( $priority_user_role ) && in_array( $priority_user_role, $directory_data['roles_can_search'] ) );
+				$show_search = empty( $directory_data['roles_can_search'] ) || ( ! empty( $priority_user_role ) && in_array( $priority_user_role, $directory_data['roles_can_search'], true ) );
 				if ( empty( $directory_data['search'] ) || ! $show_search ) {
 					continue;
 				}
@@ -1369,38 +1442,37 @@ if ( ! class_exists( 'um\core\Shortcodes' ) ) {
 				return '';
 			}
 
+			$query        = array_filter( $query );
 			$search_value = array_values( $query );
 
-			$template = UM()->get_template( 'searchform.php', '', array( 'query' => $query, 'search_value' => $search_value[0], 'members_page' => um_get_core_page( 'members' ) ) );
-
-			return $template;
+			$t_args = array(
+				'search_value' => ! empty( $search_value ) ? $search_value[0] : '',
+			);
+			return UM()->get_template( 'searchform.php', '', $t_args );
 		}
-
 
 		/**
 		 * UM Placeholders for login referrer
 		 *
-		 * @param $placeholders
+		 * @param array $placeholders
 		 *
 		 * @return array
 		 */
-		function add_placeholder( $placeholders ) {
+		public function add_placeholder( $placeholders ) {
 			$placeholders[] = '{login_referrer}';
 			return $placeholders;
 		}
 
-
 		/**
 		 * UM Replace Placeholders for login referrer
 		 *
-		 * @param $replace_placeholders
+		 * @param array $replace_placeholders
 		 *
 		 * @return array
 		 */
-		function add_replace_placeholder( $replace_placeholders ) {
-			$replace_placeholders[] = um_dynamic_login_page_redirect();
+		public function add_replace_placeholder( $replace_placeholders ) {
+			$replace_placeholders[] = esc_url( um_dynamic_login_page_redirect() );
 			return $replace_placeholders;
 		}
-
 	}
 }

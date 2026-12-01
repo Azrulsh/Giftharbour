@@ -1,6 +1,8 @@
 <?php
 namespace um\admin;
 
+use WP_Query;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -24,43 +26,35 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 		 */
 		public $role_meta;
 
-
 		/**
 		 * @var array
 		 */
 		public $restriction_term_meta;
-
 
 		/**
 		 * @var array
 		 */
 		public $member_directory_meta;
 
-
 		/**
 		 * @var array
 		 */
 		public $form_meta;
-
 
 		/**
 		 * @var array
 		 */
 		public $builder_input;
 
-
 		/**
 		 * @var array
 		 */
 		public $restriction_post_meta;
 
-
 		/**
 		 * Admin constructor.
 		 */
 		public function __construct() {
-			parent::__construct();
-
 			$this->templates_path = UM_PATH . 'includes/admin/templates/';
 
 			add_action( 'admin_init', array( &$this, 'admin_init' ), 0 );
@@ -73,12 +67,10 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 			add_action( 'um_admin_do_action__purge_temp', array( &$this, 'purge_temp' ) );
 			add_action( 'um_admin_do_action__manual_upgrades_request', array( &$this, 'manual_upgrades_request' ) );
 			add_action( 'um_admin_do_action__duplicate_form', array( &$this, 'duplicate_form' ) );
-			add_action( 'um_admin_do_action__user_action', array( &$this, 'user_action' ) );
 			add_action( 'um_admin_do_action__check_templates_version', array( &$this, 'check_templates_version' ) );
 
 			add_action( 'um_admin_do_action__install_core_pages', array( &$this, 'install_core_pages' ) );
-
-			add_filter( 'admin_body_class', array( &$this, 'admin_body_class' ), 999 );
+			add_action( 'um_admin_do_action__install_predefined_page', array( &$this, 'install_predefined_page' ) );
 
 			add_action( 'parent_file', array( &$this, 'parent_file' ), 9 );
 			add_filter( 'gettext', array( &$this, 'gettext' ), 10, 4 );
@@ -86,13 +78,15 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 		}
 
 		public function includes() {
+			$this->actions_listener();
 			$this->enqueue();
 			$this->notices();
 			$this->secure();
 			$this->site_health();
+			$this->users_columns();
 		}
 
-		function init_variables() {
+		public function init_variables() {
 			$this->role_meta = apply_filters(
 				'um_role_meta_map',
 				array(
@@ -290,6 +284,12 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 					'_um_mode'                     => array(
 						'sanitize' => 'key',
 					),
+					'_um_privacy'                  => array(
+						'sanitize' => 'absint',
+					),
+					'_um_privacy_roles'            => array(
+						'sanitize' => array( $this, 'sanitize_existed_role' ),
+					),
 					'_um_view_types'               => array(
 						'sanitize' => array( $this, 'sanitize_md_view_types' ),
 					),
@@ -361,6 +361,12 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 					),
 					'_um_roles_can_search'         => array(
 						'sanitize' => array( $this, 'sanitize_restriction_existed_role' ),
+					),
+					'_um_search_exclude_fields'    => array(
+						'sanitize' => array( $this, 'sanitize_member_directory_field' ),
+					),
+					'_um_search_include_fields'    => array(
+						'sanitize' => array( $this, 'sanitize_member_directory_field' ),
 					),
 					'_um_filters'                  => array(
 						'sanitize' => 'bool',
@@ -559,7 +565,7 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 						'sanitize' => 'absint',
 					),
 					'_in_group'                       => array(
-						'sanitize' => 'absint',
+						'sanitize' => 'empty_absint', // TODO permanently delete or set as `empty_absint`.
 					),
 					'_visibility'                     => array(
 						'sanitize' => 'key',
@@ -631,7 +637,7 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 						'sanitize' => 'text',
 					),
 					'_icon'                           => array(
-						'sanitize' => 'key',
+						'sanitize' => 'text',
 					),
 					'_css_class'                      => array(
 						'sanitize' => 'text',
@@ -841,7 +847,6 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 			);
 		}
 
-
 		/**
 		 * @param array|string $value
 		 *
@@ -892,7 +897,6 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 			return $value;
 		}
 
-
 		/**
 		 * @param array|string $value
 		 *
@@ -915,7 +919,6 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 
 			return $value;
 		}
-
 
 		/**
 		 * @param array|string $value
@@ -940,6 +943,28 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 			return $value;
 		}
 
+		/**
+		 * @param array|string $value
+		 *
+		 * @return array|string
+		 */
+		public function sanitize_member_directory_field( $value ) {
+			$user_fields = array_keys( UM()->member_directory()->searching_fields );
+
+			if ( '' !== $value ) {
+				$value = array_filter(
+					$value,
+					function( $v, $k ) use ( $user_fields ) {
+						return in_array( sanitize_text_field( $v ), $user_fields, true );
+					},
+					ARRAY_FILTER_USE_BOTH
+				);
+
+				$value = array_map( 'sanitize_text_field', $value );
+			}
+
+			return $value;
+		}
 
 		/**
 		 * @param array|string $value
@@ -970,7 +995,6 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 			return $value;
 		}
 
-
 		/**
 		 * @param array|string $value
 		 *
@@ -987,7 +1011,6 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 			return $value;
 		}
 
-
 		/**
 		 * @param array|string $value
 		 *
@@ -1003,7 +1026,6 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 
 			return $value;
 		}
-
 
 		/**
 		 * @param array|string $value
@@ -1028,7 +1050,6 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 			return $value;
 		}
 
-
 		/**
 		 * @param array|string $value
 		 *
@@ -1052,7 +1073,6 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 			return $value;
 		}
 
-
 		/**
 		 * @param array|string $value
 		 *
@@ -1067,7 +1087,6 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 
 			return $value;
 		}
-
 
 		/**
 		 * @param $value
@@ -1136,7 +1155,11 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 						$sanitized[ $k ] = (bool) $v;
 						break;
 					case 'url':
-						$sanitized[ $k ] = esc_url_raw( $v );
+						if ( is_array( $v ) ) {
+							$sanitized[ $k ] = array_map( 'esc_url_raw', $v );
+						} else {
+							$sanitized[ $k ] = esc_url_raw( $v );
+						}
 						break;
 					case 'textarea':
 						$sanitized[ $k ] = sanitize_textarea_field( $v );
@@ -1157,7 +1180,6 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 
 			return $data;
 		}
-
 
 		/**
 		 * Sanitize post restriction meta fields when wp-admin form has been submitted
@@ -1196,7 +1218,11 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 						$sanitized[ $k ] = (bool) $v;
 						break;
 					case 'url':
-						$sanitized[ $k ] = esc_url_raw( $v );
+						if ( is_array( $v ) ) {
+							$sanitized[ $k ] = array_map( 'esc_url_raw', $v );
+						} else {
+							$sanitized[ $k ] = esc_url_raw( $v );
+						}
 						break;
 					case 'textarea':
 						$sanitized[ $k ] = sanitize_textarea_field( $v );
@@ -1213,7 +1239,6 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 
 			return $data;
 		}
-
 
 		/**
 		 * Sanitize term restriction meta fields when wp-admin form has been submitted
@@ -1252,7 +1277,11 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 						$sanitized[ $k ] = (bool) $v;
 						break;
 					case 'url':
-						$sanitized[ $k ] = esc_url_raw( $v );
+						if ( is_array( $v ) ) {
+							$sanitized[ $k ] = array_map( 'esc_url_raw', $v );
+						} else {
+							$sanitized[ $k ] = esc_url_raw( $v );
+						}
 						break;
 					case 'textarea':
 						$sanitized[ $k ] = sanitize_textarea_field( $v );
@@ -1269,7 +1298,6 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 
 			return $data;
 		}
-
 
 		/**
 		 * Sanitize member directory meta when wp-admin form has been submitted
@@ -1345,7 +1373,6 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 
 			return $data;
 		}
-
 
 		/**
 		 * Sanitize builder field meta when wp-admin form has been submitted
@@ -1425,6 +1452,13 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 							$sanitized[ $k ] = ( '' !== $v ) ? absint( $v ) : '';
 						}
 						break;
+					case 'sanitize_array_key_int':
+						if ( ! array_key_exists( 'default', $this->builder_input[ $k ] ) || ! array_key_exists( 'array', $this->builder_input[ $k ] ) ) {
+							continue 2;
+						}
+
+						$sanitized[ $k ] = ! in_array( absint( $v ), $this->builder_input[ $k ]['array'], true ) ? $this->builder_input[ $k ]['default'] : absint( $v );
+						break;
 				}
 			}
 
@@ -1434,7 +1468,6 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 
 			return $data;
 		}
-
 
 		/**
 		 * Sanitize form meta when wp-admin form has been submitted
@@ -1511,7 +1544,6 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 			return $data;
 		}
 
-
 		/**
 		 * Sanitize options when wp-admin form has been submitted
 		 *
@@ -1554,6 +1586,13 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 							$sanitized[ $k ] = absint( $v );
 						}
 						break;
+					case 'empty_absint':
+						if ( is_array( $v ) ) {
+							$sanitized[ $k ] = array_map( 'absint', $v );
+						} else {
+							$sanitized[ $k ] = ( '' !== $v ) ? absint( $v ) : '';
+						}
+						break;
 					case 'key':
 						if ( is_array( $v ) ) {
 							$sanitized[ $k ] = array_map( 'sanitize_key', $v );
@@ -1580,29 +1619,29 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 					case 'text':
 						$sanitized[ $k ] = sanitize_text_field( $v );
 						break;
+					case 'color':
+						$sanitized[ $k ] = sanitize_hex_color( $v );
+						break;
+					case 'sanitize_array_key':
+						if ( ! array_key_exists( 'default', UM()->admin_settings()->settings_map[ $k ] ) || ! array_key_exists( 'array', UM()->admin_settings()->settings_map[ $k ] ) ) {
+							continue 2;
+						}
+
+						if ( is_array( $v ) ) {
+							$sanitized[ $k ] = array();
+							foreach ( $v as $v_v ) {
+								if ( in_array( sanitize_key( $v_v ), UM()->admin_settings()->settings_map[ $k ]['array'], true ) ) {
+									$sanitized[ $k ][] = sanitize_key( $v_v );
+								}
+							}
+						} else {
+							$sanitized[ $k ] = ! in_array( sanitize_key( $v ), UM()->admin_settings()->settings_map[ $k ]['array'], true ) ? UM()->admin_settings()->settings_map[ $k ]['default'] : sanitize_key( $v );
+						}
+						break;
 				}
 			}
 
-			$data = $sanitized;
-
-			$data = apply_filters( 'um_save_settings_sanitize', $data );
-
-			return $data;
-		}
-
-
-		/**
-		 * Adds class to our admin pages
-		 *
-		 * @param $classes
-		 *
-		 * @return string
-		 */
-		public function admin_body_class( $classes ) {
-			if ( $this->is_um_screen() ) {
-				return "$classes um-admin";
-			}
-			return $classes;
+			return apply_filters( 'um_save_settings_sanitize', $sanitized );
 		}
 
 		/**
@@ -1658,31 +1697,106 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 		public function install_core_pages() {
 			UM()->setup()->install_default_pages();
 
-			//check empty pages in settings
-			$empty_pages = array();
-
-			$pages = UM()->config()->permalinks;
-			if ( $pages && is_array( $pages ) ) {
-				foreach ( $pages as $slug => $page_id ) {
-					$page = get_post( $page_id );
-
-					if ( ! isset( $page->ID ) && array_key_exists( $slug, UM()->config()->core_pages ) ) {
-						$empty_pages[] = $slug;
-					}
-				}
-			}
-
-			//if there aren't empty pages - then hide pages notice
-			if ( empty( $empty_pages ) ) {
-				$hidden_notices   = get_option( 'um_hidden_admin_notices', array() );
-				$hidden_notices[] = 'wrong_pages';
-
-				update_option( 'um_hidden_admin_notices', $hidden_notices );
-			}
+			// Auto dismiss 'wrong_pages' notice if it's visible
+			$this->dismiss_wrong_pages();
 
 			$url = add_query_arg( array( 'page' => 'um_options' ), admin_url( 'admin.php' ) );
 			wp_safe_redirect( $url );
 			exit;
+		}
+
+		/**
+		 * Install predefined page based on $_REQUEST['um_page_slug'] argument.
+		 */
+		public function install_predefined_page() {
+			if ( ! current_user_can( 'manage_options' ) ) {
+				$url = add_query_arg( array( 'page' => 'um_options' ), admin_url( 'admin.php' ) );
+				wp_safe_redirect( $url );
+				exit;
+			}
+
+			$predefined_pages = array_keys( UM()->config()->get( 'predefined_pages' ) );
+
+			// phpcs:ignore WordPress.Security.NonceVerification -- early nonce verification based on `um_adm_action`
+			$page_slug = array_key_exists( 'um_page_slug', $_REQUEST ) ? sanitize_key( $_REQUEST['um_page_slug'] ) : '';
+
+			if ( empty( $page_slug ) || ! in_array( $page_slug, $predefined_pages, true ) ) {
+				$url = add_query_arg( array( 'page' => 'um_options' ), admin_url( 'admin.php' ) );
+				wp_safe_redirect( $url );
+				exit;
+			}
+
+			$post_ids = new WP_Query(
+				array(
+					'post_type'      => 'page',
+					'meta_query'     => array(
+						array(
+							'key'   => '_um_core',
+							'value' => $page_slug,
+						),
+					),
+					'posts_per_page' => -1,
+					'fields'         => 'ids',
+				)
+			);
+
+			$post_ids = $post_ids->get_posts();
+
+			if ( ! empty( $post_ids ) ) {
+				foreach ( $post_ids as $post_id ) {
+					delete_post_meta( $post_id, '_um_core' );
+				}
+			}
+
+			UM()->setup()->predefined_page( $page_slug );
+
+			// Auto dismiss 'wrong_pages' notice if it's visible
+			$this->dismiss_wrong_pages();
+
+			$url = add_query_arg(
+				array(
+					'page'   => 'um_options',
+					'update' => 'um_settings_updated',
+				),
+				admin_url( 'admin.php' )
+			);
+			wp_safe_redirect( $url );
+			exit;
+		}
+
+		/**
+		 * Dismiss 'wrong_pages' notice if it's visible.
+		 */
+		public function dismiss_wrong_pages() {
+			// Check empty pages in settings.
+			$empty_pages = array();
+
+			$predefined_pages = array_keys( UM()->config()->get( 'predefined_pages' ) );
+			foreach ( $predefined_pages as $slug ) {
+				$page_id = um_get_predefined_page_id( $slug );
+				if ( ! $page_id ) {
+					$empty_pages[] = $slug;
+					continue;
+				}
+
+				$page = get_post( $page_id );
+				if ( ! $page ) {
+					$empty_pages[] = $slug;
+					continue;
+				}
+			}
+
+			// If there aren't empty pages - then hide pages notice
+			if ( empty( $empty_pages ) ) {
+				$hidden_notices = get_option( 'um_hidden_admin_notices', array() );
+				if ( ! is_array( $hidden_notices ) ) {
+					$hidden_notices = array();
+				}
+
+				$hidden_notices[] = 'wrong_pages';
+
+				update_option( 'um_hidden_admin_notices', $hidden_notices );
+			}
 		}
 
 		/**
@@ -1721,6 +1835,8 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 			foreach ( $statuses as $status ) {
 				delete_transient( "um_count_users_{$status}" );
 			}
+
+			delete_transient( 'um_count_users_all' );
 
 			do_action( 'um_flush_user_status_cache' );
 
@@ -1772,6 +1888,9 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 				'post_title'  => sprintf( __( 'Duplicate of %s', 'ultimate-member' ), get_the_title( $post_id ) ),
 				'post_status' => 'publish',
 				'post_author' => get_current_user_id(),
+				'meta_input'  => array(
+					'_um_mode' => get_post_meta( $post_id, '_um_mode', true ),
+				),
 			);
 
 			$n_id = wp_insert_post( $n );
@@ -1779,7 +1898,7 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 			$n_fields = get_post_custom( $post_id );
 			foreach ( $n_fields as $key => $value ) {
 				if ( '_um_custom_fields' === $key ) {
-					$the_value = maybe_unserialize( $value[0] );
+					$the_value = um_maybe_unserialize( $value[0] );
 				} else {
 					$the_value = $value[0];
 				}
@@ -1801,90 +1920,16 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 		}
 
 		/**
-		 * Various user actions.
-		 */
-		public function user_action() {
-			if ( ! current_user_can( 'edit_users' ) ) {
-				die();
-			}
-			if ( ! isset( $_REQUEST['sub'] ) ) {
-				die();
-			}
-			if ( ! isset( $_REQUEST['user_id'] ) ) {
-				die();
-			}
-
-			um_fetch_user( absint( $_REQUEST['user_id'] ) );
-
-			$subaction = sanitize_key( $_REQUEST['sub'] );
-
-			/**
-			 * UM hook
-			 *
-			 * @type action
-			 * @title um_admin_user_action_hook
-			 * @description Action on bulk user subaction
-			 * @input_vars
-			 * [{"var":"$subaction","type":"string","desc":"Bulk Subaction"}]
-			 * @change_log
-			 * ["Since: 2.0"]
-			 * @usage add_action( 'um_admin_user_action_hook', 'function_name', 10, 1 );
-			 * @example
-			 * <?php
-			 * add_action( 'um_admin_user_action_hook', 'my_admin_user_action', 10, 1 );
-			 * function my_admin_user_action( $subaction ) {
-			 *     // your code here
-			 * }
-			 * ?>
-			 */
-			do_action( 'um_admin_user_action_hook', $subaction );
-			/**
-			 * UM hook
-			 *
-			 * @type action
-			 * @title um_admin_user_action_{$subaction}_hook
-			 * @description Action on bulk user subaction
-			 * @change_log
-			 * ["Since: 2.0"]
-			 * @usage add_action( 'um_admin_user_action_{$subaction}_hook', 'function_name', 10 );
-			 * @example
-			 * <?php
-			 * add_action( 'um_admin_user_action_{$subaction}_hook', 'my_admin_user_action', 10 );
-			 * function my_admin_user_action() {
-			 *     // your code here
-			 * }
-			 * ?>
-			 */
-			do_action( "um_admin_user_action_{$subaction}_hook" );
-
-			um_reset_user();
-
-			wp_safe_redirect( add_query_arg( 'update', 'um_user_updated', admin_url( '?page=ultimatemember' ) ) );
-			exit;
-		}
-
-		/**
 		 * Manual check templates versions.
 		 */
 		public function check_templates_version() {
-			$templates = UM()->admin_settings()->get_override_templates( true );
-			$out_date  = false;
-
-			foreach ( $templates as $template ) {
-				if ( 0 === $template['status_code'] ) {
-					$out_date = true;
-					break;
-				}
-			}
-
-			if ( false === $out_date ) {
-				delete_option( 'um_override_templates_outdated' );
-			}
+			UM()->common()->theme()->flush_transient_templates_data();
 
 			$url = add_query_arg(
 				array(
-					'page' => 'um_options',
-					'tab'  => 'override_templates',
+					'page'    => 'um_options',
+					'tab'     => 'advanced',
+					'section' => 'override_templates',
 				),
 				admin_url( 'admin.php' )
 			);
@@ -1917,7 +1962,6 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 				$action = sanitize_key( $_REQUEST['um_adm_action'] );
 
 				$individual_nonce_actions = array(
-					'user_action',
 					'duplicate_form',
 				);
 				$individual_nonce_actions = apply_filters( 'um_adm_action_individual_nonce_actions', $individual_nonce_actions );
@@ -2012,9 +2056,9 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 		 *
 		 * @return string
 		 */
-		function gettext( $translation, $text, $domain ) {
+		public function gettext( $translation, $text, $domain ) {
 			global $post;
-			if ( isset( $post->post_type ) && $this->is_plugin_post_type() ) {
+			if ( isset( $post->post_type ) && $this->screen()->is_own_post_type() ) {
 				$translations = get_translations_for_domain( $domain );
 				if ( $text == 'Publish' ) {
 					return $translations->translate( 'Create' );
@@ -2026,7 +2070,6 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 			return $translation;
 		}
 
-
 		/**
 		 * Fix parent file for correct highlighting
 		 *
@@ -2034,13 +2077,25 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 		 *
 		 * @return string
 		 */
-		function parent_file( $parent_file ) {
+		public function parent_file( $parent_file ) {
 			global $current_screen;
 			$screen_id = $current_screen->id;
 			if ( strstr( $screen_id, 'um_' ) ) {
 				$parent_file = 'ultimatemember';
 			}
 			return $parent_file;
+		}
+
+		/**
+		 * @since 2.8.7
+		 *
+		 * @return Actions_Listener
+		 */
+		public function actions_listener() {
+			if ( empty( UM()->classes['um\admin\actions_listener'] ) ) {
+				UM()->classes['um\admin\actions_listener'] = new Actions_Listener();
+			}
+			return UM()->classes['um\admin\actions_listener'];
 		}
 
 		/**
@@ -2068,6 +2123,18 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 		}
 
 		/**
+		 * @since 2.8.0
+		 *
+		 * @return Screen
+		 */
+		public function screen() {
+			if ( empty( UM()->classes['um\admin\screen'] ) ) {
+				UM()->classes['um\admin\screen'] = new Screen();
+			}
+			return UM()->classes['um\admin\screen'];
+		}
+
+		/**
 		 * @since 2.6.8
 		 *
 		 * @return Secure
@@ -2089,6 +2156,47 @@ if ( ! class_exists( 'um\admin\Admin' ) ) {
 				UM()->classes['um\admin\site_health'] = new Site_Health();
 			}
 			return UM()->classes['um\admin\site_health'];
+		}
+
+		/**
+		 * @since 2.8.7
+		 *
+		 * @return Users_Columns
+		 */
+		public function users_columns() {
+			if ( empty( UM()->classes['um\admin\users_columns'] ) ) {
+				UM()->classes['um\admin\users_columns'] = new Users_Columns();
+			}
+			return UM()->classes['um\admin\users_columns'];
+		}
+
+		/**
+		 * @since 2.13.0
+		 *
+		 * @return WP_Config
+		 */
+		public function wp_config() {
+			if ( empty( UM()->classes['um\admin\wp_config'] ) ) {
+				UM()->classes['um\admin\wp_config'] = new WP_Config();
+			}
+			return UM()->classes['um\admin\wp_config'];
+		}
+
+		/**
+		 * @since 2.10.6
+		 *
+		 * @param bool|array $data
+		 * @return null|Extensions_Updater
+		 */
+		public function extension_updater( $data = false ) {
+			if ( empty( $data['slug'] ) ) {
+				return null;
+			}
+			$class_index = 'um\admin\extensions_updater_' . $data['slug'];
+			if ( ! isset( UM()->classes[ $class_index ] ) || empty( UM()->classes[ $class_index ] ) ) {
+				UM()->classes[ $class_index ] = new Extensions_Updater( $data );
+			}
+			return UM()->classes[ $class_index ];
 		}
 	}
 }

@@ -379,22 +379,65 @@ if ( ! class_exists( 'um\core\Roles_Capabilities' ) ) {
 			return $this->get_um_user_role( $user_id );
 		}
 
-
 		/**
-		 * @param $user_id
+		 * Get the list of the user roles.
+		 *
+		 * @since 2.0
+		 * @since 2.13.1 Added priority order option
+		 *
+		 * @param int  $user_id        User ID.
+		 * @param bool $priority_order Use ordering the user roles based on their UM priority settings. Since 2.13.1. `false` by default.
 		 *
 		 * @return array|bool
 		 */
-		function get_all_user_roles( $user_id ) {
+		public function get_all_user_roles( $user_id, $priority_order = false ) {
+			$user = get_userdata( $user_id );
+			if ( empty( $user->roles ) ) {
+				return false;
+			}
+
+			if ( false === $priority_order ) {
+				return array_values( $user->roles );
+			}
+
 			$user = get_userdata( $user_id );
 
 			if ( empty( $user->roles ) ) {
 				return false;
 			}
 
-			return array_values( $user->roles );
-		}
+			// User has roles so look for a UM Role one
+			$um_roles_keys = get_option( 'um_roles', array() );
+			if ( ! empty( $um_roles_keys ) ) {
+				$um_roles_keys = array_map(
+					function ( $item ) {
+						return 'um_' . $item;
+					},
+					$um_roles_keys
+				);
+			}
 
+			$orders = array();
+			foreach ( array_values( $user->roles ) as $userrole ) {
+				if ( ! empty( $um_roles_keys ) && in_array( $userrole, $um_roles_keys, true ) ) {
+					$userrole_metakey = substr( $userrole, 3 );
+				} else {
+					$userrole_metakey = $userrole;
+				}
+
+				$rolemeta = get_option( "um_role_{$userrole_metakey}_meta", false );
+
+				if ( ! $rolemeta ) {
+					$orders[ $userrole ] = 0;
+					continue;
+				}
+
+				$orders[ $userrole ] = ! empty( $rolemeta['_um_priority'] ) ? $rolemeta['_um_priority'] : 0;
+			}
+
+			arsort( $orders );
+			return array_keys( $orders );
+		}
 
 		/**
 		 * @param $user_id
@@ -444,49 +487,59 @@ if ( ! class_exists( 'um\core\Roles_Capabilities' ) ) {
 			return array_shift( $roles_in_priority );
 		}
 
-
 		/**
 		 * Get editable UM user roles
 		 *
 		 * @return array
 		 */
-		function get_editable_user_roles() {
+		public function get_editable_user_roles() {
 			$editable_roles = array( 'subscriber' );
 
 			// User has roles so look for a UM Role one
 			$um_roles_keys = get_option( 'um_roles', array() );
 			if ( ! empty( $um_roles_keys ) && is_array( $um_roles_keys ) ) {
-				$um_roles_keys = array_map( function( $item ) {
-					return 'um_' . $item;
-				}, $um_roles_keys );
+				$um_roles_keys = array_map(
+					static function ( $item ) {
+						return 'um_' . $item;
+					},
+					$um_roles_keys
+				);
 
 				$editable_roles = array_merge( $editable_roles, $um_roles_keys );
 			}
 
+			$banned_admin_capabilities = UM()->common()->secure()->get_banned_capabilities_list();
+			foreach ( $editable_roles as $k => $editable_role_slug ) {
+				$editable_role = get_role( $editable_role_slug );
+				if ( null !== $editable_role ) {
+					foreach ( $banned_admin_capabilities as $cap_key ) {
+						if ( $editable_role->has_cap( $cap_key ) ) {
+							unset( $editable_roles[ $k ] );
+							break;
+						}
+					}
+				}
+			}
+
 			/**
-			 * UM hook
+			 * Filters Ultimate Member editable roles list.
 			 *
-			 * @type filter
-			 * @title um_extend_editable_roles
-			 * @description Extend Editable User Roles
-			 * @input_vars
-			 * [{"var":"$editable_roles","type":"array","desc":"Editable Roles Keys"}]
-			 * @change_log
-			 * ["Since: 2.6.0"]
-			 * @usage add_filter( 'um_extend_editable_roles', 'function_name', 10, 1 );
-			 * @example
-			 * <?php
-			 * add_filter( 'um_extend_editable_roles', 'my_um_extend_editable_roles', 10, 1 );
-			 * function my_um_extend_editable_roles( $editable_roles ) {
-			 *     // your code here
+			 * @since 2.0.0
+			 * @hook um_extend_editable_roles
+			 *
+			 * @param {array} $editable_roles Ultimate Member editable roles list.
+			 *
+			 * @return {array} Ultimate Member editable roles list.
+			 *
+			 * @example <caption>Change Ultimate Member editable roles.</caption>
+			 * function custom_um_extend_editable_roles( $editable_roles ) {
+			 *     $editable_roles[] = 'editor';
 			 *     return $editable_roles;
 			 * }
-			 * ?>
+			 * add_filter( 'um_extend_editable_roles', 'custom_um_extend_editable_roles' );
 			 */
-			$editable_roles = apply_filters( 'um_extend_editable_roles', $editable_roles );
-			return $editable_roles;
+			return apply_filters( 'um_extend_editable_roles', array_values( $editable_roles ) );
 		}
-
 
 		/**
 		 * @param $user_id
@@ -655,7 +708,7 @@ if ( ! class_exists( 'um\core\Roles_Capabilities' ) ) {
 		 *
 		 * @return array
 		 */
-		function get_roles( $add_default = false, $exclude = null ) {
+		public function get_roles( $add_default = false, $exclude = null ) {
 			global $wp_roles;
 
 			if ( empty( $wp_roles ) ) {
@@ -670,15 +723,22 @@ if ( ! class_exists( 'um\core\Roles_Capabilities' ) ) {
 
 			if ( $exclude ) {
 				foreach ( $exclude as $role ) {
-					unset ( $roles[ $role ] );
+					unset( $roles[ $role ] );
 				}
 			}
 
-			$roles = array_map( 'stripslashes', $roles );
+			$roles = array_map(
+				function( $role ) {
+					if ( is_string( $role ) ) {
+						return stripslashes( $role );
+					}
+					return $role;
+				},
+				$roles
+			);
 
 			return $roles;
 		}
-
 
 		/**
 		 * Current user can
@@ -688,28 +748,30 @@ if ( ! class_exists( 'um\core\Roles_Capabilities' ) ) {
 		 *
 		 * @return bool|int
 		 */
-		function um_current_user_can( $cap, $user_id ) {
+		public function um_current_user_can( $cap, $user_id ) {
 			if ( ! is_user_logged_in() ) {
 				return false;
 			}
 
+			$user_id = absint( $user_id ); // typecast
+
 			$return = 1;
 
-			um_fetch_user( get_current_user_id() );
+			if ( get_current_user_id() !== um_user( 'ID' ) ) {
+				$temp_id = um_user( 'ID' );
+				um_fetch_user( get_current_user_id() );
+			}
 
 			$current_user_roles = $this->get_all_user_roles( $user_id );
 
-			switch( $cap ) {
+			switch ( $cap ) {
 				case 'edit':
-
-					if ( get_current_user_id() == $user_id ) {
-						if ( um_user( 'can_edit_profile' ) ) {
-							$return = 1;
-						} else {
+					if ( get_current_user_id() === $user_id ) {
+						if ( ! um_user( 'can_edit_profile' ) ) {
 							$return = 0;
 						}
 					} else {
-
+						// don't merge these `if` conditions!
 						if ( ! um_user( 'can_access_private_profile' ) && UM()->user()->is_private_profile( $user_id ) ) {
 							$return = 0;
 						} else {
@@ -718,77 +780,75 @@ if ( ! class_exists( 'um\core\Roles_Capabilities' ) ) {
 							} else {
 								if ( um_user( 'can_edit_roles' ) && ( empty( $current_user_roles ) || count( array_intersect( $current_user_roles, um_user( 'can_edit_roles' ) ) ) <= 0 ) ) {
 									$return = 0;
-								} else {
-									$return = 1;
 								}
 							}
 						}
 					}
-
 					break;
 
 				case 'delete':
-					if ( ! um_user( 'can_delete_everyone' ) )
+					if ( ! um_user( 'can_delete_everyone' ) ) {
 						$return = 0;
-					elseif ( um_user( 'can_delete_roles' ) && ( empty( $current_user_roles ) || count( array_intersect( $current_user_roles, um_user( 'can_delete_roles' ) ) ) <= 0 ) )
+					} elseif ( um_user( 'can_delete_roles' ) && ( empty( $current_user_roles ) || count( array_intersect( $current_user_roles, um_user( 'can_delete_roles' ) ) ) <= 0 ) ) {
 						$return = 0;
+					}
 					break;
 
 			}
 
-			um_fetch_user( $user_id );
+			if ( ! empty( $temp_id ) ) {
+				um_fetch_user( $temp_id );
+			}
 
 			return $return;
 		}
 
-
 		/**
-		 * User can ( role settings )
+		 * User can (role settings)
 		 *
 		 * @param $permission
 		 * @return bool|mixed
 		 */
-		function um_user_can( $permission ) {
-			if ( ! is_user_logged_in() )
+		public function um_user_can( $permission ) {
+			if ( ! is_user_logged_in() ) {
 				return false;
+			}
 
 			$user_id = get_current_user_id();
-			$role = UM()->roles()->get_priority_user_role( $user_id );
+			$role    = UM()->roles()->get_priority_user_role( $user_id );
 
 			$permissions = $this->role_data( $role );
-
 			/**
-			 * UM hook
+			 * Filters User Permissions.
 			 *
-			 * @type filter
-			 * @title um_user_permissions_filter
-			 * @description Change User Permissions
-			 * @input_vars
-			 * [{"var":"$permissions","type":"array","desc":"User Permissions"},
-			 * {"var":"$user_id","type":"int","desc":"User ID"}]
-			 * @change_log
-			 * ["Since: 2.0"]
-			 * @usage
-			 * <?php add_filter( 'um_user_permissions_filter', 'function_name', 10, 2 ); ?>
-			 * @example
-			 * <?php
-			 * add_filter( 'um_user_permissions_filter', 'my_user_permissions', 10, 2 );
+			 * @param {array} $permissions User Permissions.
+			 * @param {int}   $user_id     User ID.
+			 *
+			 * @return {array} User Permissions.
+			 *
+			 * @since 2.0
+			 * @hook um_user_permissions_filter
+			 *
+			 * @example <caption>Add custom user permissions.</caption>
 			 * function my_user_permissions( $permissions, $user_id ) {
 			 *     // your code here
 			 *     return $permissions;
 			 * }
-			 * ?>
+			 * add_filter( 'um_user_permissions_filter', 'my_user_permissions', 10, 2 );
 			 */
 			$permissions = apply_filters( 'um_user_permissions_filter', $permissions, $user_id );
 
-			if ( isset( $permissions[ $permission ] ) && is_serialized( $permissions[ $permission ] ) )
-				return unserialize( $permissions[ $permission ] );
+			if ( isset( $permissions[ $permission ] ) && is_serialized( $permissions[ $permission ] ) ) {
+				return um_maybe_unserialize( $permissions[ $permission ] );
+			}
 
-			if ( isset( $permissions[ $permission ] ) && is_array( $permissions[ $permission ] ) )
+			if ( isset( $permissions[ $permission ] ) && is_array( $permissions[ $permission ] ) ) {
 				return $permissions[ $permission ];
+			}
 
-			if ( isset( $permissions[ $permission ] ) && $permissions[ $permission ] == 1 )
+			if ( isset( $permissions[ $permission ] ) && $permissions[ $permission ] == 1 ) {
 				return true;
+			}
 
 			return false;
 		}

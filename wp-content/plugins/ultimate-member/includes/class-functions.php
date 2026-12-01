@@ -1,36 +1,27 @@
-<?php if ( ! defined( 'ABSPATH' ) ) exit;
-
+<?php
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
 
 if ( ! class_exists( 'UM_Functions' ) ) {
-
 
 	/**
 	 * Class UM_Functions
 	 */
 	class UM_Functions {
 
-
 		/**
 		 * Store URL
 		 *
 		 * @var string
 		 */
-		var $store_url = 'https://ultimatemember.com/';
-
+		public static $store_url = 'https://ultimatemember.com/?edd-request=get-info';
 
 		/**
 		 * WP remote Post timeout
 		 * @var int
 		 */
-		var $request_timeout = 60;
-
-
-		/**
-		 * UM_Functions constructor.
-		 */
-		function __construct() {
-		}
-
+		public static $request_timeout = 60;
 
 		/**
 		 * Check if AJAX now
@@ -41,21 +32,37 @@ if ( ! class_exists( 'UM_Functions' ) ) {
 			return function_exists( 'wp_doing_ajax' ) ? wp_doing_ajax() : defined( 'DOING_AJAX' );
 		}
 
-
 		/**
-		 * Check frontend nonce
+		 * Check if the user rate limit has been reached based on the provided context
 		 *
-		 * @param bool $action
+		 * @param string   $context      The context for which the rate limit check is being performed
+		 * @param int|null $requests_num Number requests per minute. Default 10.
+		 *
+		 * @return bool True if the rate limit has been reached, false otherwise
 		 */
-		function check_ajax_nonce( $action = false ) {
-			$nonce = isset( $_REQUEST['nonce'] ) ? sanitize_text_field( $_REQUEST['nonce'] ) : '';
-			$action = empty( $action ) ? 'um-frontend-nonce' : $action;
-
-			if ( ! wp_verify_nonce( $nonce, $action ) ) {
-				wp_send_json_error( esc_js( __( 'Wrong Nonce', 'ultimate-member' ) ) );
+		public function is_rate_limited( $context, $requests_num = 10 ) {
+			if ( is_user_logged_in() ) {
+				return false;
 			}
-		}
 
+			if ( ! UM()->options()->get( 'ajax_nopriv_rate_limit' ) ) {
+				return false;
+			}
+
+			$transient_name = 'um_ajax_nopriv_rate_limit_' . md5( $context . '_' . $_SERVER['REMOTE_ADDR'] );
+			$rate_limit     = get_transient( $transient_name );
+			$requests_num   = apply_filters( 'um_ajax_rate_limit_requests_num', $requests_num, $context ); // 10 requests per minute per IP
+
+			if ( false === $rate_limit ) {
+				set_transient( $transient_name, 1, MINUTE_IN_SECONDS );
+			} elseif ( $rate_limit < $requests_num ) {
+				set_transient( $transient_name, $rate_limit + 1, MINUTE_IN_SECONDS );
+			} else {
+				return true;
+			}
+
+			return false;
+		}
 
 		/**
 		 * What type of request is this?
@@ -335,32 +342,13 @@ if ( ! class_exists( 'UM_Functions' ) ) {
 
 
 		/**
-		 * @return mixed|void
+		 * @deprecated 2.8.0
+		 *
+		 * @return array
 		 */
-		function cpt_list() {
-			/**
-			 * UM hook
-			 *
-			 * @type filter
-			 * @title um_cpt_list
-			 * @description Extend UM Custom Post Types
-			 * @input_vars
-			 * [{"var":"$list","type":"array","desc":"Custom Post Types list"}]
-			 * @change_log
-			 * ["Since: 2.0"]
-			 * @usage
-			 * <?php add_filter( 'um_cpt_list', 'function_name', 10, 1 ); ?>
-			 * @example
-			 * <?php
-			 * add_filter( 'um_cpt_list', 'my_cpt_list', 10, 1 );
-			 * function my_admin_pending_queue( $list ) {
-			 *     // your code here
-			 *     return $list;
-			 * }
-			 * ?>
-			 */
-			$cpt = apply_filters( 'um_cpt_list', array( 'um_form', 'um_directory' ) );
-			return $cpt;
+		public function cpt_list() {
+			_deprecated_function( __METHOD__, '2.8.0', 'UM()->common()->cpt()->get_list()' );
+			return UM()->common()->cpt()->get_list();
 		}
 
 
@@ -415,11 +403,18 @@ if ( ! class_exists( 'UM_Functions' ) ) {
 		}
 
 		/**
-		 * @param string $context
+		 * Retrieves the allowed HTML tags and attributes for a specific context.
 		 *
-		 * @return array
+		 * @param string $context       The context to evaluate. For example, 'wp-admin', 'templates'.
+		 *                              Determines which set of HTML tags and attributes are returned.
+		 * @param bool   $ignore_global Optional. Whether to ignore globally allowed HTML tags and attributes.
+		 *                              Defaults to false.
+		 *
+		 * @return array An associative array of allowed HTML tags and their respective attributes.
+		 *               The array structure maps tag names to arrays of attribute names as keys,
+		 *               with boolean values indicating attribute allowance.
 		 */
-		public function get_allowed_html( $context = '' ) {
+		public function get_allowed_html( $context = '', $ignore_global = false ) {
 			switch ( $context ) {
 				case 'wp-admin':
 					$allowed_html = array(
@@ -437,6 +432,7 @@ if ( ! class_exists( 'UM_Functions' ) ) {
 							'usemap'   => true,
 							'width'    => true,
 						),
+						'ol'       => array(),
 						'ul'       => array(),
 						'li'       => array(),
 						'h1'       => array(
@@ -573,15 +569,38 @@ if ( ! class_exists( 'UM_Functions' ) ) {
 						),
 					);
 					break;
+
 				case 'templates':
 					$allowed_html = array(
-						'style'    => array(),
-						'link'     => array(
+						'style'      => array(),
+						'link'       => array(
 							'rel'   => true,
 							'href'  => true,
 							'media' => true,
 						),
-						'form'     => array(
+						'svg'        => array(
+							'xmlns'               => true,
+							'height'              => true,
+							'preserveaspectratio' => true,
+							'viewbox'             => true,
+							'width'               => true,
+							'x'                   => true,
+							'y'                   => true,
+							'fill'                => true,
+							'stroke'              => true,
+							'stroke-linecap'      => true,
+							'stroke-linejoin'     => true,
+							'stroke-width'        => true,
+						),
+						'path'       => array(
+							'd'               => true,
+							'stroke'          => true,
+							'stroke-width'    => true,
+							'stroke-linecap'  => true,
+							'stroke-linejoin' => true,
+							'fill'            => true,
+						),
+						'form'       => array(
 							'action'         => true,
 							'accept'         => true,
 							'accept-charset' => true,
@@ -589,11 +608,12 @@ if ( ! class_exists( 'UM_Functions' ) ) {
 							'method'         => true,
 							'name'           => true,
 							'target'         => true,
+							'novalidate'     => true,
 						),
-						'label'    => array(
+						'label'      => array(
 							'for' => true,
 						),
-						'select'   => array(
+						'select'     => array(
 							'name'         => true,
 							'multiple'     => true,
 							'disabled'     => true,
@@ -601,12 +621,12 @@ if ( ! class_exists( 'UM_Functions' ) ) {
 							'required'     => true,
 							'autocomplete' => true,
 						),
-						'option'   => array(
+						'option'     => array(
 							'value'    => true,
 							'selected' => true,
 							'disabled' => true,
 						),
-						'input'    => array(
+						'input'      => array(
 							'type'         => true,
 							'name'         => true,
 							'value'        => true,
@@ -625,7 +645,7 @@ if ( ! class_exists( 'UM_Functions' ) ) {
 							'maxlength'    => true,
 							'pattern'      => true,
 						),
-						'textarea' => array(
+						'textarea'   => array(
 							'cols'         => true,
 							'rows'         => true,
 							'disabled'     => true,
@@ -633,8 +653,21 @@ if ( ! class_exists( 'UM_Functions' ) ) {
 							'readonly'     => true,
 							'required'     => true,
 							'autocomplete' => true,
+							'placeholder'  => true,
 						),
-						'img'      => array(
+						'button'     => array(
+							'type'         => true,
+							'name'         => true,
+							'value'        => true,
+							'placeholder'  => true,
+							'readonly'     => true,
+							'disabled'     => true,
+							'checked'      => true,
+							'selected'     => true,
+							'required'     => true,
+							'autocomplete' => true,
+						),
+						'img'        => array(
 							'alt'      => true,
 							'align'    => true,
 							'border'   => true,
@@ -648,27 +681,113 @@ if ( ! class_exists( 'UM_Functions' ) ) {
 							'usemap'   => true,
 							'width'    => true,
 						),
-						'h1'       => array(
+						'h1'         => array(
 							'align' => true,
 						),
-						'h2'       => array(
+						'h2'         => array(
 							'align' => true,
 						),
-						'h3'       => array(
+						'h3'         => array(
 							'align' => true,
 						),
-						'p'        => array(
+						'h4'         => array(
+							'align' => true,
+						),
+						'h5'         => array(
+							'align' => true,
+						),
+						'h6'         => array(
+							'align' => true,
+						),
+						'p'          => array(
 							'align' => true,
 							'dir'   => true,
 							'lang'  => true,
 						),
-						'ul'       => array(),
-						'li'       => array(),
-						'time'     => array(
+						'ol'         => array(),
+						'ul'         => array(),
+						'li'         => array(),
+						'time'       => array(
 							'datetime' => true,
+						),
+						'section'    => array(),
+						'table'      => array(
+							'align'       => true,
+							'bgcolor'     => true,
+							'border'      => true,
+							'cellpadding' => true,
+							'cellspacing' => true,
+							'dir'         => true,
+							'rules'       => true,
+							'summary'     => true,
+							'width'       => true,
+						),
+						'tbody'      => array(
+							'align'   => true,
+							'char'    => true,
+							'charoff' => true,
+							'valign'  => true,
+						),
+						'thead'      => array(
+							'align'   => true,
+							'char'    => true,
+							'charoff' => true,
+							'valign'  => true,
+						),
+						'th'         => array(
+							'abbr'    => true,
+							'align'   => true,
+							'axis'    => true,
+							'bgcolor' => true,
+							'char'    => true,
+							'charoff' => true,
+							'colspan' => true,
+							'headers' => true,
+							'height'  => true,
+							'nowrap'  => true,
+							'rowspan' => true,
+							'scope'   => true,
+							'valign'  => true,
+							'width'   => true,
+						),
+						'tr'         => array(
+							'align'   => true,
+							'bgcolor' => true,
+							'char'    => true,
+							'charoff' => true,
+							'valign'  => true,
+						),
+						'td'         => array(
+							'abbr'    => true,
+							'align'   => true,
+							'axis'    => true,
+							'bgcolor' => true,
+							'char'    => true,
+							'charoff' => true,
+							'colspan' => true,
+							'dir'     => true,
+							'headers' => true,
+							'height'  => true,
+							'nowrap'  => true,
+							'rowspan' => true,
+							'scope'   => true,
+							'valign'  => true,
+							'width'   => true,
+						),
+						'tfoot'      => array(
+							'align'   => true,
+							'char'    => true,
+							'charoff' => true,
+							'valign'  => true,
+						),
+						'noscript'   => array(),
+						'del'        => array(),
+						'blockquote' => array(
+							'cite' => true,
 						),
 					);
 					break;
+
 				case 'admin_notice':
 					$allowed_html = array(
 						'p'      => array(
@@ -684,49 +803,84 @@ if ( ! class_exists( 'UM_Functions' ) ) {
 						),
 					);
 					break;
+
+				case 'user_input':
+					/**
+					 * Restricted HTML allowlist for user-provided content.
+					 *
+					 * This intentionally does not inherit WordPress global/common attributes
+					 * or the full `post`, `user_description` HTML allowlist.
+					 * Only formatting elements and the explicitly required link attributes are allowed.
+					 */
+					$allowed_html = array(
+						'p'          => array(),
+						'br'         => array(),
+						'strong'     => array(),
+						'em'         => array(),
+						'i'          => array(),
+						'b'          => array(),
+						'q'          => array(),
+						'u'          => array(),
+						's'          => array(),
+						'code'       => array(),
+						'blockquote' => array(),
+						'ul'         => array(),
+						'ol'         => array(),
+						'li'         => array(),
+						'a'          => array(
+							'href'  => true,
+							'title' => true,
+							'rel'   => true,
+						),
+					);
+					break;
+
 				default:
 					$allowed_html = array();
 					break;
 			}
 
-			$global_allowed = array(
-				'a'      => array(
-					'href'     => array(),
-					'rel'      => true,
-					'rev'      => true,
-					'name'     => true,
-					'target'   => true,
-					'download' => array(
-						'valueless' => 'y',
+			if ( false === $ignore_global ) {
+				$global_allowed = array(
+					'a'      => array(
+						'href'     => array(),
+						'rel'      => true,
+						'rev'      => true,
+						'name'     => true,
+						'target'   => true,
+						'download' => array(
+							'valueless' => 'y',
+						),
 					),
-				),
-				'em'     => array(),
-				'i'      => array(),
-				'q'      => array(
-					'cite' => true,
-				),
-				's'      => array(),
-				'strike' => array(),
-				'strong' => array(),
-				'br'     => array(),
-				'div'    => array(
-					'align' => true,
-					'dir'   => true,
-					'lang'  => true,
-				),
-				'span'   => array(
-					'dir'   => true,
-					'align' => true,
-					'lang'  => true,
-				),
-				'code'   => array(),
-				'hr'     => array(
-					'style' => true,
-				),
-			);
+					'em'     => array(),
+					'i'      => array(),
+					'b'      => array(),
+					'q'      => array(
+						'cite' => true,
+					),
+					's'      => array(),
+					'strike' => array(),
+					'strong' => array(),
+					'br'     => array(),
+					'div'    => array(
+						'align' => true,
+						'dir'   => true,
+						'lang'  => true,
+					),
+					'span'   => array(
+						'dir'   => true,
+						'align' => true,
+						'lang'  => true,
+					),
+					'code'   => array(),
+					'hr'     => array(
+						'style' => true,
+					),
+				);
 
-			$allowed_html = array_merge( $global_allowed, $allowed_html );
-			$allowed_html = array_map( '_wp_add_global_attributes', $allowed_html );
+				$allowed_html = array_merge_recursive( $global_allowed, $allowed_html );
+				$allowed_html = array_map( '_wp_add_global_attributes', $allowed_html );
+			}
 
 			/**
 			 * Filters the allowed HTML tags and their attributes in the late escaping before echo.
@@ -753,9 +907,25 @@ if ( ! class_exists( 'UM_Functions' ) ) {
 			 * }
 			 * add_filter( 'um_late_escaping_allowed_tags', 'add_extra_kses_allowed_tags', 10, 2 );
 			 */
-			$allowed_html = apply_filters( 'um_late_escaping_allowed_tags', $allowed_html, $context );
+			return apply_filters( 'um_late_escaping_allowed_tags', $allowed_html, $context );
+		}
 
-			return $allowed_html;
+		/**
+		 * Check frontend nonce
+		 *
+		 * @depecated 2.14.0
+		 *
+		 * @param bool|string $action
+		 */
+		public function check_ajax_nonce( $action = false ) {
+			// _deprecated_function( __METHOD__, '2.14.0' ); todo uncomment as soon as all extensions are ready for 3.0 in the old UI.
+
+			$nonce  = isset( $_REQUEST['nonce'] ) ? sanitize_text_field( $_REQUEST['nonce'] ) : '';
+			$action = empty( $action ) ? 'um-frontend-nonce' : $action;
+
+			if ( ! wp_verify_nonce( $nonce, $action ) ) {
+				wp_send_json_error( esc_js( __( 'Wrong Nonce', 'ultimate-member' ) ) );
+			}
 		}
 	}
 }

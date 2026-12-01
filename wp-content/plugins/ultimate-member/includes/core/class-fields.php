@@ -1,6 +1,8 @@
 <?php
 namespace um\core;
 
+use Exception;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -71,10 +73,15 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 		public $disable_tooltips = false;
 
 		/**
+		 * @var array
+		 */
+		private $has_db_value_cache = array();
+
+		/**
 		 * Fields constructor.
 		 */
 		public function __construct() {
-			$this->timestamp = current_time( 'timestamp' );
+			$this->timestamp = time();
 		}
 
 		/**
@@ -125,21 +132,54 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 			}
 
 			foreach ( $social as $k => $arr ) {
-				if ( um_profile( $k ) ) {
-					if ( array_key_exists( 'match', $arr ) ) {
-						$match = is_array( $arr['match'] ) ? $arr['match'][0] : $arr['match'];
-					} else {
-						$match = null;
-					}
-					$arr['url_target'] = isset( $arr['url_target'] ) ? $arr['url_target'] : '_blank';
-					?>
-
-					<a href="<?php echo esc_url( um_filtered_social_link( $k, $match ) ); ?>"
-					style="background: <?php echo esc_attr( $arr['color'] ); ?>;" target="<?php echo esc_attr( $arr['url_target'] ); ?>" class="um-tip-n"
-					title="<?php echo esc_attr( $arr['title'] ); ?>"><i class="<?php echo esc_attr( $arr['icon'] ); ?>"></i></a>
-
-					<?php
+				if ( ! um_profile( $k ) ) {
+					continue;
 				}
+
+				if ( empty( $this->set_id ) ) {
+					$profile_forms = get_posts(
+						array(
+							'post_type'      => 'um_form',
+							'meta_query'     => array(
+								array(
+									'key'   => '_um_mode',
+									'value' => 'profile',
+								),
+							),
+							'posts_per_page' => -1,
+							'fields'         => 'ids',
+						)
+					);
+					foreach ( $profile_forms as $form_id ) {
+						$this->set_id   = $form_id;
+						$this->set_mode = 'profile';
+						$field_data     = UM()->fields()->get_field( $k );
+						if ( ! um_can_view_field( $field_data ) ) {
+							$this->set_id   = null;
+							$this->set_mode = null;
+							continue 2;
+						}
+					}
+				} else {
+					$field_data = UM()->fields()->get_field( $k );
+					if ( ! um_can_view_field( $field_data ) ) {
+						continue;
+					}
+				}
+
+				if ( array_key_exists( 'match', $arr ) ) {
+					$match = is_array( $arr['match'] ) ? $arr['match'][0] : $arr['match'];
+				} else {
+					$match = null;
+				}
+				$arr['url_target'] = isset( $arr['url_target'] ) ? $arr['url_target'] : '_blank';
+				?>
+
+				<a href="<?php echo esc_url( um_filtered_social_link( $k, $match ) ); ?>"
+				style="background: <?php echo esc_attr( $arr['color'] ); ?>;" target="<?php echo esc_attr( $arr['url_target'] ); ?>" class="um-tip-n"
+				title="<?php echo esc_attr( $arr['title'] ); ?>"><i class="<?php echo esc_attr( $arr['icon'] ); ?>"></i></a>
+
+				<?php
 			}
 		}
 
@@ -441,10 +481,14 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 		 * @param array  $position
 		 */
 		private function add_field_from_predefined( $global_id, $form_id, $position = array() ) {
-			$fields      = UM()->query()->get_attr( 'custom_fields', $form_id );
-			$field_scope = UM()->builtin()->predefined_fields;
+			$fields = UM()->query()->get_attr( 'custom_fields', $form_id );
+			if ( empty( $fields ) || ! is_array( $fields ) ) {
+				$fields = array();
+			}
 
 			if ( ! isset( $fields[ $global_id ] ) ) {
+				$field_scope = UM()->builtin()->predefined_fields;
+
 				$count = 1;
 				if ( ! empty( $fields ) ) {
 					$count = count( $fields ) + 1;
@@ -596,150 +640,162 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 		/**
 		 * Checks if field has a server-side error
 		 *
-		 * @param  string $key
+		 * @param string $key
 		 *
-		 * @return boolean
+		 * @return bool
 		 */
-		function is_error( $key ) {
+		public function is_error( $key ) {
 			return UM()->form()->has_error( $key );
 		}
 
 		/**
 		 * Checks if field has a notice
 		 *
-		 * @param  string $key
+		 * @param string $key
 		 *
-		 * @return boolean
+		 * @return bool
 		 */
-		function is_notice( $key ) {
+		public function is_notice( $key ) {
 			return UM()->form()->has_notice( $key );
 		}
-
 
 		/**
 		 * Returns field error
 		 *
-		 * @param  string $key
+		 * @param string $key
 		 *
 		 * @return string
 		 */
-		function show_error( $key ) {
-			return UM()->form()->errors[ $key ];
+		public function show_error( $key ) {
+			if ( empty( UM()->form()->errors ) ) {
+				return '';
+			}
+			return array_key_exists( $key, UM()->form()->errors ) ? UM()->form()->errors[ $key ] : '';
 		}
 
 		/**
 		 * Returns field notices
 		 *
-		 * @param  string $key
+		 * @param string $key
 		 *
 		 * @return string
 		 */
-		function show_notice( $key ) {
-			return UM()->form()->notices[ $key ];
+		public function show_notice( $key ) {
+			if ( empty( UM()->form()->notices ) ) {
+				return '';
+			}
+			return array_key_exists( $key, UM()->form()->notices ) ? UM()->form()->notices[ $key ] : '';
 		}
 
-
 		/**
-		 *  Display field label
+		 *  Display field label.
 		 *
-		 * @param  string $label
-		 * @param  string $key
-		 * @param  array $data
+		 * @param string $label Field label.
+		 * @param string $key   Field key.
+		 * @param array  $data  Field data.
 		 *
-		 * @return  string
+		 * @return string
 		 */
-		function field_label( $label, $key, $data ) {
-			$output = null;
-			$output .= '<div class="um-field-label">';
-
-			if ( isset( $data['icon'] ) && $data['icon'] != '' && isset( $this->field_icons ) && $this->field_icons != 'off' && ( $this->field_icons == 'label' || true === $this->viewing ) ) {
-				$output .= '<div class="um-field-label-icon"><i class="' . esc_attr( $data['icon'] ) . '" aria-label="' . esc_attr( $label ) . '"></i></div>';
-			}
-
+		public function field_label( $label, $key, $data ) {
 			if ( true === $this->viewing ) {
 				/**
-				 * UM hook
+				 * Filters Ultimate Member field label on the Profile form: View mode.
+				 * Note: $key it's field metakey.
 				 *
-				 * @type filter
-				 * @title um_view_label_{$key}
-				 * @description Change field label on view by field $key
-				 * @input_vars
-				 * [{"var":"$label","type":"string","desc":"Field Label"}]
-				 * @change_log
-				 * ["Since: 2.0"]
-				 * @usage add_filter( 'um_view_label_{$key}', 'function_name', 10, 1 );
-				 * @example
-				 * <?php
-				 * add_filter( 'um_view_label_{$key}', 'my_view_label', 10, 1 );
-				 * function my_view_label( $label ) {
-				 *     // your code here
+				 * @since 2.0.0
+				 * @since 2.8.0 Added $data attribute.
+				 *
+				 * @hook um_view_label_{$key}
+				 *
+				 * @param {string} $label Field label.
+				 * @param {string} $data  Field data.
+				 *
+				 * @return {string} Field label.
+				 *
+				 * @example <caption>Change first name field label on the Profile form: view mode.</caption>
+				 * function my_change_first_name_label( $label, $data ) {
+				 *     $label = 'My label';
 				 *     return $label;
 				 * }
-				 * ?>
+				 * add_filter( 'um_view_label_first_name', 'my_change_first_name_label', 10, 2 );
 				 */
-				$label = apply_filters( "um_view_label_{$key}", $label );
+				$label = apply_filters( "um_view_label_{$key}", $label, $data );
 			} else {
 				/**
-				 * UM hook
+				 * Filters Ultimate Member field label on the Profile form: Edit mode.
+				 * Note: $key it's field metakey.
 				 *
-				 * @type filter
-				 * @title um_edit_label_{$key}
-				 * @description Change field label on edit by field $key
-				 * @input_vars
-				 * [{"var":"$label","type":"string","desc":"Field Label"}]
-				 * @change_log
-				 * ["Since: 2.0"]
-				 * @usage add_filter( 'um_edit_label_{$key}', 'function_name', 10, 1 );
-				 * @example
-				 * <?php
-				 * add_filter( 'um_edit_label_{$key}', 'my_edit_label', 10, 1 );
-				 * function my_edit_label( $label ) {
-				 *     // your code here
+				 * @since 2.0.0
+				 * @since 2.8.0 Added $data attribute.
+				 *
+				 * @hook um_edit_label_{$key}
+				 *
+				 * @param {string} $label Field label.
+				 * @param {string} $data  Field data.
+				 *
+				 * @return {string} Field label.
+				 *
+				 * @example <caption>Change first name field label on the Profile form: edit mode.</caption>
+				 * function my_change_first_name_label( $label, $data ) {
+				 *     $label = 'My label';
 				 *     return $label;
 				 * }
-				 * ?>
+				 * add_filter( 'um_edit_label_first_name', 'my_change_first_name_label', 10, 2 );
 				 */
-				$label = apply_filters( "um_edit_label_{$key}", $label );
+				$label = apply_filters( "um_edit_label_{$key}", $label, $data );
 				/**
-				 * UM hook
+				 * Filters Ultimate Member field label on the Profile form: Edit mode.
 				 *
-				 * @type filter
-				 * @title um_edit_label_all_fields
-				 * @description Change field label on view by field $key
-				 * @input_vars
-				 * [{"var":"$label","type":"string","desc":"Field Label"},
-				 * {"var":"$data","type":"array","desc":"Field Data"}]
-				 * @change_log
-				 * ["Since: 2.0"]
-				 * @usage add_filter( 'um_edit_label_all_fields', 'function_name', 10, 2 );
-				 * @example
-				 * <?php
-				 * add_filter( 'um_edit_label_all_fields', 'my_edit_label_all_fields', 10, 2 );
-				 * function my_edit_label_all_fields( $label, $data ) {
-				 *     // your code here
+				 * @since 2.0.0
+				 *
+				 * @hook um_edit_label_all_fields
+				 *
+				 * @param {string} $label Field label.
+				 * @param {string} $data  Field data.
+				 *
+				 * @return {string} Field label.
+				 *
+				 * @example <caption>Change first name field label on the Profile form: edit mode.</caption>
+				 * function my_change_first_name_label( $label, $data ) {
+				 *     if ( 'first_name' === $data['metakey'] ) {
+				 *         $label = 'My label';
+				 *     }
 				 *     return $label;
 				 * }
-				 * ?>
+				 * add_filter( 'um_edit_label_all_fields', 'my_change_first_name_label', 10, 2 );
 				 */
 				$label = apply_filters( 'um_edit_label_all_fields', $label, $data );
 			}
 
+			$output  = null;
+			$output .= '<div class="um-field-label">';
+
+			if ( ! empty( $data['icon'] ) && isset( $this->field_icons ) && 'off' !== $this->field_icons && ( 'label' === $this->field_icons || true === $this->viewing ) ) {
+				$output .= '<div class="um-field-label-icon"><i class="' . esc_attr( $data['icon'] ) . '" aria-label="' . esc_attr( $label ) . '"></i></div>';
+			}
+
 			$fields_without_metakey = UM()->builtin()->get_fields_without_metakey();
-			$for_attr = '';
-			if ( ! in_array( $data['type'], $fields_without_metakey ) ) {
+			$for_attr               = '';
+			if ( ! in_array( $data['type'], $fields_without_metakey, true ) ) {
 				$for_attr = ' for="' . esc_attr( $key . UM()->form()->form_suffix ) . '"';
 			}
 
-			$output .= '<label' . $for_attr . '>' . __( $label, 'ultimate-member' ) . '</label>';
+			$output .= '<label' . $for_attr . '>' . esc_html__( $label, 'ultimate-member' );
 
-			if ( ! empty( $data['help'] ) && false === $this->viewing && ! strstr( $key, 'confirm_user_pass' ) ) {
-				if ( ! UM()->mobile()->isMobile() ) {
+			if ( ! $this->viewing && ! empty( $data['required'] ) && UM()->options()->get( 'form_asterisk' ) ) {
+				$output .= '<span class="um-req" title="' . esc_attr__( 'Required', 'ultimate-member' ) . '">*</span>';
+			}
+
+			$output .= '</label>';
+
+			if ( ! empty( $data['help'] ) && false === $this->viewing && false === strpos( $key, 'confirm_user_pass' ) ) {
+				if ( ! wp_is_mobile() ) {
 					if ( false === $this->disable_tooltips ) {
 						$output .= '<span class="um-tip um-tip-' . ( is_rtl() ? 'e' : 'w' ) . '" title="' . esc_attr__( $data['help'], 'ultimate-member' ) . '"><i class="um-icon-help-circled"></i></span>';
 					}
 				}
 
-				if ( UM()->mobile()->isMobile() || false !== $this->disable_tooltips ) {
+				if ( false !== $this->disable_tooltips || wp_is_mobile() ) {
 					$output .= '<span class="um-tip-text">' . __( $data['help'], 'ultimate-member' ) . '</span>';
 				}
 			}
@@ -749,9 +805,8 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 			return $output;
 		}
 
-
 		/**
-		 * Output field classes
+		 * Output field classes.
 		 *
 		 * @param  string $key
 		 * @param  array  $data
@@ -759,7 +814,7 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 		 *
 		 * @return string
 		 */
-		function get_class( $key, $data, $add = null ) {
+		public function get_class( $key, $data, $add = null ) {
 			$classes = null;
 
 			$classes .= 'um-form-field ';
@@ -817,7 +872,6 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 			return $classes;
 		}
 
-
 		/**
 		 * Gets field value
 		 *
@@ -827,46 +881,46 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 		 *
 		 * @return mixed
 		 */
-		function field_value( $key, $default = false, $data = null ) {
-			// preview in backend
+		public function field_value( $key, $default = false, $data = null ) {
+			// Preview in backend
 			if ( isset( UM()->user()->preview ) && UM()->user()->preview ) {
-				if ( $this->set_mode == 'login' || $this->set_mode == 'register' ) {
+				if ( 'login' === $this->set_mode || 'register' === $this->set_mode ) {
 					return '';
-				} else {
-					$val = um_user( $key );
-					if ( ! empty( $val ) ) {
-						return $val;
-					} else {
-						return '';
-					}
 				}
+
+				$val = um_user( $key );
+				if ( ! empty( $val ) ) {
+					return $val;
+				}
+
+				return '';
 			}
 
-			if ( isset( $_SESSION ) && isset( $_SESSION['um_social_profile'][ $key ] ) && isset( $this->set_mode ) && $this->set_mode == 'register' ) {
+			if ( isset( $_SESSION ) && isset( $_SESSION['um_social_profile'][ $key ] ) && isset( $this->set_mode ) && 'register' === $this->set_mode ) {
 				return $_SESSION['um_social_profile'][ $key ];
 			}
 
-			$type = ( isset( $data['type'] ) ) ? $data['type'] : '';
+			$type = isset( $data['type'] ) ? $data['type'] : '';
 
 			// normal state
 			if ( isset( UM()->form()->post_form[ $key ] ) ) {
-				//show empty value for password fields
-				if ( strstr( $key, 'user_pass' ) && $this->set_mode != 'password' ) {
+				// Show empty value for password fields.
+				if ( 'password' !== $this->set_mode && false !== strpos( $key, 'user_pass' ) ) {
 					return '';
 				}
 
 				if ( 'profile' === $this->set_mode ) {
-					if ( ! isset( UM()->form()->post_form['profile_nonce'] ) || false === wp_verify_nonce( UM()->form()->post_form['profile_nonce'], 'um-profile-nonce' . UM()->user()->target_id ) ) {
+					if ( ! isset( UM()->form()->post_form['profile_nonce'], UM()->fields()->set_id ) || false === wp_verify_nonce( UM()->form()->post_form['profile_nonce'], 'um-profile-nonce' . UM()->fields()->set_id . UM()->user()->target_id ) ) {
 						return '';
 					}
 				}
 
 				return stripslashes_deep( UM()->form()->post_form[ $key ] );
 
-			} elseif ( um_user( $key ) && true === $this->editing ) {
+			} elseif ( true === $this->editing && um_user( $key ) ) {
 
-				//show empty value for password fields
-				if ( strstr( $key, 'user_pass' ) || $type == 'password' ) {
+				// Show empty value for password fields.
+				if ( 'password' === $type || false !== strpos( $key, 'user_pass' ) ) {
 					return '';
 				}
 
@@ -916,7 +970,7 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 				 */
 				$value = apply_filters( "um_edit_{$type}_field_value", $value, $key );
 
-			} elseif ( ( um_user( $key ) || isset( $data['show_anyway'] ) ) && true === $this->viewing ) {
+			} elseif ( true === $this->viewing && ( um_user( $key ) || isset( $data['show_anyway'] ) ) ) {
 
 				return um_filtered_value( $key, $data );
 
@@ -945,7 +999,7 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 				 * ?>
 				 */
 				$value = apply_filters( "um_edit_{$key}_field_value", $value, $key );
-				$value = maybe_unserialize( $value );
+				$value = um_maybe_unserialize( $value );
 
 			} elseif ( $default ) {
 
@@ -1080,8 +1134,6 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 		 * @return boolean
 		 */
 		public function is_selected( $key, $value, $data ) {
-			global $wpdb;
-
 			/**
 			 * UM hook
 			 *
@@ -1139,7 +1191,7 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 					$value = (int) $value;
 				}
 
-				if ( strstr( $key, 'role_' ) || 'role' === $key ) {
+				if ( 'role_radio' === $key || 'role_select' === $key || 'role' === $key ) {
 					$role_keys = get_option( 'um_roles', array() );
 					if ( ! empty( $role_keys ) ) {
 						$field_value = UM()->roles()->get_editable_priority_user_role( um_user( 'ID' ) );
@@ -1244,8 +1296,8 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 					}
 
 					// show default on edit screen if there isn't meta row in usermeta table
-					$direct_db_value = $wpdb->get_var( $wpdb->prepare( "SELECT ISNULL( meta_value ) FROM {$wpdb->usermeta} WHERE user_id = %d AND meta_key = %s", um_user( 'ID' ), $key ) );
-					if ( ! isset( $direct_db_value ) && isset( $data['default'] ) ) {
+					$has_db_value = $this->has_db_value( $key );
+					if ( ! isset( $has_db_value ) && isset( $data['default'] ) ) {
 						if ( ! is_array(  $data['default'] ) && strstr( $data['default'], ', ' ) ) {
 							$data['default'] = explode( ', ', $data['default'] );
 						}
@@ -1259,7 +1311,6 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 						}
 					}
 				}
-
 			}
 
 			return false;
@@ -1274,23 +1325,21 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 		 *
 		 * @return boolean
 		 */
-		function is_radio_checked( $key, $value, $data ) {
-			global $wpdb;
-
+		public function is_radio_checked( $key, $value, $data ) {
 			if ( isset( UM()->form()->post_form[ $key ] ) ) {
 				if ( is_array( UM()->form()->post_form[ $key ] ) && in_array( $value, UM()->form()->post_form[ $key ] ) ) {
 					return true;
-				} elseif ( $value == UM()->form()->post_form[ $key ] ) {
+				}
+				if ( $value == UM()->form()->post_form[ $key ] ) {
 					return true;
 				}
 			} else {
-
 				if ( true === $this->editing && 'custom' !== $this->set_mode ) {
 					if ( um_user( $key ) ) {
 
 						$um_user_value = um_user( $key );
 
-						if ( strstr( $key, 'role_' ) || $key == 'role' ) {
+						if ( 'role_radio' === $key || 'role_select' === $key || 'role' === $key ) {
 							$um_user_value = strtolower( UM()->roles()->get_editable_priority_user_role( um_user( 'ID' ) ) );
 
 							$role_keys = get_option( 'um_roles', array() );
@@ -1318,13 +1367,11 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 							}
 						}
 					} else {
-
 						// show default on edit screen if there isn't meta row in usermeta table
-						$direct_db_value = $wpdb->get_var( $wpdb->prepare( "SELECT ISNULL( meta_value ) FROM {$wpdb->usermeta} WHERE user_id = %d AND meta_key = %s", um_user( 'ID' ), $key ) );
+						$direct_db_value = $this->has_db_value( $key );
 						if ( ! isset( $direct_db_value ) && isset( $data['default'] ) && $data['default'] == $value ) {
 							return true;
 						}
-
 					}
 				} else {
 					if ( isset( $data['default'] ) && $data['default'] == $value ) {
@@ -1336,6 +1383,39 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 			return false;
 		}
 
+		/**
+		 * Check direct usermeta existence, cached per user and key during 1 loading.
+		 *
+		 * @param string $key Usermeta key.
+		 *
+		 * @return mixed
+		 */
+		private function has_db_value( $key ) {
+			$user_id = um_user( 'ID' );
+
+			if ( ! isset( $this->has_db_value_cache[ $user_id ] ) ) {
+				$this->has_db_value_cache[ $user_id ] = array();
+			}
+
+			if ( array_key_exists( $key, $this->has_db_value_cache[ $user_id ] ) ) {
+				return $this->has_db_value_cache[ $user_id ][ $key ];
+			}
+
+			global $wpdb;
+
+			$this->has_db_value_cache[ $user_id ][ $key ] = $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT ISNULL( meta_value )
+					FROM {$wpdb->usermeta}
+					WHERE user_id = %d AND
+						  meta_key = %s",
+					$user_id,
+					$key
+				)
+			);
+
+			return $this->has_db_value_cache[ $user_id ][ $key ];
+		}
 
 		/**
 		 * Get field icon
@@ -1362,8 +1442,40 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 		public function dropdown_options_source_blacklist() {
 			$list      = get_defined_functions();
 			$blacklist = ! empty( $list['internal'] ) ? $list['internal'] : array();
-			$blacklist = apply_filters( 'um_dropdown_options_source_blacklist', $blacklist );
-			return $blacklist;
+
+			// Get the saved version from the database
+			$wp_functions_version = get_option( 'um_wp_functions_version' );
+			if ( empty( $wp_functions_version ) || version_compare( UM_WP_FUNCTIONS_VERSION, $wp_functions_version, '>' ) ) {
+				// Load the JSON file's content
+				$jsonContent = file_get_contents( UM_PATH . 'includes/lib/php-scoper-wordpress-excludes/exclude-wordpress-functions.json' );
+
+				// Parse the JSON string into a PHP array
+				$um_wp_native_functions_list = json_decode( $jsonContent, true );
+
+				// Save the decoded JSON into wp_option
+				update_option( 'um_wp_functions_list', $um_wp_native_functions_list );
+
+				// Update the saved version in the database
+				update_option( 'um_wp_functions_version', UM_WP_FUNCTIONS_VERSION );
+			} else {
+				$um_wp_native_functions_list = get_option( 'um_wp_functions_list', array() );
+			}
+
+			if ( ! empty( $um_wp_native_functions_list ) ) {
+				$blacklist = array_merge( $blacklist, $um_wp_native_functions_list );
+			}
+
+			/**
+			 * Filters the blacklist of the functions that cannot be used as custom callback for dropdown field to populate the options.
+			 *
+			 * @since 2.5.1
+			 * @hook um_dropdown_options_source_blacklist
+			 *
+			 * @param {array} $blacklist Functions blacklist.
+			 *
+			 * @return {array} Functions blacklist.
+			 */
+			return apply_filters( 'um_dropdown_options_source_blacklist', $blacklist );
 		}
 
 		/**
@@ -1465,11 +1577,10 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 		 *
 		 * @return array $arr_options
 		 */
-		function get_options_from_callback( $data, $type ) {
+		public function get_options_from_callback( $data, $type ) {
 			$arr_options = array();
 
-			if ( in_array( $type, array( 'select', 'multiselect' ) ) && ! empty( $data['custom_dropdown_options_source'] ) ) {
-
+			if ( ! empty( $data['custom_dropdown_options_source'] ) && in_array( $type, array( 'select', 'multiselect' ), true ) ) {
 				if ( $this->is_source_blacklisted( $data['custom_dropdown_options_source'] ) ) {
 					return $arr_options;
 				}
@@ -1481,7 +1592,6 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 						$arr_options = call_user_func( $data['custom_dropdown_options_source'] );
 					}
 				}
-
 			}
 
 			return $arr_options;
@@ -1504,53 +1614,51 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 			return '';
 		}
 
-
 		/**
 		 * Get field label
 		 *
-		 * @param  string $key
+		 * @param string $key Field meta key
 		 *
 		 * @return string
 		 */
-		function get_label( $key ) {
-			$label = '';
+		public function get_label( $key ) {
+			$label      = '';
+			$fields     = UM()->builtin()->all_user_fields;
+			$field_data = array_key_exists( $key, $fields ) ? $fields[ $key ] : array();
 
-			$fields = UM()->builtin()->all_user_fields;
-			if ( isset( $fields[ $key ]['label'] ) ) {
-				$label = stripslashes( $fields[ $key ]['label'] );
+			if ( array_key_exists( 'label', $field_data ) ) {
+				$label = stripslashes( $field_data['label'] );
 			}
 
-			if ( empty( $label ) && isset( $fields[ $key ]['title'] ) ) {
-				$label = stripslashes( $fields[ $key ]['title'] );
+			if ( empty( $label ) && array_key_exists( 'title', $field_data ) ) {
+				$label = stripslashes( $field_data['title'] );
 			}
 
 			/**
-			 * UM hook
+			 * Filters Ultimate Member field label.
 			 *
-			 * @type filter
-			 * @title um_change_field_label
-			 * @description Change Field Label
-			 * @input_vars
-			 * [{"var":"$label","type":"string","desc":"Field Label"},
-			 * {"var":"$key","type":"string","desc":"Field Key"}]
-			 * @change_log
-			 * ["Since: 2.0.30"]
-			 * @usage add_filter( 'um_change_field_label', 'function_name', 10, 2 );
-			 * @example
-			 * <?php
-			 * add_filter( 'um_change_field_label', 'my_change_field_label', 10, 2 );
-			 * function my_form_fields( $label, $key ) {
-			 *     // your code here
+			 * @since 2.0.30
+			 * @since 2.8.0 Added $data attribute.
+			 *
+			 * @hook um_change_field_label
+			 *
+			 * @param {string} $label Field label.
+			 * @param {string} $key   Field key.
+			 * @param {array}  $data  Field data.
+			 *
+			 * @return {string} Field label.
+			 *
+			 * @example <caption>Change first name field label.</caption>
+			 * function my_change_field_label( $label, $key, $data ) {
+			 *     if ( 'first_name' === $key ) {
+			 *         $label = 'My label';
+			 *     }
 			 *     return $label;
 			 * }
-			 * ?>
+			 * add_filter( 'um_change_field_label', 'my_change_field_label', 10, 3 );
 			 */
-			$label = apply_filters( 'um_change_field_label', $label, $key );
-
-			$label = sprintf( __( '%s', 'ultimate-member' ), $label );
-			return $label;
+			return apply_filters( 'um_change_field_label', $label, $key, $field_data );
 		}
-
 
 		/**
 		 * Get field title
@@ -1615,18 +1723,26 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 		 * @param $key
 		 *
 		 * @return mixed
-		 * @throws \Exception
+		 * @throws Exception
 		 */
 		public function get_field( $key ) {
 			$fields = $this->get_fields();
 
-			if ( isset( $fields ) && is_array( $fields ) && isset( $fields[ $key ] ) ) {
+			if ( is_array( $fields ) && isset( $fields[ $key ] ) ) {
 				$array = $fields[ $key ];
 			} else {
 				if ( ! isset( UM()->builtin()->predefined_fields[ $key ] ) && ! isset( UM()->builtin()->all_user_fields[ $key ] ) ) {
 					return '';
 				}
-				$array = ( isset( UM()->builtin()->predefined_fields[ $key ] ) ) ? UM()->builtin()->predefined_fields[ $key ] : UM()->builtin()->all_user_fields[ $key ];
+				$array = isset( UM()->builtin()->predefined_fields[ $key ] ) ? UM()->builtin()->predefined_fields[ $key ] : UM()->builtin()->all_user_fields[ $key ];
+			}
+
+			if ( empty( $array ) || ! is_array( $array ) ) {
+				return '';
+			}
+
+			if ( empty( $array['type'] ) ) {
+				return '';
 			}
 
 			$array['classes'] = null;
@@ -1673,185 +1789,106 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 				case 'soundcloud_track':
 				case 'spotify':
 					$array['disabled'] = '';
-					$array['input'] = 'text';
+					$array['input']    = 'text';
 					break;
 
 				case 'text':
-
 					$array['disabled'] = '';
 					if ( 'user_login' === $key && 'account' === $this->set_mode ) {
 						$array['disabled'] = ' disabled="disabled" ';
 					}
 
 					$array['input'] = 'text';
-
 					break;
 
 				case 'tel':
-
 					$array['input'] = 'tel';
-
 					break;
 
 				case 'password':
-
 					$array['input'] = 'password';
-
 					break;
 
 				case 'number':
-
 					$array['disabled'] = '';
-
 					break;
 
 				case 'url':
-
 					$array['input'] = 'text';
-
 					break;
 
 				case 'oembed':
-
 					$array['input'] = 'url';
-
 					break;
 
 				case 'date':
-
-					$array['input'] = 'text';
-
-					if ( ! isset( $array['format'] ) ) {
-						$array['format'] = 'j M Y';
-					}
-
-					switch ( $array['format'] ) {
-						case 'j M Y':
-							$js_format = 'd mmm yyyy';
-							break;
-						case 'j F Y':
-							$js_format = 'd mmmm yyyy';
-							break;
-						case 'M j Y':
-							$js_format = 'mmm d yyyy';
-							break;
-						case 'F j Y':
-							$js_format = 'mmmm d yyyy';
-							break;
-					}
-
-					$array['js_format'] = $js_format;
-
+					$array['input']    = 'date';
+					$array['date_min'] = '';
+					$array['date_max'] = '';
 					if ( ! isset( $array['range'] ) ) {
 						$array['range'] = 'years';
 					}
-					if ( ! isset( $array['years'] ) ) {
-						$array['years'] = 100;
+
+					// When date range is strictly defined
+					if ( 'date_range' === $array['range'] ) {
+						if ( ! empty( $array['range_start'] ) && ! empty( $array['range_end'] ) && strtotime( $array['range_start'] ) < strtotime( $array['range_end'] ) ) {
+							$array['date_min'] = gmdate( 'Y-m-d', strtotime( $array['range_start'] ) );
+							$array['date_max'] = gmdate( 'Y-m-d', strtotime( $array['range_end'] ) );
+						}
+					} else {
+						if ( ! isset( $array['years'] ) ) {
+							$array['years'] = 100;
+						}
+						if ( ! isset( $array['years_x'] ) ) {
+							$array['years_x'] = 'past';
+						}
+
+						if ( 'past' === $array['years_x'] ) {
+							$array['date_min'] = gmdate( 'Y-m-d', strtotime( '-' . $array['years'] . ' years' ) );
+							$array['date_max'] = gmdate( 'Y-m-d' );
+						} elseif ( 'future' === $array['years_x'] ) {
+							$array['date_min'] = gmdate( 'Y-m-d' );
+							$array['date_max'] = gmdate( 'Y-m-d', strtotime( '+' . $array['years'] . ' years' ) );
+						} else {
+							$array['date_min'] = gmdate( 'Y-m-d', strtotime( '-' . absint( $array['years'] / 2 ) . ' years' ) );
+							$array['date_max'] = gmdate( 'Y-m-d', strtotime( '+' . absint( $array['years'] / 2 ) . ' years' ) );
+						}
 					}
-					if ( ! isset( $array['years_x'] ) ) {
-						$array['years_x'] = 'past';
-					}
+
 					if ( ! isset( $array['disabled_weekdays'] ) ) {
 						$array['disabled_weekdays'] = '';
 					}
-
 					if ( ! empty( $array['disabled_weekdays'] ) ) {
 						$array['disabled_weekdays'] = '[' . implode( ',', $array['disabled_weekdays'] ) . ']';
 					}
-
-					// When date range is strictly defined
-					if ( $array['range'] == 'date_range' ) {
-
-						$array['date_min'] = str_replace( '/', ',', $array['range_start'] );
-						$array['date_max'] = str_replace( '/', ',', $array['range_end'] );
-
-					} else {
-
-						if ( $array['years_x'] == 'past' ) {
-
-							$date = new \DateTime( date( 'Y-n-d' ) );
-							$past = $date->modify( '-' . $array['years'] . ' years' );
-							$past = $date->format( 'Y,n,d' );
-
-							$array['date_min'] = $past;
-							$array['date_max'] = date( 'Y,n,d' );
-
-						} elseif ( $array['years_x'] == 'future' ) {
-
-							$date = new \DateTime( date( 'Y-n-d' ) );
-							$future = $date->modify( '+' . $array['years'] . ' years' );
-							$future = $date->format( 'Y,n,d' );
-
-							$array['date_min'] = date( 'Y,n,d' );
-							$array['date_max'] = $future;
-
-						} else {
-
-							$date = new \DateTime( date( 'Y-n-d' ) );
-							$date_f = new \DateTime( date( 'Y-n-d' ) );
-							$past = $date->modify( '-' . ( $array['years'] / 2 ) . ' years' );
-							$past = $date->format( 'Y,n,d' );
-							$future = $date_f->modify( '+' . ( $array['years'] / 2 ) . ' years' );
-							$future = $date_f->format( 'Y,n,d' );
-
-							$array['date_min'] = $past;
-							$array['date_max'] = $future;
-						}
-					}
 					break;
+
 				case 'time':
-					$array['input'] = 'text';
-
-					if ( ! isset( $array['format'] ) ) {
-						$array['format'] = 'g:i a';
-					}
-
-					switch ( $array['format'] ) {
-						case 'g:i a':
-							$js_format = 'h:i a';
-							break;
-						case 'g:i A':
-							$js_format = 'h:i A';
-							break;
-						case 'H:i':
-							$js_format = 'HH:i';
-							break;
-					}
-
-					$array['js_format'] = $js_format;
-
+					$array['input'] = 'time';
 					if ( ! isset( $array['intervals'] ) ) {
 						$array['intervals'] = 60;
 					}
-
 					break;
 
 				case 'textarea':
-
 					if ( ! isset( $array['height'] ) ) {
 						$array['height'] = '100px';
 					}
-
 					break;
 
 				case 'rating':
-
 					if ( ! isset( $array['number'] ) ) {
 						$array['number'] = 5;
 					}
-
 					break;
 
 				case 'spacing':
-
 					if ( ! isset( $array['spacing'] ) ) {
 						$array['spacing'] = '20px';
 					}
-
 					break;
 
 				case 'divider':
-
 					if ( isset( $array['width'] ) ) {
 						$array['borderwidth'] = $array['width'];
 					} else {
@@ -1873,11 +1910,9 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 					if ( ! isset( $array['divider_text'] ) ) {
 						$array['divider_text'] = '';
 					}
-
 					break;
 
 				case 'image':
-
 					if ( ! isset( $array['crop'] ) ) {
 						$array['crop'] = 0;
 					}
@@ -1931,7 +1966,7 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 						$array['invalid_image'] = __( 'Please upload a valid image!', 'ultimate-member' );
 					}
 					if ( ! isset( $array['allowed_types'] ) ) {
-						$array['allowed_types'] = 'gif,jpg,jpeg,png';
+						$array['allowed_types'] = 'gif,jpg,jpeg,png,webp';
 					} else {
 						$array['allowed_types'] = implode( ',', $array['allowed_types'] );
 					}
@@ -1962,11 +1997,9 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 					if ( ! isset( $array['icon'] ) ) {
 						$array['icon'] = '';
 					}
-
 					break;
 
 				case 'file':
-
 					if ( ! isset( $array['modal_size'] ) ) {
 						$array['modal_size'] = 'normal';
 					}
@@ -2003,23 +2036,18 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 					if ( ! isset( $array['icon'] ) ) {
 						$array['icon'] = '';
 					}
-
 					break;
 
 				case 'select':
-
 					break;
 
 				case 'multiselect':
-
 					break;
 
 				case 'group':
-
 					if ( ! isset( $array['max_entries'] ) ) {
 						$array['max_entries'] = 0;
 					}
-
 					break;
 
 			}
@@ -2097,7 +2125,6 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 			return apply_filters( 'um_field_non_utf8_value', $option_value );
 		}
 
-
 		/**
 		 * Getting the fields that need to be disabled in edit mode (profile)
 		 *
@@ -2106,6 +2133,13 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 		 * @return array
 		 */
 		public function get_restricted_fields_for_edit( $_um_profile_id = false ) {
+			static $cache = array();
+
+			$cache_key = absint( $_um_profile_id );
+			if ( array_key_exists( $cache_key, $cache ) ) {
+				return $cache[ $cache_key ];
+			}
+
 			// fields that need to be disabled in edit mode (profile)
 			$arr_restricted_fields = array( 'user_email', 'username', 'user_login', 'user_password', '_um_last_login', 'user_registered' );
 			/**
@@ -2128,7 +2162,32 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 			 * }
 			 * add_filter( 'um_user_profile_restricted_edit_fields', 'my_make_email_editable', 10, 2 );
 			 */
-			return apply_filters( 'um_user_profile_restricted_edit_fields', $arr_restricted_fields, $_um_profile_id );
+			$cache[ $cache_key ] = apply_filters( 'um_user_profile_restricted_edit_fields', $arr_restricted_fields, $_um_profile_id );
+
+			return $cache[ $cache_key ];
+		}
+
+		/**
+		 * Fixed changing quotes by this function.
+		 *
+		 * $text = htmlspecialchars( $text, ENT_NOQUOTES, get_option( 'blog_charset' ) );
+		 *
+		 * Reason the line equals:
+		 * `<span style="color:#ff0000">2</span>`
+		 * Is displayed as:
+		 * `<span style=”color:#ff0000″>2</span>`
+		 *
+		 * @param string $content
+		 * @param string $default_editor
+		 *
+		 * @return string
+		 */
+		public function flush_wp_editor_formatting( $content, $default_editor ) {
+			if ( 'html' === $default_editor ) {
+				$content = htmlspecialchars_decode( $content, ENT_NOQUOTES );
+			}
+
+			return $content;
 		}
 
 		/**
@@ -2140,7 +2199,7 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 		 * @param array  $args
 		 *
 		 * @return string|null
-		 * @throws \Exception
+		 * @throws Exception
 		 */
 		public function edit_field( $key, $data, $rule = false, $args = array() ) {
 			global $_um_profile_id;
@@ -2180,7 +2239,7 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 				$disabled = $data['disabled'];
 			}
 
-			if ( isset( $data['in_group'] ) && '' !== $data['in_group'] && 'group' !== $rule ) {
+			if ( isset( $data['in_group'] ) && ( '' !== $data['in_group'] && 0 !== $data['in_group'] ) && 'group' !== $rule ) { // TODO maybe permanently delete it.
 				return '';
 			}
 
@@ -2698,7 +2757,7 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 						$output .= '<div class="um-field-icon"><i class="' . esc_attr( $data['icon'] ) . '"></i></div>';
 					}
 
-					// Normalise date format.
+					// Normalize date format.
 					$value = $this->field_value( $key, $default, $data );
 					if ( $value ) {
 						// numeric (either unix or YYYYMMDD). ACF uses Ymd format of date inside the meta tables.
@@ -2707,8 +2766,8 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 						} else {
 							$unixtimestamp = strtotime( $value );
 						}
-						// Ultimate Member date field stores the date in metatable in the format Y/m/d. Convert to it before echo.
-						$value = date( 'Y/m/d', $unixtimestamp );
+						// Ultimate Member date field stores the date in metatable in the format Y/m/d. Convert to ISO format it before echo in the <input type="date">.
+						$value = gmdate( 'Y-m-d', $unixtimestamp );
 					}
 
 					$field_name = $key . $form_suffix;
@@ -2718,7 +2777,7 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 						$disabled_weekdays = '[' . implode( ',', $data['disabled_weekdays'] ) . ']';
 					}
 
-					$output .= '<input ' . $disabled . '  class="' . esc_attr( $this->get_class( $key, $data ) ) . '" type="' . esc_attr( $input ) . '" name="' . esc_attr( $field_name ) . '" id="' . esc_attr( $field_name ) . '" value="' . esc_attr( $value ) . '" placeholder="' . esc_attr( $placeholder ) . '" data-validate="' . esc_attr( $validate ) . '" data-key="' . esc_attr( $key ) . '" data-range="' . esc_attr( $data['range'] ) . '" data-years="' . esc_attr( $data['years'] ) . '" data-years_x="' . esc_attr( $data['years_x'] ) . '" data-disabled_weekdays="' . esc_attr( $disabled_weekdays ) . '" data-date_min="' . esc_attr( $data['date_min'] ) . '" data-date_max="' . esc_attr( $data['date_max'] ) . '" data-format="' . esc_attr( $data['js_format'] ) . '" data-value="' . esc_attr( $value ) . '" ' . $this->aria_valid_attributes( $this->is_error( $key ), $field_name ) . '/>
+					$output .= '<input ' . $disabled . '  class="' . esc_attr( $this->get_class( $key, $data ) ) . '" type="' . esc_attr( $input ) . '" name="' . esc_attr( $field_name ) . '" id="' . esc_attr( $field_name ) . '" value="' . esc_attr( $value ) . '" placeholder="' . esc_attr( $placeholder ) . '" data-validate="' . esc_attr( $validate ) . '" data-key="' . esc_attr( $key ) . '" data-disabled_weekdays="' . esc_attr( $disabled_weekdays ) . '" min="' . esc_attr( $data['date_min'] ) . '" max="' . esc_attr( $data['date_max'] ) . '" data-value="' . esc_attr( $value ) . '" ' . $this->aria_valid_attributes( $this->is_error( $key ), $field_name ) . '/>
 
 						</div>';
 
@@ -2730,6 +2789,7 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 
 					$output .= '</div>';
 					break;
+
 				/* Time */
 				case 'time':
 					$output .= '<div ' . $this->get_atts( $key, $classes, $conditional, $data ) . '>';
@@ -2747,7 +2807,7 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 					$field_name  = $key . $form_suffix;
 					$field_value = $this->field_value( $key, $default, $data );
 
-					$output .= '<input  ' . $disabled . '  class="' . esc_attr( $this->get_class( $key, $data ) ) . '" type="' . esc_attr( $input ) . '" name="' . esc_attr( $field_name ) . '" id="' . esc_attr( $field_name ) . '" value="' . esc_attr( $field_value ) . '" placeholder="' . esc_attr( $placeholder ) . '" data-validate="' . esc_attr( $validate ) . '" data-key="' . esc_attr( $key ) . '"  data-format="' . esc_attr( $data['js_format'] ) . '" data-intervals="' . esc_attr( $data['intervals'] ) . '" data-value="' . esc_attr( $field_value ) . '" ' . $this->aria_valid_attributes( $this->is_error( $key ), $field_name ) . '/>
+					$output .= '<input  ' . $disabled . '  class="' . esc_attr( $this->get_class( $key, $data ) ) . '" type="' . esc_attr( $data['input'] ) . '" step="' . esc_attr( max( 60, (int) $data['intervals'] * 60 ) ) . '" min="00:00" max="23:59" name="' . esc_attr( $field_name ) . '" id="' . esc_attr( $field_name ) . '" value="' . esc_attr( $field_value ) . '" placeholder="' . esc_attr( $placeholder ) . '" data-validate="' . esc_attr( $validate ) . '" data-key="' . esc_attr( $key ) . '" data-value="' . esc_attr( $field_value ) . '" ' . $this->aria_valid_attributes( $this->is_error( $key ), $field_name ) . '/>
 
 						</div>';
 
@@ -2784,7 +2844,7 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 							'media_buttons' => false,
 							'wpautop'       => false,
 							'editor_class'  => $this->get_class( $key, $data ),
-							'editor_height' => $data['height'],
+							'editor_height' => absint( $data['height'] ),
 							'tinymce'       => array(
 								'toolbar1' => 'formatselect,bullist,numlist,bold,italic,underline,forecolor,blockquote,hr,removeformat,link,unlink,undo,redo',
 								'toolbar2' => '',
@@ -2815,6 +2875,10 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 						 */
 						$textarea_settings = apply_filters( 'um_form_fields_textarea_settings', $textarea_settings, $data );
 
+						$field_value = empty( $field_value ) ? '' : $field_value;
+
+						add_filter( 'format_for_editor', array( &$this, 'flush_wp_editor_formatting' ), 10, 2 );
+
 						// turn on the output buffer
 						ob_start();
 
@@ -2823,6 +2887,9 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 
 						// Add the contents of the buffer to the output variable.
 						$output .= ob_get_clean();
+
+						remove_filter( 'format_for_editor', array( &$this, 'flush_wp_editor_formatting' ), 10 );
+
 						$output .= '<br /><span class="description">' . esc_html( $placeholder ) . '</span>';
 					} else {
 						// User 'description' field uses `<textarea>` block everytime.
@@ -2887,7 +2954,7 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 
 					$output .= '<div class="um-field-area">';
 
-					$output .= '<div class="um-rating um-raty" id="' . esc_attr( $key ) . '" data-key="' . esc_attr( $key ) . '" data-number="' . esc_attr( $data['number'] ) . '" data-score="' . $this->field_value( $key, $default, $data ) . '" ' . $this->aria_valid_attributes( $this->is_error( $key ), $key ) . '></div>';
+					$output .= '<div class="um-rating um-raty" id="' . esc_attr( $key ) . '" data-key="' . esc_attr( $key ) . '" data-number="' . esc_attr( $data['number'] ) . '" data-score="' . esc_attr( $this->field_value( $key, $default, $data ) ) . '" ' . $this->aria_valid_attributes( $this->is_error( $key ), $key ) . '></div>';
 					$output .= '</div>';
 
 					if ( $this->is_error( $key ) ) {
@@ -2931,7 +2998,7 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 					break;
 				/* Single Image Upload */
 				case 'image':
-					$output .= '<div ' . $this->get_atts( $key, $classes, $conditional, $data ) . ' data-mode="' . esc_attr( $this->set_mode ) . '" data-upload-label="' . ( ! empty( $data['button_text'] ) ? esc_attr( $data['button_text'] ) : esc_attr__( 'Upload', 'ultimate-member' ) ) . '">';
+					$output .= '<div ' . $this->get_atts( $key, $classes, $conditional, $data ) . ' data-mode="' . esc_attr( $this->set_mode ) . '" data-resize-nonce="' . esc_attr( wp_create_nonce( 'um-resize-image' . $this->set_mode . $key ) ) . '" data-upload-label="' . ( ! empty( $data['button_text'] ) ? esc_attr( $data['button_text'] ) : esc_attr__( 'Upload', 'ultimate-member' ) ) . '">';
 					if ( in_array( $key, array( 'profile_photo', 'cover_photo' ), true ) ) {
 						$field_value = '';
 					} else {
@@ -2949,24 +3016,18 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 
 					if ( ! empty( $field_value ) && 'empty_file' !== $field_value ) {
 						if ( ! in_array( $key, array( 'profile_photo', 'cover_photo' ), true ) ) {
-//							if ( isset( $this->set_mode ) && 'register' === $this->set_mode ) {
-//								$image_info = get_transient( "um_{$field_value}" );
-//							} else {
-//								$image_info = um_user( $data['metakey'] . '_metadata' );
-//							}
-
 							if ( ( isset( $this->set_mode ) && 'register' === $this->set_mode ) || file_exists( UM()->uploader()->get_core_temp_dir() . DIRECTORY_SEPARATOR . $field_value ) ) {
 								$img_value = UM()->uploader()->get_core_temp_url() . '/' . $this->field_value( $key, $default, $data );
 							} else {
 								$img_value = UM()->files()->get_download_link( $this->set_id, $key, um_user( 'ID' ) );
 							}
-							$img = '<img src="' . esc_attr( $img_value ) . '" alt="" />';
+							$img = '<img class="fusion-lazyload-ignore" src="' . esc_attr( $img_value ) . '" alt="" />';
 						} else {
 							$img = '';
 						}
 						$output .= '<div class="um-single-image-preview show ' . esc_attr( $data['crop_class'] ) . '" data-crop="' . esc_attr( $data['crop_data'] ) . '" data-key="' . esc_attr( $key ) . '">';
 						if ( empty( $disabled ) ) {
-							$output .= '<a href="javascript:void(0);" class="cancel"><i class="um-icon-close"></i></a>';
+							$output .= '<a href="javascript:void(0);" class="cancel" data-nonce="' . esc_attr( wp_create_nonce( 'um-remove-file' . $key ) ) . '"><i class="um-icon-close"></i></a>';
 						}
 						$output .= $img;
 						$output .= '</div>';
@@ -2976,9 +3037,9 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 					} else {
 						$output .= '<div class="um-single-image-preview ' . esc_attr( $data['crop_class'] ) . '" data-crop="' . esc_attr( $data['crop_data'] ) . '" data-key="' . esc_attr( $key ) . '">';
 						if ( empty( $disabled ) ) {
-							$output .= '<a href="javascript:void(0);" class="cancel"><i class="um-icon-close"></i></a>';
+							$output .= '<a href="javascript:void(0);" class="cancel" data-nonce="' . esc_attr( wp_create_nonce( 'um-remove-file' . $key ) ) . '"><i class="um-icon-close"></i></a>';
 						}
-						$output .= '<img src="" alt="" /><div class="um-clear"></div></div>';
+						$output .= '<img class="fusion-lazyload-ignore" src="" alt="" /><div class="um-clear"></div></div>';
 						if ( empty( $disabled ) ) {
 							$output .= '<a href="javascript:void(0);" data-modal="um_upload_single" data-modal-size="' . esc_attr( $data['modal_size'] ) . '" data-modal-copy="1" class="um-button um-btn-auto-width">' . esc_html( $data['button_text'] ) . '</a>';
 						}
@@ -2993,6 +3054,24 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 						} else {
 							$allowed_types = $data['allowed_types'];
 						}
+
+						$accept_types = array();
+						if ( ! empty( $allowed_types ) ) {
+							$mime_types   = wp_get_mime_types();
+							$accept_types = array_map(
+								function ( $type ) use ( $mime_types ) {
+									foreach ( $mime_types as $exts => $mime ) {
+										if ( preg_match( '!^(' . $exts . ')$!i', $type ) ) {
+											return $mime;
+										}
+									}
+
+									return $type;
+								},
+								explode( ',', $allowed_types )
+							);
+						}
+						$accept_types = ! empty( $accept_types ) ? implode( ',', $accept_types ) : '';
 
 						$output .= '<div class="um-modal-hidden-content">';
 						$output .= '<div class="um-modal-header"> ' . esc_html( $modal_label ) . '</div>';
@@ -3011,8 +3090,8 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 						}
 
 						$nonce   = wp_create_nonce( 'um_upload_nonce-' . $this->timestamp );
-						$output .= '<div class="um-single-image-preview ' . esc_attr( $data['crop_class'] ) . '"  data-crop="' . esc_attr( $data['crop_data'] ) . '" data-ratio="' . esc_attr( $data['ratio'] ) . '" data-min_width="' . esc_attr( $data['min_width'] ) . '" data-min_height="' . esc_attr( $data['min_height'] ) . '" data-coord=""><a href="javascript:void(0);" class="cancel"><i class="um-icon-close"></i></a><img src="" alt="" /><div class="um-clear"></div></div><div class="um-clear"></div>';
-						$output .= '<div class="um-single-image-upload" data-user_id="' . esc_attr( $_um_profile_id ) . '" data-nonce="' . esc_attr( $nonce ) . '" data-timestamp="' . esc_attr( $this->timestamp ) . '" ' . $data_icon . ' data-set_id="' . esc_attr( $set_id ) . '" data-set_mode="' . esc_attr( $set_mode ) . '" data-type="' . esc_attr( $type ) . '" data-key="' . esc_attr( $key ) . '" data-max_size="' . esc_attr( $data['max_size'] ) . '" data-max_size_error="' . esc_attr( $data['max_size_error'] ) . '" data-min_size_error="' . esc_attr( $data['min_size_error'] ) . '" data-extension_error="' . esc_attr( $data['extension_error'] ) . '"  data-allowed_types="' . esc_attr( $allowed_types ) . '" data-upload_text="' . esc_attr( $data['upload_text'] ) . '" data-max_files_error="' . esc_attr( $data['max_files_error'] ) . '" data-upload_help_text="' . esc_attr( $data['upload_help_text'] ) . '">' . esc_html( $data['button_text'] ) . '</div>';
+						$output .= '<div class="um-single-image-preview ' . esc_attr( $data['crop_class'] ) . '"  data-crop="' . esc_attr( $data['crop_data'] ) . '" data-ratio="' . esc_attr( $data['ratio'] ) . '" data-min_width="' . esc_attr( $data['min_width'] ) . '" data-min_height="' . esc_attr( $data['min_height'] ) . '" data-coord=""><a href="javascript:void(0);" class="cancel" data-nonce="' . esc_attr( wp_create_nonce( 'um-remove-file' . $key ) ) . '"><i class="um-icon-close"></i></a><img class="fusion-lazyload-ignore" src="" alt="" /><div class="um-clear"></div></div><div class="um-clear"></div>';
+						$output .= '<div class="um-single-image-upload" data-user_id="' . esc_attr( $_um_profile_id ) . '" data-nonce="' . esc_attr( $nonce ) . '" data-timestamp="' . esc_attr( $this->timestamp ) . '" ' . $data_icon . ' data-set_id="' . esc_attr( $set_id ) . '" data-set_mode="' . esc_attr( $set_mode ) . '" data-type="' . esc_attr( $type ) . '" data-key="' . esc_attr( $key ) . '" data-max_size="' . esc_attr( $data['max_size'] ) . '" data-max_size_error="' . esc_attr( $data['max_size_error'] ) . '" data-min_size_error="' . esc_attr( $data['min_size_error'] ) . '" data-extension_error="' . esc_attr( $data['extension_error'] ) . '" data-allowed_types="' . esc_attr( $allowed_types ) . '" data-accept="' . esc_attr( $accept_types ) . '" data-upload_text="' . esc_attr( $data['upload_text'] ) . '" data-max_files_error="' . esc_attr( $data['max_files_error'] ) . '" data-upload_help_text="' . esc_attr( $data['upload_help_text'] ) . '">' . esc_html( $data['button_text'] ) . '</div>';
 						$output .= '<div class="um-modal-footer">
 									<div class="um-modal-right">
 										<a href="javascript:void(0);" class="um-modal-btn um-finish-upload image disabled" data-key="' . esc_attr( $key ) . '" data-change="' . esc_attr__( 'Change photo', 'ultimate-member' ) . '" data-processing="' . esc_attr__( 'Processing...', 'ultimate-member' ) . '">' . esc_html__( 'Apply', 'ultimate-member' ) . '</a>
@@ -3076,14 +3155,14 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 						if ( file_exists( $file_dir ) ) {
 							$output .= '<div class="um-single-file-preview show" data-key="' . esc_attr( $key ) . '">';
 							if ( empty( $disabled ) ) {
-								$output .= '<a href="#" class="cancel"><i class="um-icon-close"></i></a>';
+								$output .= '<a href="#" class="cancel" data-nonce="' . esc_attr( wp_create_nonce( 'um-remove-file' . $key ) ) . '"><i class="um-icon-close"></i></a>';
 							}
 
 							$fonticon_bg = UM()->files()->get_fonticon_bg_by_ext( $file_type['ext'] );
 							$fonticon    = UM()->files()->get_fonticon_by_ext( $file_type['ext'] );
 
 							$output .= '<div class="um-single-fileinfo">';
-							$output .= '<a href="' . esc_attr( $file_url ) . '" target="_blank">';
+							$output .= '<a href="' . esc_url( $file_url ) . '" target="_blank">';
 							$output .= '<span class="icon" style="background:' . esc_attr( $fonticon_bg ) . '"><i class="' . esc_attr( $fonticon ) . '"></i></span>';
 							$output .= '<span class="filename">' . esc_html( $file_field_name ) . '</span>';
 							$output .= '</a></div></div>';
@@ -3111,6 +3190,24 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 							$allowed_types = $data['allowed_types'];
 						}
 
+						$accept_types = array();
+						if ( ! empty( $allowed_types ) ) {
+							$mime_types   = wp_get_mime_types();
+							$accept_types = array_map(
+								function ( $type ) use ( $mime_types ) {
+									foreach ( $mime_types as $exts => $mime ) {
+										if ( preg_match( '!^(' . $exts . ')$!i', $type ) ) {
+											return $mime;
+										}
+									}
+
+									return $type;
+								},
+								explode( ',', $allowed_types )
+							);
+						}
+						$accept_types = ! empty( $accept_types ) ? implode( ',', $accept_types ) : '';
+
 						$output .= '<div class="um-modal-hidden-content">';
 						$output .= '<div class="um-modal-header"> ' . esc_html( $modal_label ) . '</div>';
 						$output .= '<div class="um-modal-body">';
@@ -3122,7 +3219,7 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 							$set_mode = '';
 						}
 						$output .= '<div class="um-single-file-preview">
-										<a href="javascript:void(0);" class="cancel"><i class="um-icon-close"></i></a>
+										<a href="javascript:void(0);" class="cancel" data-nonce="' . esc_attr( wp_create_nonce( 'um-remove-file' . $key ) ) . '"><i class="um-icon-close"></i></a>
 										<div class="um-single-fileinfo">
 											<a href="" target="_blank">
 												<span class="icon"><i></i></span>
@@ -3137,7 +3234,7 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 						}
 
 						$nonce   = wp_create_nonce( 'um_upload_nonce-' . $this->timestamp );
-						$output .= '<div class="um-single-file-upload" data-user_id="' . esc_attr( $_um_profile_id ) . '" data-timestamp="' . esc_attr( $this->timestamp ) . '" data-nonce="' . esc_attr( $nonce ) . '" ' . $data_icon . ' data-set_id="' . esc_attr( $set_id ) . '" data-set_mode="' . esc_attr( $set_mode ) . '" data-type="' . esc_attr( $type ) . '" data-key="' . esc_attr( $key ) . '" data-max_size="' . esc_attr( $data['max_size'] ) . '" data-max_size_error="' . esc_attr( $data['max_size_error'] ) . '" data-min_size_error="' . esc_attr( $data['min_size_error'] ) . '" data-extension_error="' . esc_attr( $data['extension_error'] ) . '"  data-allowed_types="' . esc_attr( $allowed_types ) . '" data-upload_text="' . esc_attr( $data['upload_text'] ) . '" data-max_files_error="' . esc_attr( $data['max_files_error'] ) . '" data-upload_help_text="' . esc_attr( $data['upload_help_text'] ) . '">' . esc_html( $data['button_text'] ) . '</div>';
+						$output .= '<div class="um-single-file-upload" data-user_id="' . esc_attr( $_um_profile_id ) . '" data-timestamp="' . esc_attr( $this->timestamp ) . '" data-nonce="' . esc_attr( $nonce ) . '" ' . $data_icon . ' data-set_id="' . esc_attr( $set_id ) . '" data-set_mode="' . esc_attr( $set_mode ) . '" data-type="' . esc_attr( $type ) . '" data-key="' . esc_attr( $key ) . '" data-max_size="' . esc_attr( $data['max_size'] ) . '" data-max_size_error="' . esc_attr( $data['max_size_error'] ) . '" data-min_size_error="' . esc_attr( $data['min_size_error'] ) . '" data-extension_error="' . esc_attr( $data['extension_error'] ) . '" data-allowed_types="' . esc_attr( $allowed_types ) . '" data-accept="' . esc_attr( $accept_types ) . '" data-upload_text="' . esc_attr( $data['upload_text'] ) . '" data-max_files_error="' . esc_attr( $data['max_files_error'] ) . '" data-upload_help_text="' . esc_attr( $data['upload_help_text'] ) . '">' . esc_html( $data['button_text'] ) . '</div>';
 						$output .= '<div class="um-modal-footer">
 									<div class="um-modal-right">
 										<a href="javascript:void(0);" class="um-modal-btn um-finish-upload file disabled" data-key="' . esc_attr( $key ) . '" data-change="' . esc_attr__( 'Change file', 'ultimate-member' ) . '" data-processing="' . esc_attr__( 'Processing...', 'ultimate-member' ) . '"> ' . esc_html__( 'Save', 'ultimate-member' ) . '</a>
@@ -3213,7 +3310,7 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 						 * add_filter( 'um_custom_dropdown_options_parent__{$form_key}', 'function_name', 10, 2 );
 						 */
 						$parent_dropdown_relationship = apply_filters( "um_custom_dropdown_options_parent__{$form_key}", $data['parent_dropdown_relationship'], $data );
-						$atts_ajax                   .= ' data-um-parent="' . esc_attr( $parent_dropdown_relationship ) . '" ';
+						$atts_ajax                   .= ' data-um-parent="' . esc_attr( $parent_dropdown_relationship ) . '" data-parent-nonce="' . esc_attr( wp_create_nonce( 'um-select-options' . $parent_dropdown_relationship ) ) . '" ';
 
 						if ( ! empty( $data['custom_dropdown_options_source'] ) && function_exists( $data['custom_dropdown_options_source'] ) && um_user( $data['parent_dropdown_relationship'] ) ) {
 							if ( ! $this->is_source_blacklisted( $data['custom_dropdown_options_source'] ) ) {
@@ -3955,9 +4052,12 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 
 			if ( ! empty( $options ) ) {
 
-				$roles = array_map( function( $item ) {
-					return html_entity_decode( $item, ENT_QUOTES );
-				}, $roles );
+				$roles = array_map(
+					function ( $item ) {
+						return html_entity_decode( $item, ENT_QUOTES );
+					},
+					$roles
+				);
 
 				//fix when customers change options for role (radio/dropdown) fields
 				$intersected_options = array();
@@ -4007,7 +4107,6 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 			return $arr;
 		}
 
-
 		/**
 		 * Get fields in row
 		 *
@@ -4015,8 +4114,8 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 		 *
 		 * @return string
 		 */
-		function get_fields_by_row( $row_id ) {
-			if ( ! isset( $this->get_fields ) ) {
+		public function get_fields_by_row( $row_id ) {
+			if ( ! isset( $this->get_fields ) || ! is_array( $this->get_fields ) ) {
 				return '';
 			}
 
@@ -4026,9 +4125,8 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 				}
 			}
 
-			return ( isset ( $results ) ) ? $results : '';
+			return isset( $results ) ? $results : '';
 		}
-
 
 		/**
 		 * Get fields by sub row
@@ -4096,7 +4194,7 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 		 * @param array $args
 		 *
 		 * @return string|null
-		 * @throws \Exception
+		 * @throws Exception
 		 */
 		public function display( $mode, $args ) {
 			$output = null;
@@ -4106,12 +4204,11 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 			UM()->form()->form_suffix = '-' . $this->global_args['form_id'];
 
 			$this->set_mode = $mode;
+			$this->set_id   = absint( $this->global_args['form_id'] );
 
 			if ( 'profile' === $mode ) {
-				UM()->form()->nonce = wp_create_nonce( 'um-profile-nonce' . UM()->user()->target_id );
+				UM()->form()->nonce = wp_create_nonce( 'um-profile-nonce' . $this->set_id . UM()->user()->target_id );
 			}
-
-			$this->set_id = absint( $this->global_args['form_id'] );
 
 			$this->field_icons = ( isset( $this->global_args['icons'] ) ) ? $this->global_args['icons'] : 'label';
 
@@ -4122,7 +4219,7 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 
 				// find rows
 				foreach ( $this->get_fields as $key => $array ) {
-					if ( $array['type'] == 'row' ) {
+					if ( isset( $array['type'] ) && 'row' === $array['type'] ) {
 						$this->rows[ $key ] = $array;
 						unset( $this->get_fields[ $key ] ); // not needed anymore
 					}
@@ -4144,6 +4241,7 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 				foreach ( $this->rows as $row_id => $row_array ) {
 
 					$row_fields = $this->get_fields_by_row( $row_id );
+
 					if ( $row_fields ) {
 
 						$output .= $this->new_row_output( $row_id, $row_array );
@@ -4165,7 +4263,6 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 							}
 
 							// sub row fields
-							$subrow_fields = null;
 							$subrow_fields = $this->get_fields_in_subrow( $row_fields, $c );
 
 							if ( is_array( $subrow_fields ) ) {
@@ -4176,6 +4273,7 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 
 									$output .= '<div class="um-col-1">';
 									$col1_fields = $this->get_fields_in_column( $subrow_fields, 1 );
+
 									if ( $col1_fields ) {
 										foreach ( $col1_fields as $key => $data ) {
 											if ( ! empty( $args['is_block'] ) ) {
@@ -4260,21 +4358,34 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 
 
 		/**
-		 * Gets a field in `view mode`
+		 * Gets a field in `view mode`. Works in the User Profile form > View mode only.
 		 *
 		 * @param string $key
 		 * @param array $data
 		 * @param bool $rule
 		 *
 		 * @return string|null
-		 * @throws \Exception
+		 * @throws Exception
 		 */
 		public function view_field( $key, $data, $rule = false ) {
+			if ( '_um_last_login' === $key ) {
+				$profile_id      = um_user( 'ID' );
+				$show_last_login = get_user_meta( $profile_id, 'um_show_last_login', true );
+				if ( ! empty( $show_last_login ) && 'no' === $show_last_login[0] ) {
+					return '';
+				}
+			}
+
 			$output = '';
 
 			// Get whole field data.
 			if ( is_array( $data ) ) {
 				$data = $this->get_field( $key );
+			}
+
+			// Invalid field data.
+			if ( ! is_array( $data ) ) {
+				return '';
 			}
 
 			//hide if empty type
@@ -4283,7 +4394,7 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 			}
 			$type = $data['type'];
 
-			if ( isset( $data['in_group'] ) && '' !== $data['in_group'] && 'group' !== $rule ) {
+			if ( isset( $data['in_group'] ) && ( '' !== $data['in_group'] && 0 !== $data['in_group'] ) && 'group' !== $rule ) {
 				return '';
 			}
 
@@ -4299,7 +4410,8 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 
 			$default = array_key_exists( 'default', $data ) ? $data['default'] : false;
 
-			// Hide if empty.
+			// Hide if the value of the field with metakey is empty.
+			$_field_value           = null;
 			$fields_without_metakey = UM()->builtin()->get_fields_without_metakey();
 			if ( ! in_array( $type, $fields_without_metakey, true ) ) {
 				$_field_value = $this->field_value( $key, $default, $data );
@@ -4330,8 +4442,6 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 			switch ( $type ) {
 				/* Default */
 				default:
-					$_field_value = $this->field_value( $key, $default, $data );
-
 					if ( ( isset( $_field_value ) && '' !== $_field_value ) || in_array( $type, $fields_without_metakey, true ) ) {
 						$output .= '<div ' . $this->get_atts( $key, $classes, $conditional, $data ) . '>';
 
@@ -4371,16 +4481,30 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 
 							if ( $show_bio ) {
 								if ( true === $bio_html && ! empty( $data['html'] ) ) {
-									$res = wp_kses_post( make_clickable( wpautop( $res ) ) );
+									$res = wp_kses( make_clickable( $res ), 'user_description' );
 								} else {
-									$res = esc_html( $res );
+									$res = wp_kses(
+										make_clickable( $res ),
+										array(
+											'a' => array(
+												'href' => array(),
+												'rel'  => array(),
+											),
+										)
+									);
 								}
+							} elseif ( ! empty( $data['html'] ) ) {
+								$res = wp_kses( make_clickable( $res ), 'user_description' );
 							} else {
-								if ( ! empty( $data['html'] ) ) {
-									$res = wp_kses_post( make_clickable( wpautop( $res ) ) );
-								} else {
-									$res = esc_html( $res );
-								}
+								$res = wp_kses(
+									make_clickable( $res ),
+									array(
+										'a' => array(
+											'href' => array(),
+											'rel'  => array(),
+										),
+									)
+								);
 							}
 
 							$res = nl2br( $res );
@@ -4433,7 +4557,7 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 							$id_attr = ' id="' . esc_attr( $key . UM()->form()->form_suffix ) . '"';
 						}
 
-						if ( empty( $res ) ) {
+						if ( empty( $res ) && ! ( 'number' === $type && '' !== $res ) ) {
 							$output = '';
 						} else {
 							$output .= '<div class="um-field-area">';
@@ -4452,12 +4576,10 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 					if ( isset( $data['label'] ) || ! empty( $data['icon'] ) ) {
 						$output .= $this->field_label( $data['label'], $key, $data );
 					}
-					$response = wp_oembed_get( $_field_value );
-					if ( empty( $response ) ) {
-						$response = $_field_value;
-					}
+
 					$output .= '<div class="um-field-area">';
-					$output .= '<div class="um-field-value">' . $response . '</div>';
+					$output .= '<div class="um-field-value">' . $_field_value . '</div>'; // `$_field_value` variable can contain HTML code after filtered via the `um_profile_field_filter_hook__oembed()` function.
+					$output .= '</div>';
 					$output .= '</div>';
 					break;
 					/* HTML */
@@ -4609,7 +4731,6 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 			return apply_filters( "um_view_field_output_" . $data['type'], $data );
 		}
 
-
 		/**
 		 * Display fields ( view mode )
 		 *
@@ -4617,7 +4738,7 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 		 * @param array $args
 		 *
 		 * @return string|null
-		 * @throws \Exception
+		 * @throws Exception
 		 */
 		public function display_view( $mode, $args ) {
 			$output = null;
@@ -4629,7 +4750,7 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 			$this->set_mode = $mode;
 			$this->set_id   = absint( $this->global_args['form_id'] );
 
-			$this->field_icons = ( isset( $this->global_args['icons'] ) ) ? $this->global_args['icons'] : 'label';
+			$this->field_icons = isset( $this->global_args['icons'] ) ? $this->global_args['icons'] : 'label';
 
 			// start output here
 			$this->get_fields = $this->get_fields();
@@ -4659,11 +4780,10 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 				}
 			}
 
-			if ( ! empty( $this->get_fields ) ) {
-
+			if ( ! empty( $this->get_fields ) && is_array( $this->get_fields ) ) {
 				// find rows
 				foreach ( $this->get_fields as $key => $array ) {
-					if ( $array['type'] == 'row' ) {
+					if ( isset( $array['type'] ) && 'row' === $array['type'] ) {
 						$this->rows[ $key ] = $array;
 						unset( $this->get_fields[ $key ] ); // not needed anymore
 					}
@@ -4707,7 +4827,6 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 							}
 
 							// sub row fields
-							$subrow_fields = null;
 							$subrow_fields = $this->get_fields_in_subrow( $row_fields, $c );
 
 							if ( is_array( $subrow_fields ) ) {
@@ -4918,15 +5037,15 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 		 * Admin Builder silent AJAX handler for actions with fields.
 		 */
 		public function do_ajax_action() {
-			UM()->admin()->check_ajax_nonce();
-
-			// phpcs:disable WordPress.Security.NonceVerification
-			if ( ! is_user_logged_in() || ! current_user_can( 'manage_options' ) ) {
-				wp_send_json_error( __( 'Please login as administrator.', 'ultimate-member' ) );
-			}
-
 			if ( ! isset( $_POST['act_id'] ) ) {
 				wp_send_json_error( __( 'Invalid action.', 'ultimate-member' ) );
+			}
+			$act_id = sanitize_key( $_POST['act_id'] );
+
+			check_ajax_referer( 'um_do_ajax_action_' . $act_id );
+
+			if ( ! current_user_can( 'manage_options' ) ) {
+				wp_send_json_error( __( 'Please login as administrator.', 'ultimate-member' ) );
 			}
 
 			$in_row   = isset( $_POST['in_row'] ) ? absint( $_POST['in_row'] ) : 0;
@@ -4934,10 +5053,10 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 				'in_row'     => '_um_row_' . ( $in_row + 1 ),
 				'in_sub_row' => isset( $_POST['in_sub_row'] ) ? absint( $_POST['in_sub_row'] ) : '',
 				'in_column'  => isset( $_POST['in_column'] ) ? absint( $_POST['in_column'] ) : '',
-				'in_group'   => isset( $_POST['in_group'] ) ? absint( $_POST['in_group'] ) : '',
+				'in_group'   => ! empty( $_POST['in_group'] ) ? absint( $_POST['in_group'] ) : '',
 			);
 
-			switch ( sanitize_key( $_POST['act_id'] ) ) {
+			switch ( $act_id ) {
 				case 'um_admin_duplicate_field':
 					// arg1 is a field metakey(id)
 					// arg2 is a form ID.
@@ -4963,7 +5082,7 @@ if ( ! class_exists( 'um\core\Fields' ) ) {
 					$this->add_field_from_list( sanitize_text_field( $_POST['arg1'] ), absint( $_POST['arg2'] ), $position );
 					break;
 			}
-			// phpcs:enable WordPress.Security.NonceVerification
+
 			wp_send_json_success();
 		}
 
