@@ -1,28 +1,13 @@
 <?php
+/**
+ * WooCommerce Product Editor section interface compatibility shim.
+ */
 
 namespace Automattic\WooCommerce\Admin\Features\ProductBlockEditor\ProductTemplates;
 
-use Automattic\WooCommerce\Admin\BlockTemplates\BlockContainerInterface;
-use Automattic\WooCommerce\Admin\BlockTemplates\BlockInterface;
-
-
 /**
- * Interface for section containers, which contain sub-sections and blocks.
+ * Removed product editor section container interface.
+ *
+ * @deprecated 10.9.0 Product editor extension APIs were deprecated. The product block editor was removed in 11.0.0 with no replacement.
  */
-interface SectionInterface extends BlockContainerInterface {
-
-	/**
-	 * Adds a new sub-section to the section.
-	 *
-	 * @param array $block_config block config.
-	 * @return SectionInterface new block section.
-	 */
-	public function add_section( array $block_config ): SectionInterface;
-
-	/**
-	 * Adds a new block to the section.
-	 *
-	 * @param array $block_config block config.
-	 */
-	public function add_block( array $block_config ): BlockInterface;
-}
+interface SectionInterface {}

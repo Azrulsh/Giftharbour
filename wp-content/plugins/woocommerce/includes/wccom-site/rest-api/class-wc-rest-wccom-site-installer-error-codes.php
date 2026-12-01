@@ -18,7 +18,7 @@ class WC_REST_WCCOM_Site_Installer_Error_Codes {
 	const NOT_AUTHENTICATED                   = 'not_authenticated';
 	const NO_ACCESS_TOKEN                     = 'no_access_token';
 	const NO_SIGNATURE                        = 'no_signature';
-	const SITE_NOT_CONNECTED                  = 'site_not_connnected';
+	const SITE_NOT_CONNECTED                  = 'site_not_connected';
 	const INVALID_TOKEN                       = 'invalid_token';
 	const REQUEST_VERIFICATION_FAILED         = 'request_verification_failed';
 	const USER_NOT_FOUND                      = 'user_not_found';
@@ -60,8 +60,8 @@ class WC_REST_WCCOM_Site_Installer_Error_Codes {
 		self::INSTALLATION_ALREADY_RUNNING       => 'The installation of the plugin is already running',
 		self::INSTALLATION_FAILED                => 'The installation of the plugin failed',
 		self::FILESYSTEM_REQUIREMENTS_NOT_MET    => 'The filesystem requirements are not met',
-		self::FAILED_GETTING_PRODUCT_INFO        => 'Failed to retrieve product info from woocommerce.com',
-		self::INVALID_PRODUCT_INFO_RESPONSE      => 'Invalid product info response from woocommerce.com',
+		self::FAILED_GETTING_PRODUCT_INFO        => 'Failed to retrieve product info from WooCommerce.com',
+		self::INVALID_PRODUCT_INFO_RESPONSE      => 'Invalid product info response from WooCommerce.com',
 		self::WCCOM_PRODUCT_MISSING_SUBSCRIPTION => 'Product subscription is missing',
 		self::WCCOM_PRODUCT_MISSING_PACKAGE      => 'Could not find product package',
 		self::MISSING_DOWNLOAD_PATH              => 'Download path is missing',

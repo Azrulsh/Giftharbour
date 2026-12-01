@@ -10,25 +10,51 @@ defined( 'ABSPATH' ) || exit;
 use Automattic\WooCommerce\Admin\API\Reports\DataStore as ReportsDataStore;
 use Automattic\WooCommerce\Admin\API\Reports\DataStoreInterface;
 use Automattic\WooCommerce\Admin\API\Reports\SqlQuery;
-use Automattic\WooCommerce\Admin\API\Reports\Cache;
-use Automattic\WooCommerce\Admin\API\Reports\TimeInterval;
+use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
+use Automattic\WooCommerce\Internal\Traits\OrderAttributionMeta;
+use Automattic\WooCommerce\Utilities\OrderUtil;
 
 
 /**
  * API\Reports\Orders\DataStore.
  */
 class DataStore extends ReportsDataStore implements DataStoreInterface {
+	use OrderAttributionMeta;
+
+	/**
+	 * The cache key for order statuses.
+	 */
+	const ORDERS_STATUSES_ALL_CACHE_KEY = 'woocommerce_analytics_orders_statuses_all';
+
+	/**
+	 * The cache key for payment methods.
+	 */
+	const ORDERS_PAYMENT_METHODS_ALL_CACHE_KEY = 'woocommerce_analytics_orders_payment_methods_all';
 
 	/**
 	 * Dynamically sets the date column name based on configuration
+	 *
+	 * @override ReportsDataStore::__construct()
 	 */
 	public function __construct() {
-		$this->date_column_name = get_option( 'woocommerce_date_type', 'date_paid' );
+		$this->date_column_name = $this->sanitize_date_column_name( get_option( 'woocommerce_date_type' ), 'date_paid' );
 		parent::__construct();
 	}
 
 	/**
+	 * Set up all the hooks for maintaining data consistency (transients and co).
+	 *
+	 * @internal
+	 */
+	final public static function init() {
+		add_action( 'woocommerce_analytics_update_order_stats', array( __CLASS__, 'maybe_update_order_statuses_cache' ) );
+		add_action( 'woocommerce_analytics_update_order_stats', array( __CLASS__, 'maybe_update_payment_methods_cache' ) );
+	}
+
+	/**
 	 * Table used to get the data.
+	 *
+	 * @override ReportsDataStore::$table_name
 	 *
 	 * @var string
 	 */
@@ -37,12 +63,16 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 	/**
 	 * Cache identifier.
 	 *
+	 * @override ReportsDataStore::$cache_key
+	 *
 	 * @var string
 	 */
 	protected $cache_key = 'orders';
 
 	/**
 	 * Mapping columns to data type to return correct response types.
+	 *
+	 * @override ReportsDataStore::$column_types
 	 *
 	 * @var array
 	 */
@@ -57,10 +87,13 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 		'total_sales'      => 'floatval',
 		'num_items_sold'   => 'intval',
 		'customer_type'    => 'strval',
+		'payment_method'   => 'strval',
 	);
 
 	/**
 	 * Data store context used to pass to filters.
+	 *
+	 * @override ReportsDataStore::$context
 	 *
 	 * @var string
 	 */
@@ -68,10 +101,23 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 
 	/**
 	 * Assign report columns once full table name has been assigned.
+	 *
+	 * @override ReportsDataStore::assign_report_columns()
 	 */
 	protected function assign_report_columns() {
 		$table_name = self::get_db_table_name();
-		// Avoid ambigious columns in SQL query.
+
+		/*
+		 * Refunds are stored with a NULL returning_customer, as they should not count towards
+		 * returning customer counts, so fall back to the value of the refunded (parent) order.
+		 *
+		 * This is a subquery rather than a join, so that the query keeps a single order stats table
+		 * in scope. Joining a second copy of it would make every one of its columns ambiguous for
+		 * the unqualified column names that callbacks on the woocommerce_analytics_clauses_*_orders_subquery
+		 * filters may use.
+		 */
+		$returning_customer = "COALESCE( {$table_name}.returning_customer, ( SELECT customer_type_parent_stats.returning_customer FROM {$table_name} customer_type_parent_stats WHERE customer_type_parent_stats.order_id = {$table_name}.parent_id ) )";
+		// Avoid ambiguous columns in SQL query.
 		$this->report_columns = array(
 			'order_id'         => "DISTINCT {$table_name}.order_id",
 			'parent_id'        => "{$table_name}.parent_id",
@@ -84,7 +130,8 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 			'net_total'        => "{$table_name}.net_total",
 			'total_sales'      => "{$table_name}.total_sales",
 			'num_items_sold'   => "{$table_name}.num_items_sold",
-			'customer_type'    => "(CASE WHEN {$table_name}.returning_customer = 0 THEN 'new' ELSE 'returning' END) as customer_type",
+			'customer_type'    => "(CASE WHEN {$returning_customer} = 0 THEN 'new' ELSE 'returning' END) as customer_type",
+			'payment_method'   => "{$table_name}.payment_method",
 		);
 	}
 
@@ -129,6 +176,11 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 		if ( $query_args['customer_type'] ) {
 			$returning_customer = 'returning' === $query_args['customer_type'] ? 1 : 0;
 			$where_subquery[]   = "{$order_stats_lookup_table}.returning_customer = {$returning_customer}";
+		}
+
+		$payment_method_subquery = $this->get_payment_method_subquery( $query_args );
+		if ( $payment_method_subquery ) {
+			$where_subquery[] = $payment_method_subquery;
 		}
 
 		$refund_subquery = $this->get_refund_subquery( $query_args );
@@ -209,116 +261,119 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 	}
 
 	/**
-	 * Returns the report data based on parameters supplied by the user.
+	 * Get the default query arguments to be used by get_data().
+	 * These defaults are only partially applied when used via REST API, as that has its own defaults.
 	 *
-	 * @param array $query_args  Query parameters.
-	 * @return stdClass|WP_Error Data.
+	 * @override ReportsDataStore::get_default_query_vars()
+	 *
+	 * @return array Query parameters.
 	 */
-	public function get_data( $query_args ) {
+	public function get_default_query_vars() {
+		$defaults = array_merge(
+			parent::get_default_query_vars(),
+			array(
+				'orderby'               => $this->date_column_name,
+				'product_includes'      => array(),
+				'product_excludes'      => array(),
+				'coupon_includes'       => array(),
+				'coupon_excludes'       => array(),
+				'tax_rate_includes'     => array(),
+				'tax_rate_excludes'     => array(),
+				'customer_type'         => null,
+				'payment_method_is'     => array(),
+				'payment_method_is_not' => array(),
+				'status_is'             => array(),
+				'extended_info'         => false,
+				'refunds'               => null,
+				'order_includes'        => array(),
+				'order_excludes'        => array(),
+			)
+		);
+
+		return $defaults;
+	}
+
+	/**
+	 * Returns the report data based on normalized parameters.
+	 * Will be called by `get_data` if there is no data in cache.
+	 *
+	 * @override ReportsDataStore::get_noncached_data()
+	 *
+	 * @see get_data
+	 * @param array $query_args Query parameters.
+	 * @return stdClass|WP_Error Data object `{ totals: *, intervals: array, total: int, pages: int, page_no: int }`, or error.
+	 */
+	public function get_noncached_data( $query_args ) {
 		global $wpdb;
 
-		// These defaults are only partially applied when used via REST API, as that has its own defaults.
-		$defaults   = array(
-			'per_page'          => get_option( 'posts_per_page' ),
-			'page'              => 1,
-			'order'             => 'DESC',
-			'orderby'           => $this->date_column_name,
-			'before'            => TimeInterval::default_before(),
-			'after'             => TimeInterval::default_after(),
-			'fields'            => '*',
-			'product_includes'  => array(),
-			'product_excludes'  => array(),
-			'coupon_includes'   => array(),
-			'coupon_excludes'   => array(),
-			'tax_rate_includes' => array(),
-			'tax_rate_excludes' => array(),
-			'customer_type'     => null,
-			'status_is'         => array(),
-			'extended_info'     => false,
-			'refunds'           => null,
-			'order_includes'    => array(),
-			'order_excludes'    => array(),
+		$this->initialize_queries();
+
+		$data = (object) array(
+			'data'    => array(),
+			'total'   => 0,
+			'pages'   => 0,
+			'page_no' => 0,
 		);
-		$query_args = wp_parse_args( $query_args, $defaults );
-		$this->normalize_timezones( $query_args, $defaults );
 
-		/*
-		 * We need to get the cache key here because
-		 * parent::update_intervals_sql_params() modifies $query_args.
-		 */
-		$cache_key = $this->get_cache_key( $query_args );
-		$data      = $this->get_cached_data( $cache_key );
+		$selections = $this->selected_columns( $query_args );
+		$params     = $this->get_limit_params( $query_args );
+		$this->add_sql_query_params( $query_args );
+		/* phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared */
+		$db_records_count = (int) $wpdb->get_var(
+			"SELECT COUNT( DISTINCT tt.order_id ) FROM (
+				{$this->subquery->get_query_statement()}
+			) AS tt"
+		);
+		/* phpcs:enable */
 
-		if ( false === $data ) {
-			$this->initialize_queries();
-
+		if ( 0 === $params['per_page'] ) {
+			$total_pages = 0;
+		} else {
+			$total_pages = (int) ceil( $db_records_count / $params['per_page'] );
+		}
+		if ( $query_args['page'] < 1 || $query_args['page'] > $total_pages ) {
 			$data = (object) array(
 				'data'    => array(),
-				'total'   => 0,
+				'total'   => $db_records_count,
 				'pages'   => 0,
 				'page_no' => 0,
 			);
-
-			$selections = $this->selected_columns( $query_args );
-			$params     = $this->get_limit_params( $query_args );
-			$this->add_sql_query_params( $query_args );
-			/* phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared */
-			$db_records_count = (int) $wpdb->get_var(
-				"SELECT COUNT( DISTINCT tt.order_id ) FROM (
-					{$this->subquery->get_query_statement()}
-				) AS tt"
-			);
-			/* phpcs:enable */
-
-			if ( 0 === $params['per_page'] ) {
-				$total_pages = 0;
-			} else {
-				$total_pages = (int) ceil( $db_records_count / $params['per_page'] );
-			}
-			if ( $query_args['page'] < 1 || $query_args['page'] > $total_pages ) {
-				$data = (object) array(
-					'data'    => array(),
-					'total'   => $db_records_count,
-					'pages'   => 0,
-					'page_no' => 0,
-				);
-				return $data;
-			}
-
-			$this->subquery->clear_sql_clause( 'select' );
-			$this->subquery->add_sql_clause( 'select', $selections );
-			$this->subquery->add_sql_clause( 'order_by', $this->get_sql_clause( 'order_by' ) );
-			$this->subquery->add_sql_clause( 'limit', $this->get_sql_clause( 'limit' ) );
-			/* phpcs:disable WordPress.DB.PreparedSQL.NotPrepared */
-			$orders_data = $wpdb->get_results(
-				$this->subquery->get_query_statement(),
-				ARRAY_A
-			);
-			/* phpcs:enable */
-
-			if ( null === $orders_data ) {
-				return $data;
-			}
-
-			if ( $query_args['extended_info'] ) {
-				$this->include_extended_info( $orders_data, $query_args );
-			}
-
-			$orders_data = array_map( array( $this, 'cast_numbers' ), $orders_data );
-			$data        = (object) array(
-				'data'    => $orders_data,
-				'total'   => $db_records_count,
-				'pages'   => $total_pages,
-				'page_no' => (int) $query_args['page'],
-			);
-
-			$this->set_cached_data( $cache_key, $data );
+			return $data;
 		}
+
+		$this->subquery->clear_sql_clause( 'select' );
+		$this->subquery->add_sql_clause( 'select', $selections );
+		$this->subquery->add_sql_clause( 'order_by', $this->get_sql_clause( 'order_by' ) );
+		$this->subquery->add_sql_clause( 'limit', $this->get_sql_clause( 'limit' ) );
+		/* phpcs:disable WordPress.DB.PreparedSQL.NotPrepared */
+		$orders_data = $wpdb->get_results(
+			$this->subquery->get_query_statement(),
+			ARRAY_A
+		);
+		/* phpcs:enable */
+
+		if ( null === $orders_data ) {
+			return $data;
+		}
+
+		if ( $query_args['extended_info'] ) {
+			$this->include_extended_info( $orders_data, $query_args );
+		}
+
+		$orders_data = array_map( array( $this, 'cast_numbers' ), $orders_data );
+		$data        = (object) array(
+			'data'    => $orders_data,
+			'total'   => $db_records_count,
+			'pages'   => $total_pages,
+			'page_no' => (int) $query_args['page'],
+		);
 		return $data;
 	}
 
 	/**
 	 * Normalizes order_by clause to match to SQL query.
+	 *
+	 * @override ReportsDataStore::normalize_order_by()
 	 *
 	 * @param string $order_by Order by option requeste by user.
 	 * @return string
@@ -338,13 +393,18 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 	 * @param array $query_args  Query parameters.
 	 */
 	protected function include_extended_info( &$orders_data, $query_args ) {
-		$mapped_orders    = $this->map_array_by_key( $orders_data, 'order_id' );
-		$related_orders   = $this->get_orders_with_parent_id( $mapped_orders );
-		$order_ids        = array_merge( array_keys( $mapped_orders ), array_keys( $related_orders ) );
-		$products         = $this->get_products_by_order_ids( $order_ids );
-		$coupons          = $this->get_coupons_by_order_ids( array_keys( $mapped_orders ) );
-		$customers        = $this->get_customers_by_orders( $orders_data );
-		$mapped_customers = $this->map_array_by_key( $customers, 'customer_id' );
+		$mapped_orders      = $this->map_array_by_key( $orders_data, 'order_id' );
+		$related_orders     = $this->get_orders_with_parent_id( $mapped_orders );
+		$order_ids          = array_merge( array_keys( $mapped_orders ), array_keys( $related_orders ) );
+		$products           = $this->get_products_by_order_ids( $order_ids );
+		$coupons            = $this->get_coupons_by_order_ids( array_keys( $mapped_orders ) );
+		$order_attributions = $this->get_order_attributions_by_order_ids( array_keys( $mapped_orders ) );
+		$customers          = $this->get_customers_by_orders( $orders_data );
+		$mapped_customers   = $this->map_array_by_key( $customers, 'customer_id' );
+		$customer_details   = $this->map_array_by_key(
+			$this->get_order_customer_details_by_order_ids( $order_ids ),
+			'order_id'
+		);
 
 		$mapped_data = array();
 		foreach ( $products as $product ) {
@@ -384,7 +444,7 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 
 		foreach ( $coupons as $coupon ) {
 			if ( ! isset( $mapped_data[ $coupon['order_id'] ] ) ) {
-				$mapped_data[ $product['order_id'] ]['coupons'] = array();
+				$mapped_data[ $coupon['order_id'] ]['coupons'] = array();
 			}
 
 			$mapped_data[ $coupon['order_id'] ]['coupons'][] = array(
@@ -394,15 +454,36 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 		}
 
 		foreach ( $orders_data as $key => $order_data ) {
-			$defaults                             = array(
-				'products' => array(),
-				'coupons'  => array(),
-				'customer' => array(),
+			$defaults = array(
+				'products'    => array(),
+				'coupons'     => array(),
+				'customer'    => array(),
+				'attribution' => array(),
 			);
-			$orders_data[ $key ]['extended_info'] = isset( $mapped_data[ $order_data['order_id'] ] ) ? array_merge( $defaults, $mapped_data[ $order_data['order_id'] ] ) : $defaults;
+			$order_id = $order_data['order_id'];
+
+			$orders_data[ $key ]['extended_info'] = isset( $mapped_data[ $order_id ] ) ? array_merge( $defaults, $mapped_data[ $order_id ] ) : $defaults;
 			if ( $order_data['customer_id'] && isset( $mapped_customers[ $order_data['customer_id'] ] ) ) {
 				$orders_data[ $key ]['extended_info']['customer'] = $mapped_customers[ $order_data['customer_id'] ];
 			}
+
+			$name_order_id = $order_id;
+			if (
+				isset( $customer_details[ $order_id ] )
+				&& 'shop_order_refund' === $customer_details[ $order_id ]['order_type']
+				&& $order_data['parent_id']
+			) {
+				$name_order_id = $order_data['parent_id'];
+			}
+
+			if ( isset( $customer_details[ $name_order_id ] ) && 0 === (int) $customer_details[ $name_order_id ]['customer_id'] ) {
+				$orders_data[ $key ]['extended_info']['customer']['first_name'] = (string) $customer_details[ $name_order_id ]['first_name'];
+				$orders_data[ $key ]['extended_info']['customer']['last_name']  = (string) $customer_details[ $name_order_id ]['last_name'];
+			}
+
+			$source_type = $order_attributions[ $order_id ]['_wc_order_attribution_source_type'] ?? '';
+			$utm_source  = $order_attributions[ $order_id ]['_wc_order_attribution_utm_source'] ?? '';
+			$orders_data[ $key ]['extended_info']['attribution']['origin'] = $this->get_origin_label( $source_type, $utm_source );
 		}
 	}
 
@@ -465,8 +546,8 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 						ELSE product_id
 					END
 				)
-			WHERE
-				order_id IN ({$included_order_ids})
+			WHERE order_id IN ({$included_order_ids})
+				AND product_qty > 0
 			",
 			ARRAY_A
 		);
@@ -509,6 +590,76 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 	}
 
 	/**
+	 * Get the customer ID and customer name stored on each order.
+	 *
+	 * The name falls back from billing to shipping per field, matching how
+	 * Automattic\WooCommerce\Admin\Overrides\Order builds the customer lookup row. Without that
+	 * fallback an order that only has a shipping name would lose the name it used to display.
+	 *
+	 * @param int[] $order_ids Order IDs.
+	 * @return array
+	 */
+	private function get_order_customer_details_by_order_ids( $order_ids ) {
+		global $wpdb;
+
+		$order_ids = array_values( array_unique( array_filter( array_map( 'absint', $order_ids ) ) ) );
+		if ( empty( $order_ids ) ) {
+			return array();
+		}
+
+		$included_order_ids = implode( ',', $order_ids );
+
+		if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			$orders_table    = OrdersTableDataStore::get_orders_table_name();
+			$addresses_table = OrdersTableDataStore::get_addresses_table_name();
+
+			/* phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared */
+			return $wpdb->get_results(
+				"SELECT orders.id AS order_id,
+					orders.type AS order_type,
+					orders.customer_id,
+					COALESCE( NULLIF( billing.first_name, '' ), shipping.first_name, '' ) AS first_name,
+					COALESCE( NULLIF( billing.last_name, '' ), shipping.last_name, '' ) AS last_name
+				FROM {$orders_table} orders
+				LEFT JOIN {$addresses_table} billing
+					ON orders.id = billing.order_id
+					AND billing.address_type = 'billing'
+				LEFT JOIN {$addresses_table} shipping
+					ON orders.id = shipping.order_id
+					AND shipping.address_type = 'shipping'
+				WHERE orders.id IN ({$included_order_ids})",
+				ARRAY_A
+			);
+			/* phpcs:enable */
+		}
+
+		/* phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared */
+		return $wpdb->get_results(
+			"SELECT orders.ID AS order_id,
+				orders.post_type AS order_type,
+				MAX( CASE WHEN order_meta.meta_key = '_customer_user' THEN order_meta.meta_value END ) AS customer_id,
+				COALESCE(
+					NULLIF( MAX( CASE WHEN order_meta.meta_key = '_billing_first_name' THEN order_meta.meta_value END ), '' ),
+					MAX( CASE WHEN order_meta.meta_key = '_shipping_first_name' THEN order_meta.meta_value END ),
+					''
+				) AS first_name,
+				COALESCE(
+					NULLIF( MAX( CASE WHEN order_meta.meta_key = '_billing_last_name' THEN order_meta.meta_value END ), '' ),
+					MAX( CASE WHEN order_meta.meta_key = '_shipping_last_name' THEN order_meta.meta_value END ),
+					''
+				) AS last_name
+			FROM {$wpdb->posts} orders
+			LEFT JOIN {$wpdb->postmeta} order_meta
+				ON orders.ID = order_meta.post_id
+				AND order_meta.meta_key IN ( '_customer_user', '_billing_first_name', '_billing_last_name', '_shipping_first_name', '_shipping_last_name' )
+			WHERE orders.ID IN ({$included_order_ids})
+			GROUP BY orders.ID, orders.post_type",
+			ARRAY_A
+		);
+		/* phpcs:enable */
+	}
+
+	/**
 	 * Get coupon information from order IDs.
 	 *
 	 * @param array $order_ids Array of order IDs.
@@ -535,28 +686,143 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 	}
 
 	/**
+	 * Get order attributions data from order IDs.
+	 *
+	 * @param array $order_ids Array of order IDs.
+	 * @return array
+	 */
+	protected function get_order_attributions_by_order_ids( $order_ids ) {
+		global $wpdb;
+		$order_meta_table   = OrdersTableDataStore::get_meta_table_name();
+		$included_order_ids = implode( ',', array_map( 'absint', $order_ids ) );
+
+		if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			/* phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared */
+			$order_attributions_meta = $wpdb->get_results(
+				"SELECT order_id, meta_key, meta_value
+					FROM $order_meta_table
+					WHERE order_id IN ({$included_order_ids})
+					AND meta_key IN ( '_wc_order_attribution_source_type', '_wc_order_attribution_utm_source' )
+					",
+				ARRAY_A
+			);
+			/* phpcs:enable */
+		} else {
+			/* phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared */
+			$order_attributions_meta = $wpdb->get_results(
+				"SELECT post_id as order_id, meta_key, meta_value
+					FROM $wpdb->postmeta
+					WHERE post_id IN ({$included_order_ids})
+					AND meta_key IN ( '_wc_order_attribution_source_type', '_wc_order_attribution_utm_source' )
+					",
+				ARRAY_A
+			);
+			/* phpcs:enable */
+		}
+
+		$order_attributions = array();
+		foreach ( $order_attributions_meta as $meta ) {
+			if ( ! isset( $order_attributions[ $meta['order_id'] ] ) ) {
+				$order_attributions[ $meta['order_id'] ] = array();
+			}
+			$order_attributions[ $meta['order_id'] ][ $meta['meta_key'] ] = $meta['meta_value'];
+		}
+
+		return $order_attributions;
+	}
+
+	/**
 	 * Get all statuses that have been synced.
 	 *
-	 * @return array Unique order statuses.
+	 * @return string[] Unique order statuses.
 	 */
 	public static function get_all_statuses() {
 		global $wpdb;
 
-		$cache_key = 'orders-all-statuses';
-		$statuses  = Cache::get( $cache_key );
-
+		$statuses = wp_cache_get( self::ORDERS_STATUSES_ALL_CACHE_KEY, 'woocommerce_analytics' );
 		if ( false === $statuses ) {
-			/* phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared */
 			$table_name = self::get_db_table_name();
-			$statuses   = $wpdb->get_col(
-				"SELECT DISTINCT status FROM {$table_name}"
-			);
-			/* phpcs:enable */
-
-			Cache::set( $cache_key, $statuses );
+			$statuses   = $wpdb->get_col( $wpdb->prepare( 'SELECT DISTINCT status FROM %i', $table_name ) );
+			wp_cache_set( self::ORDERS_STATUSES_ALL_CACHE_KEY, $statuses, 'woocommerce_analytics', YEAR_IN_SECONDS );
 		}
 
 		return $statuses;
+	}
+
+	/**
+	 * Ensure the order status will present in `get_all_statuses` call result.
+	 *
+	 * @internal
+	 * @param int $order_id Order ID.
+	 * @return void
+	 */
+	public static function maybe_update_order_statuses_cache( $order_id ) {
+		$order = wc_get_order( $order_id );
+		if ( $order ) {
+			$status   = self::normalize_order_status( $order->get_status() );
+			$statuses = self::get_all_statuses();
+			if ( ! in_array( $status, $statuses, true ) ) {
+				$statuses[] = $status;
+				wp_cache_set( self::ORDERS_STATUSES_ALL_CACHE_KEY, $statuses, 'woocommerce_analytics', YEAR_IN_SECONDS );
+			}
+		}
+	}
+
+	/**
+	 * Ensure the order status will present in `get_all_statuses` call result.
+	 *
+	 * @deprecated 10.3.0 Use maybe_update_order_statuses_cache().
+	 * @param int $order_id Order ID.
+	 * @return void
+	 */
+	public static function maybe_update_order_statuses_transient( $order_id ) {
+		wc_deprecated_function( __METHOD__, '10.3.0', __CLASS__ . '::maybe_update_order_statuses_cache()' );
+		self::maybe_update_order_statuses_cache( $order_id );
+	}
+
+	/**
+	 * Get all payment methods that have been synced.
+	 *
+	 * @since 11.3.0
+	 *
+	 * @return string[] Unique payment method ids.
+	 */
+	public static function get_all_payment_methods() {
+		global $wpdb;
+
+		$payment_methods = wp_cache_get( self::ORDERS_PAYMENT_METHODS_ALL_CACHE_KEY, 'woocommerce_analytics' );
+		if ( false === $payment_methods ) {
+			$table_name      = self::get_db_table_name();
+			$payment_methods = $wpdb->get_col(
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name cannot be prepared.
+				"SELECT DISTINCT payment_method FROM {$table_name} WHERE payment_method != '' ORDER BY payment_method"
+			);
+			wp_cache_set( self::ORDERS_PAYMENT_METHODS_ALL_CACHE_KEY, $payment_methods, 'woocommerce_analytics', YEAR_IN_SECONDS );
+		}
+
+		return $payment_methods;
+	}
+
+	/**
+	 * Ensure the order payment method is present in the `get_all_payment_methods` call result.
+	 *
+	 * A refund has no payment method of its own. The order it refunds adds it.
+	 *
+	 * @internal
+	 *
+	 * @param int $order_id Order ID.
+	 * @return void
+	 */
+	public static function maybe_update_payment_methods_cache( $order_id ) {
+		$order          = wc_get_order( $order_id );
+		$payment_method = $order instanceof \WC_Order ? $order->get_payment_method() : '';
+		if ( $payment_method ) {
+			$payment_methods = self::get_all_payment_methods();
+			if ( ! in_array( $payment_method, $payment_methods, true ) ) {
+				$payment_methods[] = $payment_method;
+				wp_cache_set( self::ORDERS_PAYMENT_METHODS_ALL_CACHE_KEY, $payment_methods, 'woocommerce_analytics', YEAR_IN_SECONDS );
+			}
+		}
 	}
 
 	/**

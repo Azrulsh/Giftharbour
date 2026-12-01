@@ -11,8 +11,12 @@ defined( 'ABSPATH' ) || exit;
 
 use Automattic\WooCommerce\Admin\API\Reports\GenericController;
 use Automattic\WooCommerce\Admin\API\Reports\ExportableInterface;
+use Automattic\WooCommerce\Enums\ProductStatus;
+use Automattic\WooCommerce\Enums\ProductType;
 use WP_REST_Request;
 use WP_REST_Response;
+use Automattic\WooCommerce\Enums\ProductStockStatus;
+use Automattic\WooCommerce\Internal\Utilities\ProductUtil;
 
 /**
  * REST API Reports stock controller class.
@@ -71,7 +75,12 @@ class Controller extends GenericController implements ExportableInterface {
 
 		$args['post_type'] = array( 'product', 'product_variation' );
 
-		if ( 'lowstock' === $request['type'] ) {
+		// Set the statuses explicitly. WP_Query's default set also matches draft, pending and future
+		// posts in an admin context, and the CSV export counts its rows once in a REST request and
+		// again in an admin-ajax one, so a context-dependent set leaves the two counts disagreeing.
+		$args['post_status'] = array( ProductStatus::PUBLISH, ProductStatus::PRIVATE );
+
+		if ( ProductStockStatus::LOW_STOCK === $request['type'] ) {
 			$args['low_in_stock'] = true;
 		} elseif ( in_array( $request['type'], array_keys( $this->status_options ), true ) ) {
 			$args['stock_status'] = $request['type'];
@@ -93,7 +102,7 @@ class Controller extends GenericController implements ExportableInterface {
 		$result = $query->query( $query_args );
 
 		$total_posts = $query->found_posts;
-		if ( $total_posts < 1 ) {
+		if ( $total_posts < 1 && isset( $query_args['paged'] ) && absint( $query_args['paged'] ) > 1 ) {
 			// Out-of-bounds, run the query again without LIMIT for total count.
 			unset( $query_args['paged'] );
 			$count_query = new \WP_Query();
@@ -218,12 +227,7 @@ class Controller extends GenericController implements ExportableInterface {
 	 * @return string
 	 */
 	protected static function append_product_sorting_table_join( $sql ) {
-		global $wpdb;
-
-		if ( ! strstr( $sql, 'wc_product_meta_lookup' ) ) {
-			$sql .= " LEFT JOIN {$wpdb->wc_product_meta_lookup} wc_product_meta_lookup ON $wpdb->posts.ID = wc_product_meta_lookup.product_id ";
-		}
-		return $sql;
+		return wc_get_container()->get( ProductUtil::class )->append_product_sorting_table_join( $sql );
 	}
 
 	/**
@@ -276,9 +280,9 @@ class Controller extends GenericController implements ExportableInterface {
 	}
 
 	/**
-	 * Prepare a report object for serialization.
+	 * Prepare a report data item for serialization.
 	 *
-	 * @param  WC_Product      $product  Report data.
+	 * @param  WC_Product      $product Report data item as returned from Data Store.
 	 * @param  WP_REST_Request $request Request object.
 	 * @return WP_REST_Response
 	 */
@@ -320,7 +324,7 @@ class Controller extends GenericController implements ExportableInterface {
 	 * @return array
 	 */
 	protected function prepare_links( $product ) {
-		if ( $product->is_type( 'variation' ) ) {
+		if ( $product->is_type( ProductType::VARIATION ) ) {
 			$links = array(
 				'product' => array(
 					'href' => rest_url( sprintf( '/%s/products/%d/variations/%d', $this->namespace, $product->get_parent_id(), $product->get_id() ) ),
@@ -443,14 +447,16 @@ class Controller extends GenericController implements ExportableInterface {
 		);
 		$params['order']['default']   = 'asc';
 		$params['orderby']['default'] = 'stock_status';
-		$params['orderby']['enum']    = array(
-			'stock_status',
-			'stock_quantity',
-			'date',
-			'id',
-			'include',
-			'title',
-			'sku',
+		$params['orderby']['enum']    = $this->apply_custom_orderby_filters(
+			array(
+				'stock_status',
+				'stock_quantity',
+				'date',
+				'id',
+				'include',
+				'title',
+				'sku',
+			)
 		);
 		$params['parent']             = array(
 			'description'       => __( 'Limit result set to those of particular parent IDs.', 'woocommerce' ),

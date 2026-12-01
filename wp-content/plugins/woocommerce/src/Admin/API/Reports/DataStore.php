@@ -9,12 +9,60 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use Automattic\WooCommerce\Admin\API\Reports\DataStoreInterface;
 use Automattic\WooCommerce\Admin\API\Reports\TimeInterval;
+use Automattic\WooCommerce\Internal\Admin\Settings;
 
 /**
- * Admin\API\Reports\DataStore: Common parent for custom report data stores.
+ * Common parent for custom report data stores.
+ *
+ * We use Report DataStores to separate DB data retrieval logic from the REST API controllers.
+ *
+ * Handles caching, data normalization, intervals-related methods, and other common functionality.
+ * So, in your custom report DataStore class that extends this class
+ * you can focus on specifics by overriding the `get_noncached_data` method.
+ *
+ * Minimalistic example:
+ * <pre><code class="language-php">class MyDataStore extends DataStore implements DataStoreInterface {
+ *     /** Cache identifier, used by the `DataStore` class to handle caching for you. &ast;/
+ *     protected $cache_key = 'my_thing';
+ *     /** Data store context used to pass to filters. &ast;/
+ *     protected $context = 'my_thing';
+ *     /** Table used to get the data. &ast;/
+ *     protected static $table_name = 'my_table';
+ *     /**
+ *      * Method that overrides the `DataStore::get_noncached_data()` to return the report data.
+ *      * Will be called by `get_data` if there is no data in cache.
+ *      &ast;/
+ *     public function get_noncached_data( $query ) {
+ *         // Do your magic.
+ *
+ *         // Then return your data in conforming object structure.
+ *         return (object) array(
+ *             'data' => $product_data,
+ *             'total' => 1,
+ *             'page_no' => 1,
+ *             'pages' => 1,
+ *         );
+ *     }
+ * }
+ * </code></pre>
+ *
+ * Please use the `woocommerce_data_stores` filter to add your custom data store to the list of available ones.
+ * Then, your store could be accessed by Controller classes ({@see GenericController::get_datastore_data() GenericController::get_datastore_data()})
+ * or using {@link \WC_Data_Store::load() \WC_Data_Store::load()}.
+ *
+ * We recommend registering using the REST base name of your Controller as the key, e.g.:
+ * <pre><code class="language-php">add_filter( 'woocommerce_data_stores', function( $stores ) {
+ *     $stores['reports/my-thing'] = 'MyExtension\Admin\Analytics\Rest_API\MyDataStore';
+ * } );
+ * </code></pre>
+ * This way, `GenericController` will pick it up automatically.
+ *
+ * Note that this class is NOT {@link https://developer.woocommerce.com/docs/how-to-manage-woocommerce-data-stores/ a CRUD data store}.
+ * It does not implement the {@see WC_Object_Data_Store_Interface WC_Object_Data_Store_Interface} nor extend WC_Data & WC_Data_Store_WP classes.
  */
-class DataStore extends SqlQuery {
+class DataStore extends SqlQuery implements DataStoreInterface {
 
 	/**
 	 * Cache group for the reports.
@@ -50,6 +98,18 @@ class DataStore extends SqlQuery {
 	 * @var string
 	 */
 	protected $date_column_name = 'date_created';
+
+	/**
+	 * Allow-list a date column name before it is interpolated into SQL.
+	 *
+	 * @param string $column   Requested date column name.
+	 * @param string $fallback Column to use when the requested one is not allowed.
+	 * @return string
+	 */
+	protected function sanitize_date_column_name( $column, $fallback = 'date_created' ) {
+		$allowed = array( 'date_created', 'date_created_gmt', 'date_paid', 'date_completed' );
+		return in_array( $column, $allowed, true ) ? $column : $fallback;
+	}
 
 	/**
 	 * Mapping columns to data type to return correct response types.
@@ -89,6 +149,8 @@ class DataStore extends SqlQuery {
 
 	/**
 	 * Data store context used to pass to filters.
+	 *
+	 * @override SqlQuery
 	 *
 	 * @var string
 	 */
@@ -138,6 +200,8 @@ class DataStore extends SqlQuery {
 
 	/**
 	 * Class constructor.
+	 *
+	 * @override SqlQuery::__construct()
 	 */
 	public function __construct() {
 		self::set_db_table_name();
@@ -160,6 +224,54 @@ class DataStore extends SqlQuery {
 		}
 	}
 
+
+	/**
+	 * Get the data based on args.
+	 *
+	 * Returns the report data based on parameters supplied by the user.
+	 * Fetches it from cache or returns `get_noncached_data` result.
+	 *
+	 * @param array $query_args Query parameters.
+	 * @return stdClass|WP_Error
+	 */
+	public function get_data( $query_args ) {
+		$defaults   = $this->get_default_query_vars();
+		$query_args = wp_parse_args( $query_args, $defaults );
+		$this->normalize_timezones( $query_args, $defaults );
+
+		/*
+		 * We need to get the cache key here because
+		 * parent::update_intervals_sql_params() modifies $query_args.
+		 */
+		$cache_key = $this->get_cache_key( $query_args );
+		$data      = $this->get_cached_data( $cache_key );
+
+		if ( false === $data ) {
+			$data = $this->get_noncached_data( $query_args );
+			$this->set_cached_data( $cache_key, $data );
+		}
+
+		return $data;
+	}
+
+	/**
+	 * Get the default query arguments to be used by get_data().
+	 * These defaults are only partially applied when used via REST API, as that has its own defaults.
+	 *
+	 * @return array Query parameters.
+	 */
+	public function get_default_query_vars() {
+		return array(
+			'per_page' => get_option( 'posts_per_page' ),
+			'page'     => 1,
+			'order'    => 'DESC',
+			'orderby'  => 'date',
+			'before'   => TimeInterval::default_before(),
+			'after'    => TimeInterval::default_after(),
+			'fields'   => '*',
+		);
+	}
+
 	/**
 	 * Get table name from database class.
 	 */
@@ -169,12 +281,46 @@ class DataStore extends SqlQuery {
 	}
 
 	/**
+	 * Returns the report data based on normalized parameters.
+	 * Will be called by `get_data` if there is no data in cache.
+	 *
+	 * @see get_data
+	 * @param array $query_args Query parameters.
+	 * @return stdClass|WP_Error Data object `{ totals: *, intervals: array, total: int, pages: int, page_no: int }`, or error.
+	 */
+	public function get_noncached_data( $query_args ) {
+		/* translators: %s: Method name */
+		return new \WP_Error( 'invalid-method', sprintf( __( "Method '%s' not implemented. Must be overridden in subclass.", 'woocommerce' ), __METHOD__ ), array( 'status' => 405 ) );
+	}
+
+	/**
 	 * Set table name from database class.
 	 */
 	protected static function set_db_table_name() {
 		global $wpdb;
 		if ( static::$table_name && ! isset( $wpdb->{static::$table_name} ) ) {
 			$wpdb->{static::$table_name} = $wpdb->prefix . static::$table_name;
+		}
+	}
+
+	/**
+	 * Batch-prime post + meta caches for a list of IDs, plus their `_thumbnail_id` attachments.
+	 *
+	 * @param array $ids Post IDs to prime.
+	 * @return void
+	 */
+	protected static function prime_object_caches( array $ids ): void {
+		$ids = array_unique( array_filter( array_map( 'intval', $ids ) ) );
+		if ( empty( $ids ) ) {
+			return;
+		}
+		_prime_post_caches( $ids );
+
+		$image_ids = array_filter(
+			array_map( static fn( $id ) => (int) get_post_meta( $id, '_thumbnail_id', true ), $ids )
+		);
+		if ( ! empty( $image_ids ) ) {
+			_prime_post_caches( array_unique( $image_ids ) );
 		}
 	}
 
@@ -215,6 +361,26 @@ class DataStore extends SqlQuery {
 			$this->debug_cache_data['query_args'] = $params;
 		}
 
+		// Normalize the $params to reduce cache misses.
+		$params = array_filter(
+			$params,
+			function ( $param ) {
+				return ! empty( $param );
+			}
+		);
+
+		// Normalize DateTime objects to ISO 8601 strings to avoid cache key
+		// instability caused by microsecond-level differences in serialization.
+		array_walk(
+			$params,
+			function ( &$value ) {
+				if ( $value instanceof \DateTimeInterface ) {
+					$value = $value->format( DATE_ATOM );
+				}
+			}
+		);
+
+		ksort( $params );
 		return implode(
 			'_',
 			array(
@@ -677,9 +843,27 @@ class DataStore extends SqlQuery {
 	 * @return array
 	 */
 	protected static function get_excluded_report_order_statuses() {
-		$excluded_statuses = \WC_Admin_Settings::get_option( 'woocommerce_excluded_report_order_statuses', array( 'pending', 'failed', 'cancelled' ) );
-		$excluded_statuses = array_merge( array( 'auto-draft', 'trash' ), array_map( 'esc_sql', $excluded_statuses ) );
-		return apply_filters( 'woocommerce_analytics_excluded_order_statuses', $excluded_statuses );
+		$default_excluded_statuses = Settings::get_default_excluded_order_statuses();
+		$excluded_statuses         = \WC_Admin_Settings::get_option( 'woocommerce_excluded_report_order_statuses', $default_excluded_statuses );
+		$excluded_statuses         = Settings::get_valid_order_statuses_or_default( $excluded_statuses, $default_excluded_statuses );
+		$excluded_statuses         = array_merge( array( 'auto-draft', 'trash' ), array_map( 'esc_sql', $excluded_statuses ) );
+
+		// Keep the value a broken filter would otherwise replace, so the merchant's saved
+		// selection survives it.
+		$pre_filter_statuses = $excluded_statuses;
+
+		/**
+		 * Filter the list of excluded order statuses for customer history and analytics reports.
+		 *
+		 * @since 4.0.0
+		 * @param array $excluded_statuses Order statuses to exclude.
+		 */
+		$excluded_statuses = apply_filters( 'woocommerce_analytics_excluded_order_statuses', $excluded_statuses );
+		if ( ! is_array( $excluded_statuses ) ) {
+			wc_doing_it_wrong( __METHOD__, 'The woocommerce_analytics_excluded_order_statuses filter must return an array.', '11.2.0' );
+			$excluded_statuses = $pre_filter_statuses;
+		}
+		return $excluded_statuses;
 	}
 
 	/**
@@ -690,7 +874,9 @@ class DataStore extends SqlQuery {
 	 */
 	protected static function normalize_order_status( $status ) {
 		$status = trim( $status );
-		return 'wc-' . $status;
+		// Status columns are varchar(20) and longer values are silently truncated
+		// on write, so truncate the same way or comparisons never match long slugs.
+		return mb_substr( 'wc-' . $status, 0, 20 );
 	}
 
 	/**
@@ -854,10 +1040,10 @@ class DataStore extends SqlQuery {
 	/**
 	 * Generates a virtual table given a list of IDs.
 	 *
-	 * @param array $ids          Array of IDs.
-	 * @param array $id_field     Name of the ID field.
-	 * @param array $other_values Other values that must be contained in the virtual table.
-	 * @return array
+	 * @param array  $ids          Array of IDs.
+	 * @param string $id_field     Name of the ID field.
+	 * @param array  $other_values Other values that must be contained in the virtual table.
+	 * @return string
 	 */
 	protected function get_ids_table( $ids, $id_field, $other_values = array() ) {
 		global $wpdb;
@@ -1062,6 +1248,12 @@ class DataStore extends SqlQuery {
 				if ( 'AND' === $operator ) {
 					// AND results in an intersection between products from selected categories and manually included products.
 					$included_products = array_intersect( $included_products, $query_args['product_includes'] );
+
+					// Force an empty set the same way an empty category does. Callers cannot tell an
+					// empty list apart from an absent product filter, and would drop both filters.
+					if ( empty( $included_products ) ) {
+						$included_products = array( '-1' );
+					}
 				} elseif ( 'OR' === $operator ) {
 					// OR results in a union of products from selected categories and manually included products.
 					$included_products = array_merge( $included_products, $query_args['product_includes'] );
@@ -1221,7 +1413,9 @@ class DataStore extends SqlQuery {
 		$subqueries        = array();
 		$excluded_statuses = array();
 		if ( isset( $query_args['status_is'] ) && is_array( $query_args['status_is'] ) && count( $query_args['status_is'] ) > 0 ) {
-			$allowed_statuses = array_map( array( $this, 'normalize_order_status' ), esc_sql( $query_args['status_is'] ) );
+			// Escape after normalizing: truncation could otherwise cut an escape
+			// sequence in half and leave a dangling backslash in the SQL literal.
+			$allowed_statuses = array_map( 'esc_sql', array_map( array( $this, 'normalize_order_status' ), $query_args['status_is'] ) );
 			if ( $allowed_statuses ) {
 				$subqueries[] = "{$wpdb->prefix}wc_order_stats.status IN ( '" . implode( "','", $allowed_statuses ) . "' )";
 			}
@@ -1238,7 +1432,7 @@ class DataStore extends SqlQuery {
 		}
 
 		if ( $excluded_statuses ) {
-			$subqueries[] = "{$wpdb->prefix}wc_order_stats.status NOT IN ( '" . implode( "','", $excluded_statuses ) . "' )";
+			$subqueries[] = "{$wpdb->prefix}wc_order_stats.status NOT IN ( '" . implode( "','", array_map( 'esc_sql', $excluded_statuses ) ) . "' )";
 		}
 
 		return implode( " $operator ", $subqueries );
@@ -1295,6 +1489,60 @@ class DataStore extends SqlQuery {
 	}
 
 	/**
+	 * Returns payment gateway subquery to be used in WHERE SQL query, based on query arguments from the user.
+	 *
+	 * The include and exclude clauses are always joined with AND, so that "is bacs" and "is not cheque"
+	 * narrow the result together even under `match=any`.
+	 *
+	 * @since 11.3.0
+	 *
+	 * @param array $query_args Parameters supplied by the user.
+	 * @return string
+	 */
+	protected function get_payment_method_subquery( $query_args ) {
+		global $wpdb;
+
+		$table      = $wpdb->prefix . 'wc_order_stats';
+		$subqueries = array();
+
+		$included = $this->get_payment_method_list( $query_args, 'payment_method_is' );
+		if ( $included ) {
+			$subqueries[] = "{$table}.payment_method IN ( {$included} )";
+		}
+
+		$excluded = $this->get_payment_method_list( $query_args, 'payment_method_is_not' );
+		if ( $excluded ) {
+			// NOT IN would drop the NULL rows, which are not the excluded gateway either.
+			$subqueries[] = "( {$table}.payment_method IS NULL OR {$table}.payment_method NOT IN ( {$excluded} ) )";
+		}
+
+		return implode( ' AND ', $subqueries );
+	}
+
+	/**
+	 * Build a quoted SQL list from the payment gateway ids held in a query argument.
+	 *
+	 * @param array  $query_args Parameters supplied by the user.
+	 * @param string $field      Query argument holding the ids.
+	 * @return string Comma separated list of quoted ids, empty when there is nothing to filter on.
+	 */
+	private function get_payment_method_list( $query_args, $field ) {
+		$payment_methods = isset( $query_args[ $field ] ) && is_array( $query_args[ $field ] ) ? $query_args[ $field ] : array();
+		$payment_methods = array_filter(
+			array_map( 'strval', $payment_methods ),
+			function ( $payment_method ) {
+				return '' !== $payment_method;
+			}
+		);
+
+		if ( ! $payment_methods ) {
+			return '';
+		}
+
+		return "'" . implode( "','", array_map( 'esc_sql', $payment_methods ) ) . "'";
+	}
+
+	/**
 	 * Returns customer subquery to be used in WHERE SQL query, based on query arguments from the user.
 	 *
 	 * @param array $query_args Parameters supplied by the user.
@@ -1345,6 +1593,7 @@ class DataStore extends SqlQuery {
 					continue;
 				}
 
+				$term_id = '';
 				// If the tuple is numeric, assume these are IDs.
 				if ( is_numeric( $attribute_term[0] ) && is_numeric( $attribute_term[1] ) ) {
 					$attribute_id = intval( $attribute_term[0] );
@@ -1374,6 +1623,10 @@ class DataStore extends SqlQuery {
 					// Assume these are a custom attribute slug/value pair.
 					$meta_key   = esc_sql( $attribute_term[0] );
 					$meta_value = esc_sql( $attribute_term[1] );
+					$attr_term  = get_term_by( 'slug', $meta_value, $meta_key );
+					if ( false !== $attr_term ) {
+						$term_id = $attr_term->term_id;
+					}
 				}
 
 				$join_alias       = 'orderitemmeta1';
@@ -1391,8 +1644,23 @@ class DataStore extends SqlQuery {
 					$sql_clauses['join'][] = "JOIN {$wpdb->prefix}woocommerce_order_itemmeta as {$join_alias} ON {$join_alias}.order_item_id = {$table_to_join_on}.order_item_id";
 				}
 
-				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				$sql_clauses['where'][] = $wpdb->prepare( "( {$join_alias}.meta_key = %s AND {$join_alias}.meta_value {$comparator} %s )", $meta_key, $meta_value );
+				$in_comparator = '=' === $comparator ? 'in' : 'not in';
+
+				// Add subquery for products ordered using attributes not used in variations.
+				$term_attribute_subquery = "select product_id from {$wpdb->prefix}wc_product_attributes_lookup where is_variation_attribute=0 and term_id = %s";
+				// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+				$sql_clauses['where'][] = $wpdb->prepare(
+					"
+					( ( {$join_alias}.meta_key = %s AND {$join_alias}.meta_value {$comparator} %s ) or (
+						{$wpdb->prefix}wc_order_product_lookup.variation_id = 0 and {$wpdb->prefix}wc_order_product_lookup.product_id {$in_comparator} ({$term_attribute_subquery})
+					) )",
+					$meta_key,
+					$meta_value,
+					$term_id,
+				);
+				// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				// phpcs:enable WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 			}
 		}
 

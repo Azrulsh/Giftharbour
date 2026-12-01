@@ -74,8 +74,26 @@ class COTMigrationUtil {
 	 * @return bool
 	 */
 	public function is_custom_order_tables_in_sync() : bool {
-		$sync_status = $this->data_synchronizer->get_sync_status();
-		return 0 === $sync_status['current_pending_count'] && $this->data_synchronizer->data_sync_is_enabled();
+		if ( ! $this->data_synchronizer->data_sync_is_enabled() ) {
+			return false;
+		}
+
+		return ! $this->data_synchronizer->has_orders_pending_sync();
+	}
+
+	/**
+	 * Checks whether the real-time data sync between the posts and orders tables is enabled.
+	 *
+	 * Unlike is_custom_order_tables_in_sync(), this only reflects whether the sync setting is enabled and does
+	 * not run a query to determine whether the tables are currently fully synchronized, so it is much cheaper
+	 * to call. Use this when you only need to know if sync is turned on, not whether every order is in sync.
+	 *
+	 * @since 11.0.0
+	 *
+	 * @return bool True if data sync is enabled, false otherwise.
+	 */
+	public function custom_orders_table_data_sync_is_enabled(): bool {
+		return $this->data_synchronizer->data_sync_is_enabled();
 	}
 
 	/**

@@ -5,8 +5,6 @@
 
 namespace Automattic\WooCommerce\Internal\Admin;
 
-use Automattic\WooCommerce\Admin\Features\Features;
-use Automattic\WooCommerce\Internal\Admin\Notes\CouponPageMoved;
 use Automattic\WooCommerce\Admin\PageController;
 
 /**
@@ -41,17 +39,10 @@ class Coupons {
 			return;
 		}
 
-		// If the main marketing feature is disabled, don't modify coupon behavior.
-		if ( ! Features::is_enabled( 'marketing' ) ) {
-			return;
-		}
-
 		// Only support coupon modifications if coupons are enabled.
 		if ( ! wc_coupons_enabled() ) {
 			return;
 		}
-
-		( new CouponPageMoved() )->init();
 
 		add_action( 'admin_enqueue_scripts', array( $this, 'maybe_add_marketing_coupon_script' ) );
 		add_action( 'woocommerce_register_post_type_shop_coupon', array( $this, 'move_coupons' ) );
@@ -73,7 +64,7 @@ class Coupons {
 			__( 'Coupons', 'woocommerce' ),
 			'manage_options',
 			'coupons-moved',
-			[ $this, 'coupon_menu_moved' ]
+			array( $this, 'coupon_menu_moved' )
 		);
 	}
 
@@ -112,20 +103,12 @@ class Coupons {
 	 * Maybe add our wc-admin coupon scripts if viewing coupon pages
 	 */
 	public function maybe_add_marketing_coupon_script() {
-		$curent_screen = PageController::get_instance()->get_current_page();
-		if ( ! isset( $curent_screen['id'] ) || $curent_screen['id'] !== 'woocommerce-coupons' ) {
+		$current_screen = PageController::get_instance()->get_current_page();
+		if ( ! isset( $current_screen['id'] ) || 'woocommerce-coupons' !== $current_screen['id'] ) {
 			return;
 		}
 
-		$rtl = is_rtl() ? '-rtl' : '';
-
-		wp_enqueue_style(
-			'wc-admin-marketing-coupons',
-			WCAdminAssets::get_url( "marketing-coupons/style{$rtl}", 'css' ),
-			array(),
-			WCAdminAssets::get_file_version( 'css' )
-		);
-
+		WCAdminAssets::register_style( 'marketing-coupons', 'style' );
 		WCAdminAssets::register_script( 'wp-admin-scripts', 'marketing-coupons', true );
 	}
 }

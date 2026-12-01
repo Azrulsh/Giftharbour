@@ -9,6 +9,8 @@ defined( 'ABSPATH' ) || exit;
 
 use Automattic\WooCommerce\Admin\Notes\Note;
 use Automattic\WooCommerce\Admin\Notes\Notes;
+use Automattic\WooCommerce\Admin\RemoteSpecs\RuleProcessors\EvaluateAndGetStatus;
+use Automattic\WooCommerce\Admin\RemoteSpecs\RuleProcessors\RuleEvaluator;
 
 /**
  * Runs a single spec.
@@ -25,7 +27,7 @@ class SpecRunner {
 
 		// Create or update the note.
 		$existing_note_ids = $data_store->get_notes_with_name( $spec->slug );
-		if ( count( $existing_note_ids ) === 0 ) {
+		if ( ! is_countable( $existing_note_ids ) || count( $existing_note_ids ) === 0 ) {
 			$note = new Note();
 			$note->set_status( Note::E_WC_ADMIN_NOTE_PENDING );
 		} else {
@@ -37,12 +39,16 @@ class SpecRunner {
 
 		// Evaluate the spec and get the new note status.
 		$previous_status = $note->get_status();
-		$status          = EvaluateAndGetStatus::evaluate(
-			$spec,
-			$previous_status,
-			$stored_state,
-			new RuleEvaluator()
-		);
+		try {
+			$status = EvaluateAndGetStatus::evaluate(
+				$spec,
+				$previous_status,
+				$stored_state,
+				new RuleEvaluator()
+			);
+		} catch ( \Throwable $e ) {
+			return $e;
+		}
 
 		// If the status is changing, update the created date to now.
 		if ( $previous_status !== $status ) {
@@ -66,6 +72,7 @@ class SpecRunner {
 		if ( isset( $spec->source ) ) {
 			$note->set_source( $spec->source );
 		}
+		// `$spec->layout` is intentionally ignored: inbox notes no longer support layout variants and the property is deprecated.
 
 		// Recreate actions.
 		$note->set_actions( self::get_actions( $spec ) );
@@ -108,7 +115,7 @@ class SpecRunner {
 		$matching_wp_locales = array_values(
 			array_filter(
 				$locales,
-				function( $l ) use ( $wp_locale ) {
+				function ( $l ) use ( $wp_locale ) {
 					return $wp_locale === $l->locale;
 				}
 			)
@@ -122,7 +129,7 @@ class SpecRunner {
 		$en_us_locales = array_values(
 			array_filter(
 				$locales,
-				function( $l ) {
+				function ( $l ) {
 					return $l->locale === 'en_US';
 				}
 			)
@@ -162,7 +169,7 @@ class SpecRunner {
 		$en_us_locales = array_values(
 			array_filter(
 				$action_locales,
-				function( $l ) {
+				function ( $l ) {
 					return $l->locale === 'en_US';
 				}
 			)

@@ -7,6 +7,8 @@
  * @package WooCommerce\Classes
  */
 
+use Automattic\WooCommerce\Enums\OrderStatus;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -72,7 +74,7 @@ class WC_Order_Refund extends WC_Abstract_Order {
 	 * @return string
 	 */
 	public function get_status( $context = 'view' ) {
-		return 'completed';
+		return OrderStatus::COMPLETED;
 	}
 
 	/**
@@ -125,6 +127,43 @@ class WC_Order_Refund extends WC_Abstract_Order {
 	 */
 	public function get_refunded_payment( $context = 'view' ) {
 		return $this->get_prop( 'refunded_payment', $context );
+	}
+
+	/**
+	 * Get the tax location of the parent order, since refunds have no address of their own.
+	 * In case of no parent order taxable location, return the store base location.
+	 *
+	 * @since 11.3.0
+	 * @param array $args Override the location.
+	 * @return array
+	 */
+	protected function get_tax_location( $args = array() ) {
+		$parent_order = wc_get_order( $this->get_parent_id() );
+
+		if ( $parent_order ) {
+			return $parent_order->get_taxable_location( $args );
+		}
+
+		return wp_parse_args(
+			$args,
+			array(
+				'country'  => WC()->countries->get_base_country(),
+				'state'    => WC()->countries->get_base_state(),
+				'postcode' => WC()->countries->get_base_postcode(),
+				'city'     => WC()->countries->get_base_city(),
+			)
+		);
+	}
+
+	/**
+	 * Coupons cannot be applied to refunds, so a refund never records coupon usage.
+	 *
+	 * @since 11.3.0
+	 * @param string|WC_Coupon $raw_coupon Coupon code or object.
+	 * @return WP_Error
+	 */
+	public function apply_coupon( $raw_coupon ) {
+		return new WP_Error( 'invalid_coupon', __( 'Coupons cannot be applied to refunds.', 'woocommerce' ) );
 	}
 
 	/**
@@ -240,5 +279,17 @@ class WC_Order_Refund extends WC_Abstract_Order {
 	public function get_refund_reason() {
 		wc_deprecated_function( 'get_refund_reason', '3.0', 'get_reason' );
 		return $this->get_reason();
+	}
+
+	/**
+	 * Indicates if the current order has an associated Cost of Goods Sold value.
+	 * For refunds the cost will be sum of the cost of the refunded items.
+	 *
+	 * @since 9.9.0
+	 *
+	 * @return bool True if this order has an associated Cost of Goods Sold value.
+	 */
+	public function has_cogs() {
+		return true;
 	}
 }

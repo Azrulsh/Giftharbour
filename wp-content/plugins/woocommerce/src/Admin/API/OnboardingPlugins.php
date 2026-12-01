@@ -8,12 +8,9 @@
 namespace Automattic\WooCommerce\Admin\API;
 
 defined( 'ABSPATH' ) || exit;
-
-use ActionScheduler;
-use Automattic\Jetpack\Connection\Manager;
-use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Admin\PluginsHelper;
-use Automattic\WooCommerce\Admin\PluginsInstallLoggers\AsynPluginsInstallLogger;
+use Automattic\WooCommerce\Internal\Jetpack\JetpackConnection;
+use Automattic\WooCommerce\Internal\RestApi\InteractiveSessionCheck;
 use WC_REST_Data_Controller;
 use WP_Error;
 use WP_REST_Request;
@@ -26,6 +23,7 @@ use WP_REST_Response;
  * @extends WC_REST_Data_Controller
  */
 class OnboardingPlugins extends WC_REST_Data_Controller {
+
 	/**
 	 * Endpoint namespace.
 	 *
@@ -67,6 +65,12 @@ class OnboardingPlugins extends WC_REST_Data_Controller {
 							},
 							'required'          => true,
 						),
+						'source'  => array(
+							'description'       => 'The source of the request',
+							'type'              => 'string',
+							'sanitize_callback' => 'sanitize_text_field',
+							'required'          => false,
+						),
 					),
 				),
 				'schema' => array( $this, 'get_install_async_schema' ),
@@ -106,7 +110,7 @@ class OnboardingPlugins extends WC_REST_Data_Controller {
 				array(
 					'methods'             => 'GET',
 					'callback'            => array( $this, 'get_jetpack_authorization_url' ),
-					'permission_callback' => array( $this, 'can_install_plugins' ),
+					'permission_callback' => array( $this, 'check_jetpack_authorization_url_permissions' ),
 					'args'                => array(
 						'redirect_url' => array(
 							'description'       => 'The URL to redirect to after authorization',
@@ -125,30 +129,6 @@ class OnboardingPlugins extends WC_REST_Data_Controller {
 				),
 			)
 		);
-
-		/*
-		 * This is a temporary solution to override /jetpack/v4/connection/data endpoint
-		 * registered by Jetpack Connection when Jetpack is not installed.
-		 *
-		 * For more details, see https://github.com/woocommerce/woocommerce/issues/38979
-		 */
-		if ( Constants::get_constant( 'JETPACK__VERSION' ) === null && wp_is_mobile() ) {
-			register_rest_route(
-				'jetpack/v4',
-				'/connection/data',
-				array(
-					array(
-						'methods'             => 'GET',
-						'permission_callback' => '__return_true',
-						'callback'            => function() {
-							return new WP_REST_Response( null, 404 );
-						},
-					),
-				),
-				true
-			);
-		}
-		
 		add_action( 'woocommerce_plugins_install_error', array( $this, 'log_plugins_install_error' ), 10, 4 );
 		add_action( 'woocommerce_plugins_install_api_error', array( $this, 'log_plugins_install_api_error' ), 10, 2 );
 	}
@@ -177,9 +157,10 @@ class OnboardingPlugins extends WC_REST_Data_Controller {
 	 */
 	public function install_and_activate_async( WP_REST_Request $request ) {
 		$plugins = $request->get_param( 'plugins' );
+		$source  = $request->get_param( 'source' );
 		$job_id  = uniqid();
 
-		WC()->queue()->add( 'woocommerce_plugins_install_and_activate_async_callback', array( $plugins, $job_id ) );
+		WC()->queue()->add( 'woocommerce_plugins_install_and_activate_async_callback', array( $plugins, $job_id, $source ) );
 
 		$plugin_status = array();
 		foreach ( $plugins as $plugin ) {
@@ -217,7 +198,7 @@ class OnboardingPlugins extends WC_REST_Data_Controller {
 
 		$actions = array_filter(
 			PluginsHelper::get_action_data( $actions ),
-			function( $action ) use ( $job_id ) {
+			function ( $action ) use ( $job_id ) {
 				return $action['job_id'] === $job_id;
 			}
 		);
@@ -239,41 +220,18 @@ class OnboardingPlugins extends WC_REST_Data_Controller {
 		return $response;
 	}
 
-
 	/**
 	 * Return Jetpack authorization URL.
 	 *
 	 * @param WP_REST_Request $request WP_REST_Request object.
 	 *
 	 * @return array
-	 * @throws \Exception If there is an error registering the site.
 	 */
 	public function get_jetpack_authorization_url( WP_REST_Request $request ) {
-		$manager = new Manager( 'woocommerce' );
-		$errors  = new WP_Error();
-
-		// Register the site to wp.com.
-		if ( ! $manager->is_connected() ) {
-			$result = $manager->try_registration();
-			if ( is_wp_error( $result ) ) {
-				$errors->add( $result->get_error_code(), $result->get_error_message() );
-			}
-		}
-
-		$redirect_url = $request->get_param( 'redirect_url' );
-		$calypso_env  = defined( 'WOOCOMMERCE_CALYPSO_ENVIRONMENT' ) && in_array( WOOCOMMERCE_CALYPSO_ENVIRONMENT, [ 'development', 'wpcalypso', 'horizon', 'stage' ], true ) ? WOOCOMMERCE_CALYPSO_ENVIRONMENT : 'production';
-
-		return [
-			'success' => ! $errors->has_errors(),
-			'errors'  => $errors->get_error_messages(),
-			'url'     => add_query_arg(
-				[
-					'from'        => $request->get_param( 'from' ),
-					'calypso_env' => $calypso_env,
-				],
-				$manager->get_authorization_url( null, $redirect_url )
-			),
-		];
+		return JetpackConnection::get_authorization_url(
+			$request->get_param( 'redirect_url' ),
+			$request->get_param( 'from' )
+		);
 	}
 
 	/**
@@ -285,12 +243,31 @@ class OnboardingPlugins extends WC_REST_Data_Controller {
 		if ( ! current_user_can( 'install_plugins' ) ) {
 			return new WP_Error(
 				'woocommerce_rest_cannot_update',
-				__( 'Sorry, you cannot manage plugins.', 'woocommerce' ),
+				__( 'You do not have permissions to manage plugins. Please contact your site administrator.', 'woocommerce' ),
 				array( 'status' => rest_authorization_required_code() )
 			);
 		}
 
 		return true;
+	}
+
+	/**
+	 * Permission check for the Jetpack authorization URL endpoint.
+	 *
+	 * Requires an interactive admin session on top of the `install_plugins` capability.
+	 *
+	 * @since 11.2.2
+	 *
+	 * @param WP_REST_Request<array<string, mixed>> $request WP_REST_Request object.
+	 * @return WP_Error|boolean
+	 */
+	public function check_jetpack_authorization_url_permissions( $request ) {
+		$session = InteractiveSessionCheck::require_interactive_session( $request );
+		if ( is_wp_error( $session ) ) {
+			return $session;
+		}
+
+		return $this->can_install_plugins();
 	}
 
 	/**
@@ -302,7 +279,7 @@ class OnboardingPlugins extends WC_REST_Data_Controller {
 		if ( ! current_user_can( 'install_plugins' ) || ! current_user_can( 'activate_plugins' ) ) {
 			return new WP_Error(
 				'woocommerce_rest_cannot_update',
-				__( 'Sorry, you cannot manage plugins.', 'woocommerce' ),
+				__( 'You do not have permissions to manage plugins. Please contact your site administrator.', 'woocommerce' ),
 				array( 'status' => rest_authorization_required_code() )
 			);
 		}
@@ -425,7 +402,7 @@ class OnboardingPlugins extends WC_REST_Data_Controller {
 				),
 				$slug
 			),
-			'type'				    => 'plugin_info_api_error',
+			'type'                  => 'plugin_info_api_error',
 			'slug'                  => $slug,
 			'api_version'           => $api->version,
 			'api_download_link'     => $api->download_link,
@@ -440,7 +417,7 @@ class OnboardingPlugins extends WC_REST_Data_Controller {
 			'error_message'     => sprintf(
 			// translators: %s: plugin slug (example: woocommerce-services).
 				__(
-					'The requested plugin `%s` could not be installed. Plugin API call failed.',
+					'We couldn\'t install `%s`. Try again in a few minutes, or install it later from the Extensions page.',
 					'woocommerce'
 				),
 				$slug

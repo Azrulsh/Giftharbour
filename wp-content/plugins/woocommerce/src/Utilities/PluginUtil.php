@@ -5,15 +5,15 @@
 
 namespace Automattic\WooCommerce\Utilities;
 
-use Automattic\WooCommerce\Internal\Traits\AccessiblePrivateMethods;
+use Automattic\WooCommerce\Enums\FeaturePluginCompatibility;
+use Automattic\WooCommerce\Internal\Features\FeaturesController;
+use Automattic\WooCommerce\Internal\Utilities\PluginInstaller;
 use Automattic\WooCommerce\Proxies\LegacyProxy;
 
 /**
  * A class of utilities for dealing with plugins.
  */
 class PluginUtil {
-
-	use AccessiblePrivateMethods;
 
 	/**
 	 * The LegacyProxy instance to use.
@@ -40,8 +40,8 @@ class PluginUtil {
 	 * Creates a new instance of the class.
 	 */
 	public function __construct() {
-		self::add_action( 'activated_plugin', array( $this, 'handle_plugin_de_activation' ), 10, 0 );
-		self::add_action( 'deactivated_plugin', array( $this, 'handle_plugin_de_activation' ), 10, 0 );
+		add_action( 'activated_plugin', array( $this, 'handle_plugin_de_activation' ), 10, 0 );
+		add_action( 'deactivated_plugin', array( $this, 'handle_plugin_de_activation' ), 10, 0 );
 	}
 
 	/**
@@ -54,6 +54,37 @@ class PluginUtil {
 	final public function init( LegacyProxy $proxy ) {
 		$this->proxy = $proxy;
 		require_once ABSPATH . WPINC . '/plugin.php';
+	}
+
+	/**
+	 * Wrapper for WP's private `wp_get_active_and_valid_plugins` and `wp_get_active_network_plugins` functions.
+	 *
+	 * This combines the results of the two functions to get a list of all plugins that are active within a site.
+	 * It's more useful than just retrieving the option values because it also validates that the plugin files exist.
+	 * This wrapper is also a hedge against backward-incompatible changes since both of the WP methods are marked as
+	 * being "@access private", so if need be we can update our methods here to preserve functionality.
+	 *
+	 * Note that the doc block for `wp_get_active_and_valid_plugins` says it returns "Array of paths to plugin files
+	 * relative to the plugins directory", but it actually returns absolute paths.
+	 *
+	 * @return string[] Array of plugin basenames (paths relative to the plugin directory).
+	 */
+	public function get_all_active_valid_plugins() {
+		$local = wp_get_active_and_valid_plugins();
+
+		if ( is_multisite() ) {
+			require_once ABSPATH . WPINC . '/ms-load.php';
+			$network = wp_get_active_network_plugins();
+		} else {
+			$network = array();
+		}
+
+		$all = array_merge( $local, $network );
+		$all = array_unique( $all );
+		$all = array_map( 'plugin_basename', $all );
+		sort( $all );
+
+		return $all;
 	}
 
 	/**
@@ -148,7 +179,7 @@ class PluginUtil {
 				$full_matches[] = $wp_plugin;
 			}
 
-			if ( false !== strpos( $wp_plugin, $file_name ) ) {
+			if ( ! empty( $file_name ) && false !== strpos( $wp_plugin, $file_name ) ) {
 				$partial_matches[] = $wp_plugin;
 			}
 		}
@@ -166,39 +197,69 @@ class PluginUtil {
 
 	/**
 	 * Handle plugin activation and deactivation by clearing the WooCommerce aware plugin ids cache.
+	 *
+	 * @internal For exclusive usage of WooCommerce core, backwards compatibility not guaranteed.
 	 */
-	private function handle_plugin_de_activation(): void {
+	public function handle_plugin_de_activation(): void {
 		$this->woocommerce_aware_plugins        = null;
 		$this->woocommerce_aware_active_plugins = null;
 	}
 
 	/**
-	 * Util function to generate warning string for incompatible features based on active plugins.
+	 * Utility method to generate warning string for incompatible features based on active plugins.
+	 *
+	 * Additionally, this method will manually print a warning message on the HPOS feature if both
+	 * the Legacy REST API and HPOS are active.
 	 *
 	 * @param string $feature_id Feature id.
-	 * @param array  $plugin_feature_info Array of plugin feature info. See FeaturesControllers->get_compatible_plugins_for_feature() for details.
+	 * @param array  $plugin_feature_info Array of plugin feature info, as provided by FeaturesController->get_compatible_plugins_for_feature().
 	 *
 	 * @return string Warning string.
 	 */
-	public function generate_incompatible_plugin_feature_warning( string $feature_id, array $plugin_feature_info ) : string {
-		$feature_warning    = '';
-		$incompatibles      = array_merge( $plugin_feature_info['incompatible'], $plugin_feature_info['uncertain'] );
-		$incompatibles      = array_filter( $incompatibles, 'is_plugin_active' );
+	public function generate_incompatible_plugin_feature_warning( string $feature_id, array $plugin_feature_info ): string {
+		$incompatibles      = $this->get_items_considered_incompatible( $feature_id, $plugin_feature_info );
+		$incompatibles      = array_values( array_filter( $incompatibles, 'is_plugin_active' ) );
 		$incompatible_count = count( $incompatibles );
+
+		$feature_warnings = array();
+		if ( 'custom_order_tables' === $feature_id && WC()->legacy_rest_api_is_available() ) {
+			$legacy_api_and_hpos_incompatibility_warning_text =
+				sprintf(
+					// translators: %s is a URL.
+					__( '⚠ <b><a target="_blank" href="%s">The Legacy REST API plugin</a> is installed and active on this site.</b> Please be aware that the WooCommerce Legacy REST API is <b>not</b> compatible with HPOS.', 'woocommerce' ),
+					'https://wordpress.org/plugins/woocommerce-legacy-rest-api/'
+				);
+
+			/**
+			 * Filter to modify the warning text that appears in the HPOS section of the features settings page
+			 * when the Legacy REST API plugin is active
+			 * and the orders table is in use as the primary data store for orders.
+			 *
+			 * @param string $legacy_api_and_hpos_incompatibility_warning_text Original warning text.
+			 * @returns string|null Actual warning text to use, or null to suppress the warning.
+			 *
+			 * @since 8.9.0
+			 */
+			$legacy_api_and_hpos_incompatibility_warning_text = apply_filters( 'woocommerce_legacy_api_and_hpos_incompatibility_warning_text', $legacy_api_and_hpos_incompatibility_warning_text );
+
+			if ( ! is_null( $legacy_api_and_hpos_incompatibility_warning_text ) ) {
+				$feature_warnings[] = $legacy_api_and_hpos_incompatibility_warning_text . "\n";
+			}
+		}
+
 		if ( $incompatible_count > 0 ) {
 			if ( 1 === $incompatible_count ) {
 				/* translators: %s = printable plugin name */
-				$feature_warning = sprintf( __( '⚠ 1 Incompatible plugin detected (%s).', 'woocommerce' ), $this->get_plugin_name( $incompatibles[0] ) );
+				$feature_warnings[] = sprintf( __( '⚠ 1 Incompatible plugin detected (%s).', 'woocommerce' ), $this->get_plugin_name( $incompatibles[0] ) );
 			} elseif ( 2 === $incompatible_count ) {
-				$feature_warning = sprintf(
+				$feature_warnings[] = sprintf(
 					/* translators: %1\$s, %2\$s = printable plugin names */
 					__( '⚠ 2 Incompatible plugins detected (%1$s and %2$s).', 'woocommerce' ),
 					$this->get_plugin_name( $incompatibles[0] ),
 					$this->get_plugin_name( $incompatibles[1] )
 				);
 			} else {
-
-				$feature_warning = sprintf(
+				$feature_warnings[] = sprintf(
 					/* translators: %1\$s, %2\$s = printable plugin names, %3\$d = plugins count */
 					_n(
 						'⚠ Incompatible plugins detected (%1$s, %2$s and %3$d other).',
@@ -219,17 +280,45 @@ class PluginUtil {
 				),
 				admin_url( 'plugins.php' )
 			);
-			$extra_desc_tip           = '<br>' . sprintf(
+
+			$feature_warnings[] = sprintf(
 				/* translators: %1$s opening link tag %2$s closing link tag. */
 				__( '%1$sView and manage%2$s', 'woocommerce' ),
 				'<a href="' . esc_url( $incompatible_plugins_url ) . '">',
 				'</a>'
 			);
-
-			$feature_warning .= $extra_desc_tip;
-
 		}
 
-		return $feature_warning;
+		return str_replace( "\n", '<br>', implode( "\n", $feature_warnings ) );
+	}
+
+	/**
+	 * Filter plugin/feature compatibility info, returning the names of the plugins/features that are considered incompatible.
+	 * "Uncertain" information will be included or not depending on the value of the value of the 'default_plugin_compatibility'
+	 * flag in the feature definition (default is 'compatible').
+	 *
+	 * @param string $feature_id Feature id.
+	 * @param array  $compatibility_info Array containing "compatible', 'incompatible' and 'uncertain' keys.
+	 * @return array Items in 'incompatible' and 'uncertain' if plugins are incompatible by default with the feature; only items in 'incompatible' otherwise.
+	 */
+	public function get_items_considered_incompatible( string $feature_id, array $compatibility_info ): array {
+		$incompatible_by_default = FeaturePluginCompatibility::COMPATIBLE !== wc_get_container()->get( FeaturesController::class )->get_default_plugin_compatibility( $feature_id );
+
+		return $incompatible_by_default ?
+			array_merge( $compatibility_info['incompatible'], $compatibility_info['uncertain'] ) :
+			$compatibility_info['incompatible'];
+	}
+
+	/**
+	 * Get the names of the plugins that are excluded from the feature compatibility UI.
+	 *
+	 * Core no longer excludes any plugins from the compatibility UI, so this method
+	 * always returns an empty array. Retained as a stable public API for backwards
+	 * compatibility with any external callers.
+	 *
+	 * @return string[] Always an empty array.
+	 */
+	public function get_plugins_excluded_from_compatibility_ui() {
+		return array();
 	}
 }

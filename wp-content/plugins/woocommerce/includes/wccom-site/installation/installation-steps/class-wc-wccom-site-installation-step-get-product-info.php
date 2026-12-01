@@ -40,7 +40,7 @@ class WC_WCCOM_Site_Installation_Step_Get_Product_Info implements WC_WCCOM_Site_
 	public function run() {
 		$product_id = $this->state->get_product_id();
 
-		// Get product info from woocommerce.com.
+		// Get product info from WooCommerce.com.
 		$request = WC_Helper_API::get(
 			add_query_arg(
 				array( 'product_id' => $product_id ),
@@ -103,6 +103,13 @@ class WC_WCCOM_Site_Installation_Step_Get_Product_Info implements WC_WCCOM_Site_
 	 * @throws Installer_Error Installer Error.
 	 */
 	protected function get_wccom_download_url( $product_id ) {
+		// An install/update is an explicit user action that force-refreshes the
+		// subscription and update data below. Clear any Helper API rate-limit
+		// backoff first so those calls are made fresh rather than skipped — a
+		// suppressed response would otherwise surface as a misleading
+		// "missing subscription" or "missing package" install failure.
+		WC_Helper_API_Backoff::clear_all();
+
 		WC_Helper::_flush_subscriptions_cache();
 
 		if ( ! WC_Helper::has_product_subscription( $product_id ) ) {
@@ -114,7 +121,7 @@ class WC_WCCOM_Site_Installation_Step_Get_Product_Info implements WC_WCCOM_Site_
 		$updates = WC_Helper_Updater::get_update_data();
 
 		if ( empty( $updates[ $product_id ]['package'] ) ) {
-			return new Installer_Error( Installer_Error_Codes::WCCOM_PRODUCT_MISSING_PACKAGE );
+			throw new Installer_Error( Installer_Error_Codes::WCCOM_PRODUCT_MISSING_PACKAGE );
 		}
 
 		return $updates[ $product_id ]['package'];

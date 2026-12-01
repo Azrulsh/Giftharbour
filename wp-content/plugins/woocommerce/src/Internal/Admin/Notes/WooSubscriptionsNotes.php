@@ -19,19 +19,11 @@ use Automattic\WooCommerce\Admin\PageController;
 class WooSubscriptionsNotes {
 	const LAST_REFRESH_OPTION_KEY = 'woocommerce_admin-wc-helper-last-refresh';
 	const NOTE_NAME               = 'wc-admin-wc-helper-connection';
-	const CONNECTION_NOTE_NAME    = 'wc-admin-wc-helper-connection';
+	const CONNECTION_NOTE_NAME    = 'wc-admin-wc-helper-connection'; // deprecated.
 	const SUBSCRIPTION_NOTE_NAME  = 'wc-admin-wc-helper-subscription';
 	const NOTIFY_WHEN_DAYS_LEFT   = 60;
-
-	/**
-	 * We want to bubble up expiration notices when they cross certain age
-	 * thresholds. PHP 5.2 doesn't support constant arrays, so we do this.
-	 *
-	 * @return array
-	 */
-	private function get_bump_thresholds() {
-		return array( 60, 45, 20, 7, 1 ); // days.
-	}
+	const BUMP_THRESHOLDS         = array( 60, 45, 20, 7, 1 ); // days.
+	private const UTM_SOURCE      = 'pu';
 
 	/**
 	 * Hook all the things.
@@ -63,7 +55,6 @@ class WooSubscriptionsNotes {
 		// The site just disconnected.
 		if ( ! empty( $old_token ) && empty( $new_token ) ) {
 			$this->remove_notes();
-			$this->add_no_connection_note();
 			return;
 		}
 
@@ -124,7 +115,6 @@ class WooSubscriptionsNotes {
 			}
 
 			$this->remove_notes();
-			$this->add_no_connection_note();
 		}
 	}
 
@@ -166,7 +156,11 @@ class WooSubscriptionsNotes {
 		$product_ids = array();
 
 		if ( $this->is_connected() ) {
-			$subscriptions = \WC_Helper::get_subscriptions();
+			try {
+				$subscriptions = \WC_Helper::get_subscriptions();
+			} catch ( \Exception $e ) {
+				$subscriptions = array();
+			}
 
 			foreach ( (array) $subscriptions as $subscription ) {
 				if ( in_array( $site_id, $subscription['connections'], true ) ) {
@@ -187,40 +181,15 @@ class WooSubscriptionsNotes {
 	}
 
 	/**
-	 * Adds a note prompting to connect to WooCommerce.com.
-	 */
-	public function add_no_connection_note() {
-		$note = self::get_note();
-		$note->save();
-	}
-
-	/**
-	 * Get the WooCommerce.com connection note
-	 */
-	public static function get_note() {
-		$note = new Note();
-		$note->set_title( __( 'Connect to WooCommerce.com', 'woocommerce' ) );
-		$note->set_content( __( 'Connect to get important product notifications and updates.', 'woocommerce' ) );
-		$note->set_content_data( (object) array() );
-		$note->set_type( Note::E_WC_ADMIN_NOTE_INFORMATIONAL );
-		$note->set_name( self::CONNECTION_NOTE_NAME );
-		$note->set_source( 'woocommerce-admin' );
-		$note->add_action(
-			'connect',
-			__( 'Connect', 'woocommerce' ),
-			'?page=wc-addons&section=helper',
-			Note::E_WC_ADMIN_NOTE_UNACTIONED
-		);
-		return $note;
-	}
-
-	/**
 	 * Gets the product_id (if any) associated with a note.
 	 *
 	 * @param Note $note The note object to interrogate.
 	 * @return int|false
 	 */
 	public function get_product_id_from_subscription_note( &$note ) {
+		if ( ! is_object( $note ) ) {
+			return false;
+		}
 		$content_data = $note->get_content_data();
 
 		if ( property_exists( $content_data, 'product_id' ) ) {
@@ -301,27 +270,21 @@ class WooSubscriptionsNotes {
 
 		$note = $this->find_note_for_product_id( $product_id );
 
-		if ( $note ) {
-			$content_data = $note->get_content_data();
-			if ( property_exists( $content_data, 'days_until_expiration' ) ) {
-				// Note: There is no reason this property should not exist. This is just defensive programming.
-				$note_days_until_expiration = intval( $content_data->days_until_expiration );
-				if ( $days_until_expiration === $note_days_until_expiration ) {
-					// Note is already up to date. Bail.
-					return;
-				}
+		// Note: There is no reason this property should not exist. This is just defensive programming.
+		if ( $note && property_exists( $note->get_content_data(), 'days_until_expiration' ) ) {
+			$note_days_until_expiration = intval( $note->get_content_data()->days_until_expiration );
+			if ( $days_until_expiration === $note_days_until_expiration ) {
+				// Note is already up to date. Bail.
+				return;
+			}
 
-				// If we have a note and we are at or have crossed a threshold, we should delete
-				// the old note and create a new one, thereby "bumping" the note to the top of the inbox.
-				$bump_thresholds    = $this->get_bump_thresholds();
-				$crossing_threshold = false;
-
-				foreach ( (array) $bump_thresholds as $bump_threshold ) {
-					if ( ( $note_days_until_expiration > $bump_threshold ) && ( $days_until_expiration <= $bump_threshold ) ) {
-						$note->delete();
-						$note = false;
-						continue;
-					}
+			// If we have a note and we are at or have crossed a threshold, we should delete
+			// the old note and create a new one, thereby "bumping" the note to the top of the inbox.
+			foreach ( (array) self::BUMP_THRESHOLDS as $bump_threshold ) {
+				if ( ( $note_days_until_expiration > $bump_threshold ) && ( $days_until_expiration <= $bump_threshold ) ) {
+					$note->delete();
+					$note = false;
+					break;
 				}
 			}
 		}
@@ -358,7 +321,13 @@ class WooSubscriptionsNotes {
 		$note->add_action(
 			'enable-autorenew',
 			__( 'Enable Autorenew', 'woocommerce' ),
-			'https://woocommerce.com/my-account/my-subscriptions/?utm_medium=product'
+			add_query_arg(
+				array(
+					'utm_source'   => self::UTM_SOURCE,
+					'utm_campaign' => 'pu_inbox_enable_autorenew',
+				),
+				'https://woocommerce.com/my-account/my-subscriptions/'
+			)
 		);
 		$note->set_content( $note_content );
 		$note->set_content_data( $note_content_data );
@@ -376,11 +345,18 @@ class WooSubscriptionsNotes {
 		$product_page = $subscription['product_url'];
 		$expires      = intval( $subscription['expires'] );
 		$expires_date = gmdate( 'F jS', $expires );
+		$renew_url    = '' === (string) $product_page ? '' : add_query_arg(
+			array(
+				'utm_source'   => self::UTM_SOURCE,
+				'utm_campaign' => 'pu_inbox_renew',
+			),
+			$product_page
+		);
 
 		$note = $this->find_note_for_product_id( $product_id );
 		if ( $note ) {
 			$note_content_data = $note->get_content_data();
-			if ( $note_content_data->expired ) {
+			if ( $note_content_data->expired && self::has_action_url( $note, 'renew-subscription', $renew_url ) ) {
 				// We've already got a full fledged expired note for this. Bail.
 				// Expired notes' content don't change with time.
 				return;
@@ -421,9 +397,30 @@ class WooSubscriptionsNotes {
 		$note->add_action(
 			'renew-subscription',
 			__( 'Renew Subscription', 'woocommerce' ),
-			$product_page
+			$renew_url
 		);
 		$note->save();
+	}
+
+	/**
+	 * Whether a note already has the given action with the given URL.
+	 *
+	 * Lets expired notes saved before a link change pick up the new URL on the next refresh.
+	 *
+	 * @param Note   $note        The note to check.
+	 * @param string $action_name The action name.
+	 * @param string $url         The expected action URL.
+	 * @return bool
+	 */
+	private static function has_action_url( Note $note, string $action_name, string $url ): bool {
+		foreach ( (array) $note->get_actions() as $action ) {
+			if ( isset( $action->name, $action->query ) && $action_name === $action->name ) {
+				// Note::add_action() stores the URL through esc_url_raw(), so compare against the same form.
+				return esc_url_raw( $url ) === $action->query;
+			}
+		}
+
+		return false;
 	}
 
 	/**
@@ -436,7 +433,11 @@ class WooSubscriptionsNotes {
 
 		$this->prune_inactive_subscription_notes();
 
-		$subscriptions      = \WC_Helper::get_subscriptions();
+		try {
+			$subscriptions = \WC_Helper::get_subscriptions();
+		} catch ( \Exception $e ) {
+			$subscriptions = array();
+		}
 		$active_product_ids = $this->get_subscription_active_product_ids();
 
 		foreach ( (array) $subscriptions as $subscription ) {
@@ -453,8 +454,7 @@ class WooSubscriptionsNotes {
 			}
 
 			// If the subscription is not expiring by the first threshold, clean up and exit.
-			$bump_thresholds = $this->get_bump_thresholds();
-			$first_threshold = DAY_IN_SECONDS * $bump_thresholds[0];
+			$first_threshold = DAY_IN_SECONDS * self::BUMP_THRESHOLDS[0];
 			$expires         = intval( $subscription['expires'] );
 			$time_now_gmt    = current_time( 'timestamp', 0 );
 			if ( $expires > $time_now_gmt + $first_threshold ) {

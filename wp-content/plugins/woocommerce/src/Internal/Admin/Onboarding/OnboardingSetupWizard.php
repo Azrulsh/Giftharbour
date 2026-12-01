@@ -9,11 +9,18 @@ use Automattic\WooCommerce\Admin\PageController;
 use Automattic\WooCommerce\Admin\WCAdminHelper;
 use Automattic\WooCommerce\Internal\Admin\Onboarding\OnboardingProfile;
 use Automattic\WooCommerce\Admin\Features\OnboardingTasks\TaskLists;
+use Automattic\WooCommerce\Internal\Admin\RemoteFreeExtensions\Init;
+use Automattic\WooCommerce\Internal\Admin\RemoteFreeExtensions\ProcessCoreProfilerPluginInstallOptions;
 
 /**
  * Contains backend logic for the onboarding profile and checklist feature.
  */
 class OnboardingSetupWizard {
+	/**
+	 * Admin-post action for skipping onboarding setup.
+	 */
+	private const SKIP_ONBOARDING_SETUP_ACTION = 'woocommerce_skip_onboarding_setup';
+
 	/**
 	 * Class instance.
 	 *
@@ -35,6 +42,16 @@ class OnboardingSetupWizard {
 	 * Add onboarding actions.
 	 */
 	public function init() {
+		// should be placed before is_admin() check as this hook is triggered in AJAX calls.
+		add_action(
+			'woocommerce_plugins_install_before',
+			function ( $slug, $source ) {
+				$this->install_options_for_core_profiler_plugin_install( $slug, $source );
+			},
+			10,
+			2
+		);
+
 		if ( ! is_admin() ) {
 			return;
 		}
@@ -49,6 +66,72 @@ class OnboardingSetupWizard {
 		add_action( 'admin_init', array( $this, 'do_admin_redirects' ) );
 		add_action( 'current_screen', array( $this, 'redirect_to_profiler' ) );
 		add_filter( 'woocommerce_show_admin_notice', array( $this, 'remove_old_install_notice' ), 10, 2 );
+		add_filter( 'admin_viewport_meta', array( $this, 'set_viewport_meta_tag' ) );
+		add_action( 'admin_post_' . self::SKIP_ONBOARDING_SETUP_ACTION, array( $this, 'handle_admin_post_woocommerce_skip_onboarding_setup' ) );
+	}
+
+	/**
+	 * Handle the authenticated onboarding setup skip fallback.
+	 *
+	 * Saves the skip without the REST API, then explains that some screens may not work and where to look.
+	 *
+	 * @internal
+	 *
+	 * @since 11.3.0
+	 */
+	public function handle_admin_post_woocommerce_skip_onboarding_setup(): void {
+		if ( ! current_user_can( 'manage_woocommerce' ) ) {
+			wp_die(
+				esc_html__( 'You do not have permission to skip WooCommerce setup.', 'woocommerce' ),
+				'',
+				array( 'response' => 403 )
+			);
+		}
+
+		check_admin_referer( self::SKIP_ONBOARDING_SETUP_ACTION );
+
+		$profile            = (array) get_option( OnboardingProfile::DATA_OPTION, array() );
+		$profile['skipped'] = true;
+		update_option( OnboardingProfile::DATA_OPTION, $profile );
+
+		$persisted_profile = (array) get_option( OnboardingProfile::DATA_OPTION, array() );
+		if ( true !== ( $persisted_profile['skipped'] ?? false ) ) {
+			wp_die(
+				esc_html__( 'WooCommerce could not save your setup preference. Please try again.', 'woocommerce' ),
+				'',
+				array( 'response' => 500 )
+			);
+		}
+
+		if ( current_user_can( 'view_site_health_checks' ) ) {
+			$next_step = sprintf(
+				/* translators: %s: link to the WordPress Site Health screen. */
+				esc_html__( 'If WooCommerce screens keep failing to load, check %s for problems with the REST API.', 'woocommerce' ),
+				'<a href="' . esc_url( admin_url( 'site-health.php' ) ) . '">' . esc_html__( 'Site Health', 'woocommerce' ) . '</a>'
+			);
+		} else {
+			$next_step = esc_html__( 'If WooCommerce screens keep failing to load, ask your hosting provider to check that your site’s REST API is working.', 'woocommerce' );
+		}
+
+		$store_location_notice = '';
+		// The profiler adds this flag when it could not save the country and currency the merchant picked.
+		if ( isset( $_GET['store_location_not_saved'] ) ) {
+			$store_location_notice = '<p>' . sprintf(
+				/* translators: %s: link to the WooCommerce general settings screen. */
+				esc_html__( 'Your store location and currency were not saved. Set them in %s, since taxes and prices depend on them.', 'woocommerce' ),
+				'<a href="' . esc_url( admin_url( 'admin.php?page=wc-settings&tab=general' ) ) . '">' . esc_html__( 'WooCommerce > Settings > General', 'woocommerce' ) . '</a>'
+			) . '</p>';
+		}
+
+		wp_die(
+			'<h1>' . esc_html__( 'WooCommerce setup skipped', 'woocommerce' ) . '</h1>' .
+			'<p>' . esc_html__( 'Your choice to skip setup is saved. Your site’s REST API did not respond correctly, so some WooCommerce screens may not work until that is fixed.', 'woocommerce' ) . '</p>' .
+			wp_kses_post( $store_location_notice ) .
+			'<p>' . wp_kses_post( $next_step ) . '</p>' .
+			'<p><a class="button button-primary" href="' . esc_url( wc_admin_url() ) . '">' . esc_html__( 'Continue to WooCommerce Home', 'woocommerce' ) . '</a></p>',
+			esc_html__( 'WooCommerce setup skipped', 'woocommerce' ),
+			array( 'response' => 200 )
+		);
 	}
 
 	/**
@@ -80,12 +163,14 @@ class OnboardingSetupWizard {
 		}
 
 		// Setup wizard redirect.
+		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
 		if ( get_transient( '_wc_activation_redirect' ) && apply_filters( 'woocommerce_enable_setup_wizard', true ) ) {
 			$do_redirect        = true;
 			$current_page       = isset( $_GET['page'] ) ? wc_clean( wp_unslash( $_GET['page'] ) ) : false; // phpcs:ignore WordPress.Security.NonceVerification
 			$is_onboarding_path = ! isset( $_GET['path'] ) || '/setup-wizard' === wc_clean( wp_unslash( $_GET['page'] ) ); // phpcs:ignore WordPress.Security.NonceVerification
 
 			// On these pages, or during these events, postpone the redirect.
+			// phpcs:ignore WordPress.WP.Capabilities.Unknown
 			if ( wp_doing_ajax() || is_network_admin() || ! current_user_can( 'manage_woocommerce' ) ) {
 				$do_redirect = false;
 			}
@@ -93,6 +178,7 @@ class OnboardingSetupWizard {
 			// On these pages, or during these events, disable the redirect.
 			if (
 				( 'wc-admin' === $current_page && $is_onboarding_path ) ||
+				// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
 				apply_filters( 'woocommerce_prevent_automatic_wizard_redirect', false ) ||
 				isset( $_GET['activate-multi'] ) // phpcs:ignore WordPress.Security.NonceVerification
 			) {
@@ -210,11 +296,25 @@ class OnboardingSetupWizard {
 		$settings['onboarding'] = array(
 			'profile' => $profile,
 		);
+		// Home can route to the setup wizard without a page load, so preload the URL whenever setup is still pending.
+		if ( $this->should_show() && current_user_can( 'manage_woocommerce' ) ) {
+			$settings['onboarding']['skipOnboardingFallbackUrl'] = add_query_arg(
+				array(
+					'action'   => self::SKIP_ONBOARDING_SETUP_ACTION,
+					'_wpnonce' => wp_create_nonce( self::SKIP_ONBOARDING_SETUP_ACTION ),
+				),
+				admin_url( 'admin-post.php' )
+			);
+			if ( current_user_can( 'view_site_health_checks' ) ) {
+				$settings['onboarding']['siteHealthUrl'] = admin_url( 'site-health.php' );
+			}
+		}
 
 		// Only fetch if the onboarding wizard OR the task list is incomplete or currently shown
 		// or the current page is one of the WooCommerce Admin pages.
 		if (
 			( ! $this->should_show() && ! count( TaskLists::get_visible() )
+		    // phpcs:ignore Generic.CodeAnalysis.RequireExplicitBooleanOperatorPrecedence.MissingParentheses
 			||
 			! $this->is_woocommerce_page()
 		)
@@ -234,9 +334,10 @@ class OnboardingSetupWizard {
 		if ( $this->is_setup_wizard() ) {
 			$settings['onboarding']['pageCount']    = (int) ( wp_count_posts( 'page' ) )->publish;
 			$settings['onboarding']['postCount']    = (int) ( wp_count_posts( 'post' ) )->publish;
-			$settings['onboarding']['isBlockTheme'] = wc_current_theme_is_fse_theme();
+			$settings['onboarding']['isBlockTheme'] = wp_is_block_theme();
 		}
 
+		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
 		return apply_filters( 'woocommerce_admin_onboarding_preloaded_data', $settings );
 	}
 
@@ -281,5 +382,50 @@ class OnboardingSetupWizard {
 		}
 
 		return $show;
+	}
+
+	/**
+	 * Set the viewport meta tag for the setup wizard.
+	 *
+	 * @param string $viewport_meta Viewport meta content value.
+	 * @return string Viewport meta content value.
+	 *
+	 * @since 9.0.0
+	 */
+	public function set_viewport_meta_tag( $viewport_meta ) {
+		if ( ! $this->is_setup_wizard() ) {
+			return $viewport_meta;
+		}
+
+		return 'width=device-width, initial-scale=1.0';
+	}
+
+	/**
+	 * Install options for core profiler plugin install.
+	 *
+	 * When a plugin is installed from the core profiler, this method is called to process the install options.
+	 *
+	 * Install options are a list of options that are set for the plugin being installed.
+	 *
+	 * @param string $slug Plugin slug.
+	 * @param string $source Source of the plugin install.
+	 *
+	 * @return void|null
+	 */
+	public function install_options_for_core_profiler_plugin_install( $slug, $source ) {
+		// Only proceed if the plugin install was initiated from the core profiler.
+		if ( 'core-profiler' !== $source ) {
+			return;
+		}
+
+		// Retrieve the core profiler spec.
+		$specs = array_filter( Init::get_specs(), fn( $spec ) => 'obw/core-profiler' === $spec->key );
+
+		if ( ! $specs ) {
+			return null;
+		}
+
+		$install_options = new ProcessCoreProfilerPluginInstallOptions( current( $specs )->plugins, $slug, wc_get_logger() );
+		$install_options->process_install_options();
 	}
 }

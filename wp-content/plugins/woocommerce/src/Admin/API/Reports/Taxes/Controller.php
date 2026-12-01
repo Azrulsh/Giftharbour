@@ -9,9 +9,10 @@ namespace Automattic\WooCommerce\Admin\API\Reports\Taxes;
 
 defined( 'ABSPATH' ) || exit;
 
-use Automattic\WooCommerce\Admin\API\Reports\GenericController;
 use Automattic\WooCommerce\Admin\API\Reports\ExportableInterface;
 use Automattic\WooCommerce\Admin\API\Reports\ExportableTraits;
+use Automattic\WooCommerce\Admin\API\Reports\GenericController;
+use Automattic\WooCommerce\Admin\API\Reports\GenericQuery;
 use WP_REST_Request;
 use WP_REST_Response;
 
@@ -35,6 +36,19 @@ class Controller extends GenericController implements ExportableInterface {
 	protected $rest_base = 'reports/taxes';
 
 	/**
+	 * Get data from `'taxes'` GenericQuery.
+	 *
+	 * @override GenericController::get_datastore_data()
+	 *
+	 * @param array $query_args Query arguments.
+	 * @return mixed Results from the data store.
+	 */
+	protected function get_datastore_data( $query_args = array() ) {
+		$query = new GenericQuery( $query_args, 'taxes' );
+		return $query->get_data();
+	}
+
+	/**
 	 * Maps query arguments from the REST request.
 	 *
 	 * @param array $request Request array.
@@ -49,47 +63,25 @@ class Controller extends GenericController implements ExportableInterface {
 		$args['orderby']             = $request['orderby'];
 		$args['order']               = $request['order'];
 		$args['taxes']               = $request['taxes'];
+		$args['location_includes']   = $request['location_includes'];
+		$args['location_excludes']   = $request['location_excludes'];
 		$args['force_cache_refresh'] = $request['force_cache_refresh'];
 
 		return $args;
 	}
 
 	/**
-	 * Get all reports.
+	 * Prepare a report data item for serialization.
 	 *
-	 * @param WP_REST_Request $request Request data.
-	 * @return array|WP_Error
-	 */
-	public function get_items( $request ) {
-		$query_args  = $this->prepare_reports_query( $request );
-		$taxes_query = new Query( $query_args );
-		$report_data = $taxes_query->get_data();
-
-		$data = array();
-
-		foreach ( $report_data->data as $tax_data ) {
-			$item   = $this->prepare_item_for_response( (object) $tax_data, $request );
-			$data[] = $this->prepare_response_for_collection( $item );
-		}
-
-		return $this->add_pagination_headers(
-			$request,
-			$data,
-			(int) $report_data->total,
-			(int) $report_data->page_no,
-			(int) $report_data->pages
-		);
-	}
-
-	/**
-	 * Prepare a report object for serialization.
-	 *
-	 * @param stdClass        $report  Report data.
+	 * @param mixed           $report  Report data item as returned from Data Store.
 	 * @param WP_REST_Request $request Request object.
 	 * @return WP_REST_Response
 	 */
 	public function prepare_item_for_response( $report, $request ) {
 		$response = parent::prepare_item_for_response( $report, $request );
+
+		// Map to `object` for backwards compatibility.
+		$report = (object) $report;
 		$response->add_links( $this->prepare_links( $report ) );
 
 		/**
@@ -131,61 +123,79 @@ class Controller extends GenericController implements ExportableInterface {
 			'title'      => 'report_taxes',
 			'type'       => 'object',
 			'properties' => array(
-				'tax_rate_id'  => array(
+				'tax_rate_id'             => array(
 					'description' => __( 'Tax rate ID.', 'woocommerce' ),
 					'type'        => 'integer',
 					'context'     => array( 'view', 'edit' ),
 					'readonly'    => true,
 				),
-				'name'         => array(
+				'name'                    => array(
 					'description' => __( 'Tax rate name.', 'woocommerce' ),
 					'type'        => 'string',
 					'context'     => array( 'view', 'edit' ),
 					'readonly'    => true,
 				),
-				'tax_rate'     => array(
+				'tax_rate'                => array(
 					'description' => __( 'Tax rate.', 'woocommerce' ),
 					'type'        => 'number',
 					'context'     => array( 'view', 'edit' ),
 					'readonly'    => true,
 				),
-				'country'      => array(
+				'country'                 => array(
 					'description' => __( 'Country / Region.', 'woocommerce' ),
 					'type'        => 'string',
 					'context'     => array( 'view', 'edit' ),
 					'readonly'    => true,
 				),
-				'state'        => array(
+				'state'                   => array(
 					'description' => __( 'State.', 'woocommerce' ),
 					'type'        => 'string',
 					'context'     => array( 'view', 'edit' ),
 					'readonly'    => true,
 				),
-				'priority'     => array(
+				'priority'                => array(
 					'description' => __( 'Priority.', 'woocommerce' ),
 					'type'        => 'integer',
 					'context'     => array( 'view', 'edit' ),
 					'readonly'    => true,
 				),
-				'total_tax'    => array(
+				'total_tax'               => array(
 					'description' => __( 'Total tax.', 'woocommerce' ),
 					'type'        => 'number',
 					'context'     => array( 'view', 'edit' ),
 					'readonly'    => true,
 				),
-				'order_tax'    => array(
+				'order_tax'               => array(
 					'description' => __( 'Order tax.', 'woocommerce' ),
 					'type'        => 'number',
 					'context'     => array( 'view', 'edit' ),
 					'readonly'    => true,
 				),
-				'shipping_tax' => array(
+				'shipping_tax'            => array(
 					'description' => __( 'Shipping tax.', 'woocommerce' ),
 					'type'        => 'number',
 					'context'     => array( 'view', 'edit' ),
 					'readonly'    => true,
 				),
-				'orders_count' => array(
+				'taxable_amount'          => array(
+					'description' => __( 'Taxable amount.', 'woocommerce' ),
+					'type'        => 'number',
+					'context'     => array( 'view', 'edit' ),
+					'readonly'    => true,
+				),
+				'order_taxable_amount'    => array(
+					'description' => __( 'Taxable amount of line items and fees.', 'woocommerce' ),
+					'type'        => 'number',
+					'context'     => array( 'view', 'edit' ),
+					'readonly'    => true,
+				),
+				'shipping_taxable_amount' => array(
+					'description' => __( 'Taxable amount of shipping.', 'woocommerce' ),
+					'type'        => 'number',
+					'context'     => array( 'view', 'edit' ),
+					'readonly'    => true,
+				),
+				'orders_count'            => array(
 					'description' => __( 'Number of orders.', 'woocommerce' ),
 					'type'        => 'integer',
 					'context'     => array( 'view', 'edit' ),
@@ -205,15 +215,20 @@ class Controller extends GenericController implements ExportableInterface {
 	public function get_collection_params() {
 		$params                       = parent::get_collection_params();
 		$params['orderby']['default'] = 'tax_rate_id';
-		$params['orderby']['enum']    = array(
-			'name',
-			'tax_rate_id',
-			'tax_code',
-			'rate',
-			'order_tax',
-			'total_tax',
-			'shipping_tax',
-			'orders_count',
+		$params['orderby']['enum']    = $this->apply_custom_orderby_filters(
+			array(
+				'name',
+				'tax_rate_id',
+				'tax_code',
+				'rate',
+				'order_tax',
+				'total_tax',
+				'shipping_tax',
+				'taxable_amount',
+				'order_taxable_amount',
+				'shipping_taxable_amount',
+				'orders_count',
+			)
 		);
 		$params['taxes']              = array(
 			'description'       => __( 'Limit result set to items assigned one or more tax rates.', 'woocommerce' ),
@@ -223,6 +238,16 @@ class Controller extends GenericController implements ExportableInterface {
 			'items'             => array(
 				'type' => 'string',
 			),
+		);
+		$params['location_includes']  = array(
+			'description'       => __( 'Includes tax rates by location (state, country). Provide a comma-separated list of locations. Each location can be a country code (e.g. GB) or combination of country and state (e.g. US:CA).', 'woocommerce' ),
+			'type'              => 'string',
+			'validate_callback' => 'rest_validate_request_arg',
+		);
+		$params['location_excludes']  = array(
+			'description'       => __( 'Excludes tax rates by location (state, country). Provide a comma-separated list of locations. Each location can be a country code (e.g. GB) or combination of country and state (e.g. US:CA).', 'woocommerce' ),
+			'type'              => 'string',
+			'validate_callback' => 'rest_validate_request_arg',
 		);
 
 		return $params;
@@ -234,14 +259,25 @@ class Controller extends GenericController implements ExportableInterface {
 	 * @return array Key value pair of Column ID => Label.
 	 */
 	public function get_export_columns() {
-		return array(
-			'tax_code'     => __( 'Tax code', 'woocommerce' ),
-			'rate'         => __( 'Rate', 'woocommerce' ),
-			'total_tax'    => __( 'Total tax', 'woocommerce' ),
-			'order_tax'    => __( 'Order tax', 'woocommerce' ),
-			'shipping_tax' => __( 'Shipping tax', 'woocommerce' ),
-			'orders_count' => __( 'Orders', 'woocommerce' ),
+		$export_columns = array(
+			'tax_code'                => __( 'Tax code', 'woocommerce' ),
+			'rate'                    => __( 'Rate', 'woocommerce' ),
+			'total_tax'               => __( 'Total tax', 'woocommerce' ),
+			'order_tax'               => __( 'Order tax', 'woocommerce' ),
+			'shipping_tax'            => __( 'Shipping tax', 'woocommerce' ),
+			'taxable_amount'          => __( 'Taxable amount', 'woocommerce' ),
+			'order_taxable_amount'    => __( 'Order gross', 'woocommerce' ),
+			'shipping_taxable_amount' => __( 'Shipping gross', 'woocommerce' ),
+			'orders_count'            => __( 'Orders', 'woocommerce' ),
 		);
+
+		/**
+		 * Filter to add or remove column names from the taxes report for export.
+		 *
+		 * @since 10.7.0
+		 * @param array $export_columns Key value pair of column ID and label.
+		 */
+		return apply_filters( 'woocommerce_report_taxes_export_columns', $export_columns );
 	}
 
 	/**
@@ -251,13 +287,56 @@ class Controller extends GenericController implements ExportableInterface {
 	 * @return array Key value pair of Column ID => Row Value.
 	 */
 	public function prepare_item_for_export( $item ) {
-		return array(
-			'tax_code'     => \WC_Tax::get_rate_code( $item['tax_rate_id'] ),
-			'rate'         => $item['tax_rate'],
-			'total_tax'    => self::csv_number_format( $item['total_tax'] ),
-			'order_tax'    => self::csv_number_format( $item['order_tax'] ),
-			'shipping_tax' => self::csv_number_format( $item['shipping_tax'] ),
-			'orders_count' => $item['orders_count'],
+		$export_item = array(
+			'tax_code'                => \WC_Tax::get_rate_code(
+				(object) array(
+					'tax_rate_id'       => $item['tax_rate_id'],
+					'tax_rate_country'  => $item['country'],
+					'tax_rate_state'    => $item['state'],
+					'tax_rate_name'     => $item['name'],
+					'tax_rate_priority' => $item['priority'],
+				)
+			),
+			'rate'                    => $item['tax_rate'],
+			'total_tax'               => self::csv_number_format( $item['total_tax'] ),
+			'order_tax'               => self::csv_number_format( $item['order_tax'] ),
+			'shipping_tax'            => self::csv_number_format( $item['shipping_tax'] ),
+			'taxable_amount'          => $this->prepare_taxable_amount_for_export( $item, 'taxable_amount', 'total_tax' ),
+			'order_taxable_amount'    => $this->prepare_taxable_amount_for_export( $item, 'order_taxable_amount', 'order_tax' ),
+			'shipping_taxable_amount' => $this->prepare_taxable_amount_for_export( $item, 'shipping_taxable_amount', 'shipping_tax' ),
+			'orders_count'            => $item['orders_count'],
 		);
+
+		/**
+		 * Filter to prepare extra columns in the export item for the taxes
+		 * report.
+		 *
+		 * @since 10.7.0
+		 * @param array $export_item Key value pair of column ID and row value.
+		 * @param array $item        The original report item.
+		 */
+		return apply_filters( 'woocommerce_report_taxes_prepare_export_item', $export_item, $item );
+	}
+
+	/**
+	 * Format a taxable amount of a report row for export.
+	 *
+	 * A zero base under a non-zero tax marks a lookup row recorded before that base
+	 * existed (or a manual tax line) - unknown, so exported as an empty cell
+	 * rather than a zero a merchant could mistake for a filing figure.
+	 *
+	 * @param array  $item       Single report item/row.
+	 * @param string $amount_key Key of the taxable amount to format.
+	 * @param string $tax_key    Key of the tax charged on that amount.
+	 * @return string
+	 */
+	private function prepare_taxable_amount_for_export( $item, $amount_key, $tax_key ) {
+		if ( ! isset( $item[ $amount_key ] ) ) {
+			return '';
+		}
+
+		$unknown = 0.0 === (float) $item[ $amount_key ] && 0.0 !== (float) ( $item[ $tax_key ] ?? 0 );
+
+		return $unknown ? '' : self::csv_number_format( $item[ $amount_key ] );
 	}
 }

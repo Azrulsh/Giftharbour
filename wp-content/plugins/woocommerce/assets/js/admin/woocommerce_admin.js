@@ -5,6 +5,19 @@
 			return;
 		}
 
+		// Toggle #wc-lost-connection-notice via WP core's heartbeat events (see WC_Admin_Assets::render_lost_connection_notice()).
+		if ( woocommerce_admin.show_lost_connection_notice ) {
+			$( document )
+				.on( 'heartbeat-connection-lost.wc-lost-connection-notice', function ( event, error, status ) {
+					if ( 'timeout' === error || 603 === status ) {
+						$( '#wc-lost-connection-notice' ).show();
+					}
+				} )
+				.on( 'heartbeat-connection-restored.wc-lost-connection-notice', function () {
+					$( '#wc-lost-connection-notice' ).hide();
+				} );
+		}
+
 		// Add buttons to product screen.
 		var $product_screen = $( '.edit-php.post-type-product' ),
 			$title_action = $product_screen.find( '.page-title-action:first' ),
@@ -17,22 +30,20 @@
 					.attr( 'href', woocommerce_admin.urls.add_product );
 			}
 			if ( woocommerce_admin.urls.export_products ) {
-				$title_action.after(
-					'<a href="' +
-						woocommerce_admin.urls.export_products +
-						'" class="page-title-action">' +
-						woocommerce_admin.strings.export_products +
-						'</a>'
-				);
+				const exportLink = document.createElement('a');
+				exportLink.href = woocommerce_admin.urls.export_products;
+				exportLink.className = 'page-title-action';
+				exportLink.textContent = woocommerce_admin.strings.export_products;
+
+				$title_action.after(exportLink);
 			}
 			if ( woocommerce_admin.urls.import_products ) {
-				$title_action.after(
-					'<a href="' +
-						woocommerce_admin.urls.import_products +
-						'" class="page-title-action">' +
-						woocommerce_admin.strings.import_products +
-						'</a>'
-				);
+				const importLink = document.createElement('a');
+				importLink.href = woocommerce_admin.urls.import_products;
+				importLink.className = 'page-title-action';
+				importLink.textContent = woocommerce_admin.strings.import_products;
+
+				$title_action.after(importLink);
 			}
 		} else {
 			$title_action.hide();
@@ -292,13 +303,125 @@
 							'i18n_sale_less_than_regular_error',
 						] );
 					} else {
-						$(
-							document.body
-						).triggerHandler( 'wc_remove_error_tip', [
-							$( this ),
-							'i18n_sale_less_than_regular_error',
-						] );
+						$( document.body ).triggerHandler(
+							'wc_remove_error_tip',
+							[ $( this ), 'i18n_sale_less_than_regular_error' ]
+						);
 					}
+				}
+			)
+
+			.on(
+				'keyup',
+				'input[type=text][name*=_global_unique_id]',
+				function () {
+					// X/x is only valid as the final ISBN-10 check digit (ISO 2108).
+					if ( ! /^[0-9\-]*[0-9Xx]?$/.test( $( this ).val() ) ) {
+						$( document.body ).triggerHandler( 'wc_add_error_tip', [
+							$( this ),
+							'i18n_global_unique_id_error',
+						] );
+					} else {
+						$( document.body ).triggerHandler(
+							'wc_remove_error_tip',
+							[ $( this ), 'i18n_global_unique_id_error' ]
+						);
+					}
+				}
+			)
+
+			.on(
+				'change',
+				'input[type=text][name*=_global_unique_id]',
+				function () {
+					var cleaned = $( this )
+						.val()
+						.replace( /[^0-9Xx\-]/g, '' )
+						.replace( /^-+|-+$/g, '' );
+					$( this ).val( cleaned );
+
+					if ( ! /^[0-9\-]*[0-9Xx]?$/.test( cleaned ) ) {
+						$( document.body ).triggerHandler( 'wc_add_error_tip', [
+							$( this ),
+							'i18n_global_unique_id_error',
+						] );
+					} else {
+						$( document.body ).triggerHandler(
+							'wc_remove_error_tip',
+							[ $( this ), 'i18n_global_unique_id_error' ]
+						);
+					}
+				}
+			)
+
+			// Commodity codes allow any punctuation and spacing merchants copy them with, such as 0901.21.0010,
+			// matching the backend. Codes over 14 digits are flagged rather than cut, so a different valid code
+			// isn't saved. Too-short codes are only flagged on change, so the tip doesn't show while typing.
+			.on(
+				'input',
+				'input[type=text][name*=_customs_commodity_code]',
+				function () {
+					var value = $( this ).val();
+
+					$( document.body ).triggerHandler(
+						( value.match( /[0-9]/g ) || [] ).length > 14 ||
+							new RegExp( '[^0-9\\p{P}\\s]', 'u' ).test( value )
+							? 'wc_add_error_tip'
+							: 'wc_remove_error_tip',
+						[ $( this ), 'i18n_commodity_code_error' ]
+					);
+				}
+			)
+
+			// Customs descriptions allow only letters, digits, spaces, punctuation and printable ASCII symbols other
+			// than < and >, so emoji and symbols such as ™ are dropped. RegExp() keeps the legacy ES5 parser from
+			// rejecting the u flag. Text over 35 code points is flagged rather than cut, counting like the backend's
+			// mb_strlen(); maxlength would count UTF-16 units.
+			.on(
+				'input',
+				'input[type=text][name*=_customs_description]',
+				function () {
+					var value = $( this ).val();
+					var disallowed = new RegExp(
+						'[<>]|[^\\x20-\\x7E\\p{L}\\p{Mn}\\p{Mc}\\p{N}\\p{P}\\s]|[\\uFE00-\\uFE0F\\u{E0100}-\\u{E01EF}]',
+						'gu'
+					);
+					var cleaned = value.replace( disallowed, '' );
+
+					if ( cleaned !== value ) {
+						var caret = value
+							.slice( 0, this.selectionStart )
+							.replace( disallowed, '' ).length;
+						$( this ).val( cleaned );
+						this.setSelectionRange( caret, caret );
+					}
+
+					$( document.body ).triggerHandler(
+						cleaned !== value || Array.from( cleaned ).length > 35
+							? 'wc_add_error_tip'
+							: 'wc_remove_error_tip',
+						[ $( this ), 'i18n_customs_description_error' ]
+					);
+				}
+			)
+
+			// Remove the punctuation and spacing the backend removes. Letters and symbols are kept so the
+			// code stays visibly invalid, and a code with them or without 6 to 14 digits is flagged.
+			.on(
+				'change',
+				'input[type=text][name*=_customs_commodity_code]',
+				function () {
+					var cleaned = $( this )
+						.val()
+						.replace( new RegExp( '[\\p{P}\\s]', 'gu' ), '' );
+					$( this ).val( cleaned );
+
+					$( document.body ).triggerHandler(
+						/^([0-9]{6,14})?$/.test( cleaned )
+							? 'wc_remove_error_tip'
+							: 'wc_add_error_tip',
+						[ $( this ), 'i18n_commodity_code_error' ]
+					);
 				}
 			)
 
@@ -617,53 +740,6 @@
 				);
 			}
 		} );
-
-		var marketplaceSectionDropdown = $(
-			'#marketplace-current-section-dropdown'
-		);
-		var marketplaceSectionName = $( '#marketplace-current-section-name' );
-		var marketplaceMenuIsOpen = false;
-
-		// Add event listener to toggle Marketplace menu on touch devices
-		if ( marketplaceSectionDropdown.length ) {
-			if ( isTouchDevice() ) {
-				marketplaceSectionName.on( 'click', function () {
-					marketplaceMenuIsOpen = ! marketplaceMenuIsOpen;
-					if ( marketplaceMenuIsOpen ) {
-						marketplaceSectionDropdown.addClass( 'is-open' );
-						$( document ).on( 'click', maybeToggleMarketplaceMenu );
-					} else {
-						marketplaceSectionDropdown.removeClass( 'is-open' );
-						$( document ).off(
-							'click',
-							maybeToggleMarketplaceMenu
-						);
-					}
-				} );
-			} else {
-				document.body.classList.add( 'no-touch' );
-			}
-		}
-
-		// Close menu if the user clicks outside it
-		function maybeToggleMarketplaceMenu( e ) {
-			if (
-				! marketplaceSectionDropdown.is( e.target ) &&
-				marketplaceSectionDropdown.has( e.target ).length === 0
-			) {
-				marketplaceSectionDropdown.removeClass( 'is-open' );
-				marketplaceMenuIsOpen = false;
-				$( document ).off( 'click', maybeToggleMarketplaceMenu );
-			}
-		}
-
-		function isTouchDevice() {
-			return (
-				'ontouchstart' in window ||
-				navigator.maxTouchPoints > 0 ||
-				navigator.msMaxTouchPoints > 0
-			);
-		}
 	} );
 
 	$( function() {
@@ -673,7 +749,7 @@
 		var wc_order_lock = {
 			init: function() {
 				// Order screen.
-				this.$lock_dialog = $( '.woocommerce_page_wc-orders #post-lock-dialog.order-lock-dialog' );
+				this.$lock_dialog = $( '#post-lock-dialog.order-lock-dialog' );
 				if ( 0 !== this.$lock_dialog.length && 'undefined' !== typeof woocommerce_admin_meta_boxes ) {
 					// We do not want WP's lock to interfere.
 					$( document ).off( 'heartbeat-send.refresh-lock' );
@@ -684,7 +760,7 @@
 				}
 
 				// Orders list table.
-				this.$list_table = $( '.woocommerce_page_wc-orders table.wc-orders-list-table' );
+				this.$list_table = $( 'table.wc-orders-list-table' );
 				if ( 0 !== this.$list_table.length ) {
 					$( document ).on( 'heartbeat-send', this.send_orders_in_list );
 					$( document ).on( 'heartbeat-tick', this.check_orders_in_list );
@@ -755,6 +831,51 @@
 		};
 
 		wc_order_lock.init();
+	} );
+
+	// Function to handle selected product export
+	$( function () {
+		const $exportButton = $( 'a.page-title-action[href*="page=product_exporter"]');
+		// bail out early.
+		if ( !$exportButton.length ) {
+			return;
+		}
+
+		const originalExportHref = $exportButton.attr( 'href' );
+		const originalExportText = $exportButton.text();
+
+		// Use event delegation on the form containing the list table.
+		$( '#posts-filter' ).on(
+			'change',
+			'#the-list input[type="checkbox"][name="post[]"], #cb-select-all-1, #cb-select-all-2',
+			function () {
+				// Use a minimal timeout to ensure the checked state is updated in the DOM.
+				setTimeout( function () {
+					const selectedProductIds = $(
+						'#the-list input[type="checkbox"][name="post[]"]:checked'
+					)
+						.map( function () {
+							return $( this ).val();
+						} )
+						.get(); // .get() converts the jQuery object to a standard array.
+
+					// Update Export button.
+					if ( selectedProductIds.length > 0 ) {
+						// Construct the new href with product_ids and nonce.
+						const url = new URL( originalExportHref );
+						url.searchParams.set( 'product_ids', selectedProductIds.join(','));
+						url.searchParams.set( '_wpnonce', woocommerce_admin.nonces.export_selected_products_nonce);
+						const newHref = url.toString();
+						// Construct the text with the count of selected products.
+						const count      = selectedProductIds.length;
+						const buttonText = woocommerce_admin.strings.export_selected_products.replace( '%d', count );
+						$exportButton.text( buttonText ).attr( 'href', newHref );
+					} else {
+						$exportButton.text( originalExportText ).attr( 'href', originalExportHref );
+					}
+				}, 0 );
+			}
+		);
 	} );
 
 } )( jQuery, woocommerce_admin );

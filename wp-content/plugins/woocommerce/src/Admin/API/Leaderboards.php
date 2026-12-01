@@ -88,6 +88,30 @@ class Leaderboards extends \WC_REST_Data_Controller {
 	}
 
 	/**
+	 * Check whether a given request has permission to read leaderboards.
+	 *
+	 * Leaderboards expose analytics report data, so allow users with the
+	 * `view_woocommerce_reports` capability to access the endpoint (matching
+	 * other Analytics report endpoints). The `manage_woocommerce` check is
+	 * preserved for backwards compatibility with the previous behavior
+	 * inherited from `\WC_REST_Data_Controller`, so users granted only the
+	 * broader manage capability are not regressed.
+	 *
+	 * @param  \WP_REST_Request<array<string, mixed>> $request Full details about the request.
+	 * @return \WP_Error|boolean
+	 */
+	public function get_items_permissions_check( $request ) {
+		if (
+			! wc_rest_check_manager_permissions( 'reports', 'read' )
+			&& ! wc_rest_check_manager_permissions( 'settings', 'read' )
+		) {
+			return new \WP_Error( 'woocommerce_rest_cannot_view', __( 'Sorry, you cannot list resources.', 'woocommerce' ), array( 'status' => rest_authorization_required_code() ) );
+		}
+
+		return true;
+	}
+
+	/**
 	 * Get the data for the coupons leaderboard.
 	 *
 	 * @param int    $per_page Number of rows.
@@ -130,10 +154,12 @@ class Leaderboards extends \WC_REST_Data_Controller {
 				array(
 					'display' => wc_admin_number_format( $coupon['orders_count'] ),
 					'value'   => $coupon['orders_count'],
+					'format'  => 'number',
 				),
 				array(
 					'display' => wc_price( $coupon['amount'] ),
 					'value'   => $coupon['amount'],
+					'format'  => 'currency',
 				),
 			);
 		}
@@ -199,10 +225,12 @@ class Leaderboards extends \WC_REST_Data_Controller {
 				array(
 					'display' => wc_admin_number_format( $category['items_sold'] ),
 					'value'   => $category['items_sold'],
+					'format'  => 'number',
 				),
 				array(
 					'display' => wc_price( $category['net_revenue'] ),
 					'value'   => $category['net_revenue'],
+					'format'  => 'currency',
 				),
 			);
 		}
@@ -266,10 +294,12 @@ class Leaderboards extends \WC_REST_Data_Controller {
 				array(
 					'display' => wc_admin_number_format( $customer['orders_count'] ),
 					'value'   => $customer['orders_count'],
+					'format'  => 'number',
 				),
 				array(
 					'display' => wc_price( $customer['total_spend'] ),
 					'value'   => $customer['total_spend'],
+					'format'  => 'currency',
 				),
 			);
 		}
@@ -335,10 +365,12 @@ class Leaderboards extends \WC_REST_Data_Controller {
 				array(
 					'display' => wc_admin_number_format( $product['items_sold'] ),
 					'value'   => $product['items_sold'],
+					'format'  => 'number',
 				),
 				array(
 					'display' => wc_price( $product['net_revenue'] ),
 					'value'   => $product['net_revenue'],
+					'format'  => 'currency',
 				),
 			);
 		}
@@ -446,8 +478,6 @@ class Leaderboards extends \WC_REST_Data_Controller {
 		$response = rest_ensure_response( $objects );
 		$response->header( 'X-WP-Total', count( $data ) );
 		$response->header( 'X-WP-TotalPages', 1 );
-
-		$base = add_query_arg( $request->get_query_params(), rest_url( sprintf( '/%s/%s', $this->namespace, $this->rest_base ) ) );
 
 		return $response;
 	}
@@ -577,6 +607,14 @@ class Leaderboards extends \WC_REST_Data_Controller {
 								'type'        => 'string',
 								'context'     => array( 'view', 'edit' ),
 								'readonly'    => true,
+							),
+							'format'  => array(
+								'description' => __( 'Table cell format.', 'woocommerce' ),
+								'type'        => 'string',
+								'context'     => array( 'view' ),
+								'enum'        => array( 'currency', 'number' ),
+								'readonly'    => true,
+								'required'    => false,
 							),
 						),
 					),

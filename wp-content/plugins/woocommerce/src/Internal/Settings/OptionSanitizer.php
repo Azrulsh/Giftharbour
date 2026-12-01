@@ -5,8 +5,6 @@
 
 namespace Automattic\WooCommerce\Internal\Settings;
 
-use Automattic\WooCommerce\Internal\Traits\AccessiblePrivateMethods;
-
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -15,8 +13,6 @@ defined( 'ABSPATH' ) || exit;
  * @since 6.6.0
  */
 class OptionSanitizer {
-
-	use AccessiblePrivateMethods;
 
 	/**
 	 * OptionSanitizer constructor.
@@ -31,15 +27,16 @@ class OptionSanitizer {
 		);
 
 		foreach ( $color_options as $option_name ) {
-			self::add_filter(
+			add_filter(
 				"woocommerce_admin_settings_sanitize_option_{$option_name}",
 				array( $this, 'sanitize_color_option' ),
 				10,
 				2
 			);
 		}
-		// Cast "Out of stock threshold" field to absolute integer to prevent storing empty value.
-		self::add_filter( 'woocommerce_admin_settings_sanitize_option_woocommerce_notify_no_stock_amount', 'absint' );
+		// Normalize stock threshold settings to non-negative integers.
+		add_filter( 'woocommerce_admin_settings_sanitize_option_woocommerce_notify_low_stock_amount', 'absint' );
+		add_filter( 'woocommerce_admin_settings_sanitize_option_woocommerce_notify_no_stock_amount', 'absint' );
 	}
 
 	/**
@@ -50,8 +47,10 @@ class OptionSanitizer {
 	 * @param string $value Option value.
 	 * @param array  $option Option data.
 	 * @return string Color in hex format.
+	 *
+	 * @internal For exclusive usage of WooCommerce core, backwards compatibility not guaranteed.
 	 */
-	private function sanitize_color_option( $value, $option ) {
+	public function sanitize_color_option( $value, $option ) {
 		$value = sanitize_hex_color( $value );
 
 		// If invalid, try the current value.
@@ -65,5 +64,35 @@ class OptionSanitizer {
 		}
 
 		return (string) $value;
+	}
+
+	/**
+	 * Rejects thousand and decimal separators that contain a number.
+	 * On rejection it adds a settings error and returns the stored separator, or an empty string when nothing is stored.
+	 *
+	 * @since 11.2.0
+	 * @param string $option_id Name of the option being saved.
+	 * @param mixed  $raw_value Raw request value, null when the field was not submitted.
+	 * @return string
+	 *
+	 * @internal For exclusive usage of WooCommerce core, backwards compatibility not guaranteed.
+	 */
+	public function sanitize_price_separator_setting( $option_id, $raw_value ) {
+		if ( is_string( $raw_value ) ) {
+			$separator = wp_kses( $raw_value, array() );
+			$decoded   = html_entity_decode( $separator, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+
+			if ( 0 === preg_match( '/\p{N}/u', $decoded ) ) {
+				return $separator;
+			}
+		}
+
+		if ( null !== $raw_value ) {
+			\WC_Admin_Settings::add_error( __( 'Thousand and decimal separators cannot contain numbers.', 'woocommerce' ) );
+		}
+
+		$stored = get_option( $option_id, '' );
+
+		return is_string( $stored ) ? $stored : '';
 	}
 }

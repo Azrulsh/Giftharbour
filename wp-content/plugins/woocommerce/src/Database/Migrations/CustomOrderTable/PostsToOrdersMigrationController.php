@@ -6,7 +6,9 @@
 namespace Automattic\WooCommerce\Database\Migrations\CustomOrderTable;
 
 use Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController;
+use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
+use Automattic\WooCommerce\Utilities\OrderUtil;
 
 /**
  * This is the main class used to perform the complete migration of orders
@@ -26,7 +28,7 @@ class PostsToOrdersMigrationController {
 	/**
 	 * Array of objects used to perform the migration.
 	 *
-	 * @var TableMigrator[]
+	 * @var \Automattic\WooCommerce\Database\Migrations\TableMigrator[]
 	 */
 	private $all_migrators;
 
@@ -96,7 +98,6 @@ class PostsToOrdersMigrationController {
 			if ( null === $exception && empty( $errors ) ) {
 				continue;
 			}
-
 			$this->handle_migration_error( $order_post_ids, $errors, $exception, $using_transactions, $name );
 			return;
 		}
@@ -104,7 +105,7 @@ class PostsToOrdersMigrationController {
 		if ( $using_transactions ) {
 			$this->commit_transaction();
 		}
-
+		$this->maybe_clear_order_datastore_cache_for_ids( $order_post_ids );
 	}
 
 	/**
@@ -144,6 +145,24 @@ class PostsToOrdersMigrationController {
 
 		if ( $using_transactions ) {
 			$this->rollback_transaction();
+		} else {
+			$this->maybe_clear_order_datastore_cache_for_ids( $order_post_ids );
+		}
+	}
+
+	/**
+	 * Clear the cache of order data for modified orders during migration if cache is enabled.
+	 *
+	 * @param array $order_post_ids List of order IDs of the orders to clear from cache.
+	 *
+	 * @return void
+	 */
+	private function maybe_clear_order_datastore_cache_for_ids( array $order_post_ids ) {
+		if ( OrderUtil::custom_orders_table_datastore_cache_enabled() ) {
+			$orders_table_datastore = wc_get_container()->get( OrdersTableDataStore::class );
+			if ( is_callable( array( $orders_table_datastore, 'clear_cached_data' ) ) ) {
+				$orders_table_datastore->clear_cached_data( $order_post_ids );
+			}
 		}
 	}
 
@@ -199,20 +218,20 @@ class PostsToOrdersMigrationController {
 	 * Execute a database query and log any errors.
 	 *
 	 * @param string $query          The SQL query to execute.
-	 * @param bool   $supress_errors Whether to suppress errors.
+	 * @param bool   $suppress_errors Whether to suppress errors.
 	 *
 	 * @return bool True if the query succeeded, false if there were errors.
 	 */
-	private function db_query( string $query, bool $supress_errors = false ): bool {
+	private function db_query( string $query, bool $suppress_errors = false ): bool {
 		$wpdb = WC()->get_global( 'wpdb' );
 
 		try {
-			if ( $supress_errors ) {
+			if ( $suppress_errors ) {
 				$suppress = $wpdb->suppress_errors( true );
 			}
 			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 			$wpdb->query( $query );
-			if ( $supress_errors ) {
+			if ( $suppress_errors ) {
 				$wpdb->suppress_errors( $suppress );
 			}
 		} catch ( \Exception $exception ) {
