@@ -2,7 +2,7 @@
  * Variation Swatches for WooCommerce
  *
  * Author: Emran Ahmed ( emran.bd.08@gmail.com )
- * Date: 11/21/2023, 2:00:07 PM
+ * Date: 10/28/2026, 6:26:30 PM
  * Released under the GPLv3 license.
  */
 .woo-variation-swatches.wvs-tooltip {
@@ -83,7 +83,6 @@
   -webkit-transform: translateZ(0);
           transform: translateZ(0);
   -webkit-transition: opacity 500ms ease-in-out;
-  -o-transition: opacity 500ms ease-in-out;
   transition: opacity 500ms ease-in-out;
   display: -webkit-box;
   display: -ms-flexbox;
@@ -180,6 +179,7 @@
   top: auto;
   bottom: var(--arrow-position);
 }
+
 .wvs-tooltip-position-bottom[data-wvstooltip]:before, .wvs-tooltip-position-bottom.wvs-has-image-tooltip:before {
   bottom: auto;
   top: calc(var(--tip-position) * -1);
@@ -189,30 +189,36 @@
 .wvs-theme-sober-child .product form.cart .variations .variable {
   margin-bottom: 15px !important;
 }
+
 .wvs-theme-sober .product form.cart .variations .variable-options,
 .wvs-theme-sober-child .product form.cart .variations .variable-options {
   border: 0 !important;
 }
+
 .wvs-theme-sober .product form.cart .variations .variable-options::after,
 .wvs-theme-sober-child .product form.cart .variations .variable-options::after {
   display: none;
 }
+
 .wvs-theme-sober .product form.cart .variations .arrow,
 .wvs-theme-sober-child .product form.cart .variations .arrow {
   display: none;
 }
+
 .wvs-theme-sober .product form.cart .variations .label,
 .wvs-theme-sober-child .product form.cart .variations .label {
   display: block;
   text-align: right;
   margin-right: 10px;
 }
+
 .wvs-theme-sober .product form.cart .variations .value,
 .wvs-theme-sober-child .product form.cart .variations .value {
   -webkit-box-flex: unset;
       -ms-flex-positive: unset;
           flex-grow: unset;
 }
+
 .wvs-theme-sober .product form.cart .variations select,
 .wvs-theme-sober-child .product form.cart .variations select {
   border: 1px solid #E4E6EB !important;
@@ -222,25 +228,30 @@
        text-align-last: left !important;
   -webkit-appearance: menulist-button !important;
 }
+
 .wvs-theme-sober .product form.cart .radio-variable-item,
 .wvs-theme-sober-child .product form.cart .radio-variable-item {
   margin: 5px;
   text-align: left;
 }
+
 .wvs-theme-sober .product form.cart .radio-variable-item:last-child,
 .wvs-theme-sober-child .product form.cart .radio-variable-item:last-child {
   margin-right: 0;
 }
+
 .wvs-theme-sober .product form.cart .radio-variable-item label,
 .wvs-theme-sober-child .product form.cart .radio-variable-item label {
   padding-left: 30px;
   margin: 0;
 }
+
 .wvs-theme-sober .product form.cart .radio-variable-item label::before,
 .wvs-theme-sober-child .product form.cart .radio-variable-item label::before {
   top: 0;
   border-radius: 100%;
 }
+
 .wvs-theme-sober .product form.cart .radio-variable-item label::after,
 .wvs-theme-sober-child .product form.cart .radio-variable-item label::after {
   top: 8px;
@@ -249,9 +260,11 @@
 .wvs-theme-shophistic-lite.woocommerce #main .entry-summary .variations {
   display: block !important;
 }
+
 .wvs-theme-shophistic-lite .ql_custom_variations {
   display: none !important;
 }
+
 .wvs-theme-shophistic-lite .radio-variable-item input[type=radio] {
   display: inline-block;
   margin: 0;
@@ -281,11 +294,13 @@
 .wvs-theme-kalium-child .image-variable-item img {
   width: 100% !important;
 }
+
 .wvs-theme-kalium .radio-variable-item input,
 .wvs-theme-kalium-child .radio-variable-item input {
   width: 16px !important;
   height: 16px !important;
 }
+
 .wvs-theme-kalium .woo-variation-items-wrapper .select-option-ui,
 .wvs-theme-kalium-child .woo-variation-items-wrapper .select-option-ui {
   display: none;
@@ -305,6 +320,7 @@
 .wvs-theme-thegem-elementor .woo-variation-items-wrapper .combobox-wrapper {
   display: none;
 }
+
 .wvs-theme-thegem .wvs-archive-variation-wrapper .variations,
 .wvs-theme-thegem-child .wvs-archive-variation-wrapper .variations,
 .wvs-theme-thegem-elementor .wvs-archive-variation-wrapper .variations {
@@ -315,6 +331,7 @@
 .wvs-theme-ushop-child .variations_form {
   overflow: visible !important;
 }
+
 .wvs-theme-ushop .single-product-summary .product_meta,
 .wvs-theme-ushop-child .single-product-summary .product_meta {
   display: inline-table;
@@ -324,10 +341,12 @@
 .wvs-theme-savoy-child .woo-variation-items-wrapper {
   position: relative !important;
 }
+
 .wvs-theme-savoy .woo-variation-items-wrapper .sod_select,
 .wvs-theme-savoy-child .woo-variation-items-wrapper .sod_select {
   display: none !important;
 }
+
 .wvs-theme-savoy .nm-variation-row,
 .wvs-theme-savoy-child .nm-variation-row {
   display: -webkit-box;
@@ -344,6 +363,7 @@
 .wvs-theme-woodmart-child .woo-variation-items-wrapper > .swatches-select {
   display: none;
 }
+
 .wvs-theme-woodmart .wd-attr-selected,
 .wvs-theme-woodmart-child .wd-attr-selected {
   display: none;
@@ -353,6 +373,7 @@
 .wvs-theme-gecko-child .variations .value.woo-variation-items-wrapper {
   border: 0 !important;
 }
+
 .wvs-theme-gecko .variations .value.woo-variation-items-wrapper::after,
 .wvs-theme-gecko-child .variations .value.woo-variation-items-wrapper::after {
   display: none !important;
@@ -364,6 +385,7 @@
   height: auto;
   width: auto;
 }
+
 .woo-variation-gallery-theme-massive-dynamic .woo-variation-items-wrapper .clear-selection .reset_variations,
 .woo-variation-gallery-theme-massive-dynamic-child .woo-variation-items-wrapper .clear-selection .reset_variations {
   font-size: 8px !important;
@@ -381,6 +403,7 @@
 .wvs-theme-claue-child .woo-variation-items-wrapper {
   border: none;
 }
+
 .wvs-theme-claue .woo-variation-items-wrapper::after,
 .wvs-theme-claue-child .woo-variation-items-wrapper::after {
   display: none;
@@ -395,6 +418,7 @@
 .wvs-theme-oxygen-child .woo-variation-items-wrapper .select-wrapper {
   display: none;
 }
+
 .wvs-theme-oxygen .variable-items-wrapper.radio-variable-wrapper .radio-variable-item input,
 .wvs-theme-oxygen-child .variable-items-wrapper.radio-variable-wrapper .radio-variable-item input {
   width: 18px;
@@ -419,10 +443,12 @@
 .wvs-theme-jevelin-child .sh-woo-layout table.variations td select.woo-variation-raw-select {
   display: none !important;
 }
+
 .wvs-theme-jevelin .sh-woo-layout table.variations,
 .wvs-theme-jevelin-child .sh-woo-layout table.variations {
   max-width: 100%;
 }
+
 .wvs-theme-jevelin .radio-variable-item label,
 .wvs-theme-jevelin-child .radio-variable-item label {
   line-height: 1 !important;
@@ -441,6 +467,14 @@
 }
 .woo-variation-swatches .wp-block-getwooplugins-variation-swatches.swatches-align-right {
   --wvs-position: flex-end;
+}
+.woo-variation-swatches .wp-block-getwooplugins-variation-swatches .wvs-archive-information {
+  display: -webkit-box;
+  display: -ms-flexbox;
+  display: flex;
+  -webkit-box-pack: var(--wvs-position);
+      -ms-flex-pack: var(--wvs-position);
+          justify-content: var(--wvs-position);
 }
 .woo-variation-swatches .woo-variation-raw-select + .select2 {
   display: none !important;
@@ -485,7 +519,6 @@
   width: 20px;
   -webkit-transition: -webkit-box-shadow 200ms ease;
   transition: -webkit-box-shadow 200ms ease;
-  -o-transition: box-shadow 200ms ease;
   transition: box-shadow 200ms ease;
   transition: box-shadow 200ms ease, -webkit-box-shadow 200ms ease;
 }
@@ -542,6 +575,14 @@
 }
 .woo-variation-swatches .wvs-archive-variations-wrapper .variable-items-wrapper.wvs-style-squared.archive-variable-items .variable-item:not(.radio-variable-item).button-variable-item {
   min-width: var(--wvs-archive-product-item-width, 30px);
+}
+.woo-variation-swatches .wvs-archive-variations-wrapper .wvs-archive-information {
+  display: -webkit-box;
+  display: -ms-flexbox;
+  display: flex;
+  -webkit-box-pack: var(--wvs-position);
+      -ms-flex-pack: var(--wvs-position);
+          justify-content: var(--wvs-position);
 }
 .woo-variation-swatches ul.variations {
   list-style: none;
@@ -689,7 +730,6 @@
   padding: 0;
   list-style: none;
   -webkit-transition: all 200ms ease;
-  -o-transition: all 200ms ease;
   transition: all 200ms ease;
   -webkit-user-select: none;
      -moz-user-select: none;
@@ -709,6 +749,9 @@
       -ms-flex-pack: center;
           justify-content: center;
   position: relative;
+  -webkit-box-align: center;
+      -ms-flex-align: center;
+          align-items: center;
   width: 100%;
   height: 100%;
 }
@@ -788,10 +831,10 @@
   color: var(--wvs-selected-item-text-color, #000000);
 }
 .woo-variation-swatches .variable-items-wrapper .variable-item:not(.radio-variable-item).disabled, .woo-variation-swatches .variable-items-wrapper .variable-item:not(.radio-variable-item).disabled:hover {
-  pointer-events: none;
+  /*pointer-events: none;
   cursor: not-allowed;
+  overflow: hidden;*/
   position: relative;
-  overflow: hidden;
 }
 .woo-variation-swatches .variable-items-wrapper .variable-item:not(.radio-variable-item).disabled img, .woo-variation-swatches .variable-items-wrapper .variable-item:not(.radio-variable-item).disabled span, .woo-variation-swatches .variable-items-wrapper .variable-item:not(.radio-variable-item).disabled .variable-item-contents, .woo-variation-swatches .variable-items-wrapper .variable-item:not(.radio-variable-item).disabled:hover img, .woo-variation-swatches .variable-items-wrapper .variable-item:not(.radio-variable-item).disabled:hover span, .woo-variation-swatches .variable-items-wrapper .variable-item:not(.radio-variable-item).disabled:hover .variable-item-contents {
   opacity: 0.6;
@@ -806,7 +849,7 @@
   height: 100%;
   width: 100%;
 }
-.woo-variation-swatches .variable-items-wrapper .variable-item:not(.radio-variable-item).color-variable-item.selected:not(.no-stock) .variable-item-contents::before, .woo-variation-swatches .variable-items-wrapper .variable-item:not(.radio-variable-item).image-variable-item.selected:not(.no-stock) .variable-item-contents::before {
+.woo-variation-swatches .variable-items-wrapper .variable-item:not(.radio-variable-item).color-variable-item.selected:not(.no-stock) .variable-item-contents::before, .woo-variation-swatches .variable-items-wrapper .variable-item:not(.radio-variable-item).image-variable-item.selected:not(.no-stock) .variable-item-contents::before, .woo-variation-swatches .variable-items-wrapper .variable-item:not(.radio-variable-item).wc-visual-variable-item:not(:has(.variable-item-span-button)).selected:not(.no-stock) .variable-item-contents::before {
   position: absolute;
   content: " ";
   display: block;
@@ -817,17 +860,17 @@
   height: 100%;
   width: 100%;
 }
-.woo-variation-swatches .variable-items-wrapper .variable-item:not(.radio-variable-item).color-variable-item .variable-item-span-color, .woo-variation-swatches .variable-items-wrapper .variable-item:not(.radio-variable-item).image-variable-item .variable-item-span-color {
+.woo-variation-swatches .variable-items-wrapper .variable-item:not(.radio-variable-item).color-variable-item .variable-item-span-color, .woo-variation-swatches .variable-items-wrapper .variable-item:not(.radio-variable-item).image-variable-item .variable-item-span-color, .woo-variation-swatches .variable-items-wrapper .variable-item:not(.radio-variable-item).wc-visual-variable-item:not(:has(.variable-item-span-button)) .variable-item-span-color {
   width: 100%;
   height: 100%;
   /*position: relative;*/
   display: block;
 }
-.woo-variation-swatches .variable-items-wrapper .variable-item:not(.radio-variable-item).button-variable-item {
+.woo-variation-swatches .variable-items-wrapper .variable-item:not(.radio-variable-item).button-variable-item, .woo-variation-swatches .variable-items-wrapper .variable-item:not(.radio-variable-item).wc-visual-variable-item:has(.variable-item-span-button) {
   text-align: center;
   font-size: var(--wvs-single-product-item-font-size, 16px);
 }
-.woo-variation-swatches .variable-items-wrapper .variable-item:not(.radio-variable-item).button-variable-item.selected:not(.no-stock) {
+.woo-variation-swatches .variable-items-wrapper .variable-item:not(.radio-variable-item).button-variable-item.selected:not(.no-stock), .woo-variation-swatches .variable-items-wrapper .variable-item:not(.radio-variable-item).wc-visual-variable-item:has(.variable-item-span-button).selected:not(.no-stock) {
   background-color: var(--wvs-selected-item-background-color, #FFFFFF);
   color: var(--wvs-selected-item-text-color, #000000);
 }
@@ -869,6 +912,10 @@
 .woo-variation-swatches .variable-items-wrapper .variable-item.wvs-show-stock-left-info:not(.disabled).radio-variable-item .wvs-stock-left-info::after {
   margin-left: 5px;
 }
+.woo-variation-swatches .variable-items-wrapper .wvs-item-label {
+  position: absolute;
+  top: 30px;
+}
 .woo-variation-swatches .wvs-style-rounded.variable-items-wrapper .variable-item:not(.radio-variable-item) {
   border-radius: 100%;
 }
@@ -877,9 +924,6 @@
   overflow: hidden;
   line-height: 1;
   margin: 0;
-}
-.woo-variation-swatches .wvs-style-rounded.variable-items-wrapper .variable-item.radio-variable-item {
-  /*border-radius: 2px;*/
 }
 .woo-variation-swatches .wvs-style-rounded.variable-items-wrapper .variable-item.radio-variable-item img {
   border-radius: 100%;
@@ -897,11 +941,15 @@
 .woo-variation-swatches .wvs-style-squared.variable-items-wrapper .variable-item:not(.radio-variable-item).color-variable-item span::after {
   border-radius: 0;
 }
-.woo-variation-swatches .wvs-style-squared.variable-items-wrapper .variable-item.radio-variable-item {
-  /*border-radius: 2px;*/
-}
 .woo-variation-swatches .wvs-style-squared.variable-items-wrapper .variable-item.radio-variable-item img {
   border-radius: 5px;
+}
+.woo-variation-swatches .wvs-style-squared.variable-items-wrapper .variable-item.wc-visual-variable-item:has(.variable-item-span-button) {
+  width: auto;
+  min-width: var(--wvs-single-product-item-width);
+}
+.woo-variation-swatches .wvs-style-squared.variable-items-wrapper .variable-item.wc-visual-variable-item:has(.variable-item-span-button) .variable-item-span {
+  padding: 0 5px;
 }
 .woo-variation-swatches.wvs-behavior-blur .variable-items-wrapper .variable-item:not(.radio-variable-item).disabled .variable-item-contents::before, .woo-variation-swatches.wvs-behavior-blur .variable-items-wrapper .variable-item:not(.radio-variable-item).disabled:hover .variable-item-contents::before {
   /*background: none;*/
@@ -924,6 +972,9 @@
   pointer-events: none;
   opacity: 0.3;
 }
+.woo-variation-swatches.wvs-behavior-hide .variable-items-wrapper .variable-item.disabled.radio-variable-item {
+  width: auto !important;
+}
 .woo-variation-swatches.wvs-behavior-hide .variable-items-wrapper .variable-item.disabled {
   opacity: 0;
   visibility: hidden;
@@ -940,9 +991,6 @@
   margin: 0 !important;
   min-width: 0 !important;
   min-height: 0 !important;
-}
-.woo-variation-swatches.wvs-behavior-hide .variable-items-wrapper .variable-item.disabled.radio-variable-item {
-  width: auto !important;
 }
 .woo-variation-swatches.wvs-behavior-hide .variable-items-wrapper .variable-item.no-stock .variable-item-contents::before {
   background-image: none;
