@@ -1,375 +1,148 @@
-/******/ (function() { // webpackBootstrap
-/******/ 	"use strict";
-/******/ 	var __webpack_modules__ = ({
+(function(react, _elementor_editor_v1_adapters, _wordpress_i18n) {
 
-/***/ "react":
-/*!**************************!*\
-  !*** external ["React"] ***!
-  \**************************/
-/***/ (function(module) {
+//#region \0rolldown/runtime.js
+	var __defProp = Object.defineProperty;
+	var __name = (target, value) => __defProp(target, "name", {
+		value,
+		configurable: true
+	});
+	var __exportAll = (all, no_symbols) => {
+		let target = {};
+		for (var name in all) {
+			__defProp(target, name, {
+				get: all[name],
+				enumerable: true
+			});
+		}
+		if (!no_symbols) {
+			__defProp(target, Symbol.toStringTag, { value: "Module" });
+		}
+		return target;
+	};
 
-module.exports = window["React"];
+//#endregion
 
-/***/ }),
+//#region packages/packages/libs/editor-responsive/src/hooks/use-activate-breakpoint.ts
+	function useActivateBreakpoint() {
+		return (0, react.useCallback)((breakpoint) => {
+			return (0, _elementor_editor_v1_adapters.__privateRunCommand)("panel/change-device-mode", { device: breakpoint });
+		}, []);
+	}
 
-/***/ "@elementor/editor-app-bar":
-/*!***********************************************!*\
-  !*** external ["elementorV2","editorAppBar"] ***!
-  \***********************************************/
-/***/ (function(module) {
+//#endregion
+//#region packages/packages/libs/editor-responsive/src/hooks/use-active-breakpoint.ts
+	function useActiveBreakpoint() {
+		return (0, _elementor_editor_v1_adapters.__privateUseListenTo)((0, _elementor_editor_v1_adapters.windowEvent)("elementor/device-mode/change"), getActiveBreakpoint);
+	}
+	function getActiveBreakpoint() {
+		return window.elementor?.channels?.deviceMode?.request?.("currentMode") || null;
+	}
 
-module.exports = window["elementorV2"]["editorAppBar"];
+//#endregion
+//#region packages/packages/libs/editor-responsive/src/sync/utils/get-breakpoints-by-widths.ts
+	function getBreakpointsByWidths() {
+		const { breakpoints } = window.elementor?.config?.responsive || {};
+		if (!breakpoints || Object.entries(breakpoints).length === 0) return {
+			minWidth: [],
+			defaults: [],
+			maxWidth: []
+		};
+		const minWidth = [];
+		const maxWidth = [];
+		const defaults = [{
+			id: "desktop",
+			label: (0, _wordpress_i18n.__)("Desktop", "elementor")
+		}];
+		Object.entries(breakpoints).forEach(([id, v1Breakpoint]) => {
+			if (!v1Breakpoint.is_enabled) return;
+			const breakpoint = {
+				id,
+				label: v1Breakpoint.label,
+				width: v1Breakpoint.value,
+				type: v1Breakpoint.direction === "min" ? "min-width" : "max-width"
+			};
+			if (!breakpoint.width) defaults.push(breakpoint);
+			else if (breakpoint.type === "min-width") minWidth.push(breakpoint);
+			else if (breakpoint.type === "max-width") maxWidth.push(breakpoint);
+		});
+		const byWidth = (a, b) => {
+			return a.width && b.width ? b.width - a.width : 0;
+		};
+		return {
+			minWidth: minWidth.sort(byWidth),
+			defaults,
+			maxWidth: maxWidth.sort(byWidth)
+		};
+	}
 
-/***/ }),
+//#endregion
+//#region packages/packages/libs/editor-responsive/src/sync/get-breakpoints.ts
+	function getBreakpoints() {
+		const { minWidth, defaults, maxWidth } = getBreakpointsByWidths();
+		return [
+			...minWidth,
+			...defaults,
+			...maxWidth
+		];
+	}
 
-/***/ "@elementor/editor-v1-adapters":
-/*!***************************************************!*\
-  !*** external ["elementorV2","editorV1Adapters"] ***!
-  \***************************************************/
-/***/ (function(module) {
+//#endregion
+//#region packages/packages/libs/editor-responsive/src/hooks/use-breakpoints.ts
+	function useBreakpoints() {
+		return (0, _elementor_editor_v1_adapters.__privateUseListenTo)((0, _elementor_editor_v1_adapters.v1ReadyEvent)(), getBreakpoints);
+	}
 
-module.exports = window["elementorV2"]["editorV1Adapters"];
+//#endregion
+//#region packages/packages/libs/editor-responsive/src/hooks/use-breakpoints-map.ts
+	function useBreakpointsMap() {
+		const breakpoints = useBreakpoints();
+		return (0, react.useMemo)(() => {
+			const entries = breakpoints.map((breakpoint) => [breakpoint.id, breakpoint]);
+			return Object.fromEntries(entries);
+		}, [breakpoints]);
+	}
 
-/***/ }),
+//#endregion
+//#region packages/packages/libs/editor-responsive/src/sync/get-breakpoints-tree.ts
+	function getBreakpointsTree() {
+		const { minWidth, defaults, maxWidth } = getBreakpointsByWidths();
+		const [rootBreakpoint] = defaults;
+		const rootNode = {
+			...rootBreakpoint,
+			children: []
+		};
+		const buildBranch = (breakpoints) => {
+			let last = rootNode;
+			breakpoints.forEach((breakpoint) => {
+				const newNode = {
+					...breakpoint,
+					children: []
+				};
+				last.children.push(newNode);
+				last = newNode;
+			});
+		};
+		buildBranch(minWidth);
+		buildBranch(maxWidth);
+		return rootNode;
+	}
 
-/***/ "@elementor/icons":
-/*!****************************************!*\
-  !*** external ["elementorV2","icons"] ***!
-  \****************************************/
-/***/ (function(module) {
+//#endregion
+//#region packages/packages/libs/editor-responsive/src/index.ts
+	var src_exports = /* @__PURE__ */ __exportAll({
+		getBreakpoints: () => getBreakpoints,
+		getBreakpointsTree: () => getBreakpointsTree,
+		useActivateBreakpoint: () => useActivateBreakpoint,
+		useActiveBreakpoint: () => useActiveBreakpoint,
+		useBreakpoints: () => useBreakpoints,
+		useBreakpointsMap: () => useBreakpointsMap
+	});
 
-module.exports = window["elementorV2"]["icons"];
+//#endregion
+//#region \0elementor-package-library-entry
+	(window.elementorV2 = window.elementorV2 || {}).editorResponsive = src_exports;
 
-/***/ }),
-
-/***/ "@elementor/store":
-/*!****************************************!*\
-  !*** external ["elementorV2","store"] ***!
-  \****************************************/
-/***/ (function(module) {
-
-module.exports = window["elementorV2"]["store"];
-
-/***/ }),
-
-/***/ "@elementor/ui":
-/*!*************************************!*\
-  !*** external ["elementorV2","ui"] ***!
-  \*************************************/
-/***/ (function(module) {
-
-module.exports = window["elementorV2"]["ui"];
-
-/***/ }),
-
-/***/ "@wordpress/i18n":
-/*!******************************!*\
-  !*** external ["wp","i18n"] ***!
-  \******************************/
-/***/ (function(module) {
-
-module.exports = window["wp"]["i18n"];
-
-/***/ })
-
-/******/ 	});
-/************************************************************************/
-/******/ 	// The module cache
-/******/ 	var __webpack_module_cache__ = {};
-/******/ 	
-/******/ 	// The require function
-/******/ 	function __webpack_require__(moduleId) {
-/******/ 		// Check if module is in cache
-/******/ 		var cachedModule = __webpack_module_cache__[moduleId];
-/******/ 		if (cachedModule !== undefined) {
-/******/ 			return cachedModule.exports;
-/******/ 		}
-/******/ 		// Create a new module (and put it into the cache)
-/******/ 		var module = __webpack_module_cache__[moduleId] = {
-/******/ 			// no module.id needed
-/******/ 			// no module.loaded needed
-/******/ 			exports: {}
-/******/ 		};
-/******/ 	
-/******/ 		// Execute the module function
-/******/ 		__webpack_modules__[moduleId](module, module.exports, __webpack_require__);
-/******/ 	
-/******/ 		// Return the exports of the module
-/******/ 		return module.exports;
-/******/ 	}
-/******/ 	
-/************************************************************************/
-/******/ 	/* webpack/runtime/make namespace object */
-/******/ 	!function() {
-/******/ 		// define __esModule on exports
-/******/ 		__webpack_require__.r = function(exports) {
-/******/ 			if(typeof Symbol !== 'undefined' && Symbol.toStringTag) {
-/******/ 				Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
-/******/ 			}
-/******/ 			Object.defineProperty(exports, '__esModule', { value: true });
-/******/ 		};
-/******/ 	}();
-/******/ 	
-/************************************************************************/
-var __webpack_exports__ = {};
-// This entry need to be wrapped in an IIFE because it need to be isolated against other modules in the chunk.
-!function() {
-/*!******************************************************************!*\
-  !*** ./node_modules/@elementor/editor-responsive/dist/index.mjs ***!
-  \******************************************************************/
-__webpack_require__.r(__webpack_exports__);
-/* harmony import */ var _elementor_store__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! @elementor/store */ "@elementor/store");
-/* harmony import */ var _elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! @elementor/editor-v1-adapters */ "@elementor/editor-v1-adapters");
-/* harmony import */ var _wordpress_i18n__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! @wordpress/i18n */ "@wordpress/i18n");
-/* harmony import */ var _elementor_editor_app_bar__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! @elementor/editor-app-bar */ "@elementor/editor-app-bar");
-/* harmony import */ var react__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! react */ "react");
-/* harmony import */ var _elementor_ui__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! @elementor/ui */ "@elementor/ui");
-/* harmony import */ var _elementor_icons__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! @elementor/icons */ "@elementor/icons");
-// src/store/index.ts
-
-var initialState = {
-  entities: {},
-  activeId: null
-};
-var slice = (0,_elementor_store__WEBPACK_IMPORTED_MODULE_0__.__createSlice)({
-  name: "breakpoints",
-  initialState,
-  reducers: {
-    init(state, action) {
-      state.activeId = action.payload.activeId;
-      state.entities = normalizeEntities(action.payload.entities);
-    },
-    activateBreakpoint(state, action) {
-      if (state.entities[action.payload]) {
-        state.activeId = action.payload;
-      }
-    }
-  }
-});
-function normalizeEntities(entities) {
-  return entities.reduce((acc, breakpoint) => {
-    return {
-      ...acc,
-      [breakpoint.id]: breakpoint
-    };
-  }, {});
-}
-
-// src/sync/sync-store.ts
-
-
-
-function syncStore() {
-  syncInitialization();
-  syncOnChange();
-}
-function syncInitialization() {
-  const { init: init2 } = slice.actions;
-  (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_1__.__privateListenTo)(
-    (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_1__.v1ReadyEvent)(),
-    () => {
-      (0,_elementor_store__WEBPACK_IMPORTED_MODULE_0__.__dispatch)(init2({
-        entities: getBreakpoints(),
-        activeId: getActiveBreakpoint()
-      }));
-    }
-  );
-}
-function syncOnChange() {
-  const { activateBreakpoint } = slice.actions;
-  (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_1__.__privateListenTo)(
-    deviceModeChangeEvent(),
-    () => {
-      const activeBreakpoint = getActiveBreakpoint();
-      (0,_elementor_store__WEBPACK_IMPORTED_MODULE_0__.__dispatch)(activateBreakpoint(activeBreakpoint));
-    }
-  );
-}
-function getBreakpoints() {
-  const { breakpoints } = window.elementor?.config?.responsive || {};
-  if (!breakpoints) {
-    return [];
-  }
-  const entities = Object.entries(breakpoints).filter(([, breakpoint]) => breakpoint.is_enabled).map(([id, { value, direction, label }]) => {
-    return {
-      id,
-      label,
-      width: value,
-      type: direction === "min" ? "min-width" : "max-width"
-    };
-  });
-  entities.push({
-    id: "desktop",
-    label: (0,_wordpress_i18n__WEBPACK_IMPORTED_MODULE_2__.__)("Desktop", "elementor")
-  });
-  return entities;
-}
-function getActiveBreakpoint() {
-  const extendedWindow = window;
-  return extendedWindow.elementor?.channels?.deviceMode?.request?.("currentMode") || null;
-}
-function deviceModeChangeEvent() {
-  return (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_1__.windowEvent)("elementor/device-mode/change");
-}
-
-// src/init.ts
-
-
-// src/components/breakpoints-switcher.tsx
-
-
-
-// src/hooks/use-breakpoints.ts
-
-
-// src/store/selectors.ts
-
-var selectEntities = (state) => state.breakpoints.entities;
-var selectActiveId = (state) => state.breakpoints.activeId;
-var selectActiveBreakpoint = (0,_elementor_store__WEBPACK_IMPORTED_MODULE_0__.__createSelector)(
-  selectEntities,
-  selectActiveId,
-  (entities, activeId) => activeId && entities[activeId] ? entities[activeId] : null
-);
-var selectSortedBreakpoints = (0,_elementor_store__WEBPACK_IMPORTED_MODULE_0__.__createSelector)(
-  selectEntities,
-  (entities) => {
-    const byWidth = (a, b) => {
-      return a.width && b.width ? b.width - a.width : 0;
-    };
-    const all = Object.values(entities);
-    const defaults = all.filter((breakpoint) => !breakpoint.width);
-    const minWidth = all.filter((breakpoint) => breakpoint.type === "min-width");
-    const maxWidth = all.filter((breakpoint) => breakpoint.type === "max-width");
-    return [
-      ...minWidth.sort(byWidth),
-      ...defaults,
-      ...maxWidth.sort(byWidth)
-    ];
-  }
-);
-
-// src/hooks/use-breakpoints.ts
-function useBreakpoints() {
-  const all = (0,_elementor_store__WEBPACK_IMPORTED_MODULE_0__.__useSelector)(selectSortedBreakpoints);
-  const active = (0,_elementor_store__WEBPACK_IMPORTED_MODULE_0__.__useSelector)(selectActiveBreakpoint);
-  return {
-    all,
-    active
-  };
-}
-
-// src/components/breakpoints-switcher.tsx
-
-
-
-// src/hooks/use-breakpoints-actions.ts
-
-
-function useBreakpointsActions() {
-  const activate = (0,react__WEBPACK_IMPORTED_MODULE_4__.useCallback)((device) => {
-    return (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_1__.__privateRunCommand)("panel/change-device-mode", { device });
-  }, []);
-  return {
-    activate
-  };
-}
-
-// src/components/breakpoints-switcher.tsx
-function BreakpointsSwitcher() {
-  const { all, active } = useBreakpoints();
-  const { activate } = useBreakpointsActions();
-  if (!all.length || !active) {
-    return null;
-  }
-  const onChange = (_, value) => activate(value);
-  return /* @__PURE__ */ react__WEBPACK_IMPORTED_MODULE_4__.createElement(
-    _elementor_ui__WEBPACK_IMPORTED_MODULE_5__.Tabs,
-    {
-      textColor: "inherit",
-      indicatorColor: "secondary",
-      value: active.id,
-      onChange,
-      "aria-label": (0,_wordpress_i18n__WEBPACK_IMPORTED_MODULE_2__.__)("Switch Device", "elementor"),
-      sx: {
-        "& .MuiTabs-indicator": {
-          backgroundColor: "text.primary"
-        }
-      }
-    },
-    all.map(({ id, label, type, width }) => {
-      const Icon = iconsMap[id];
-      const title = labelsMap[type || "default"].replace("%s", label).replace("%d", width?.toString() || "");
-      return /* @__PURE__ */ react__WEBPACK_IMPORTED_MODULE_4__.createElement(
-        _elementor_ui__WEBPACK_IMPORTED_MODULE_5__.Tab,
-        {
-          value: id,
-          key: id,
-          "aria-label": title,
-          icon: /* @__PURE__ */ react__WEBPACK_IMPORTED_MODULE_4__.createElement(Tooltip, { title }, /* @__PURE__ */ react__WEBPACK_IMPORTED_MODULE_4__.createElement(Icon, null)),
-          sx: { minWidth: "auto" }
-        }
-      );
-    })
-  );
-}
-function Tooltip(props) {
-  return /* @__PURE__ */ react__WEBPACK_IMPORTED_MODULE_4__.createElement(
-    _elementor_ui__WEBPACK_IMPORTED_MODULE_5__.Tooltip,
-    {
-      PopperProps: {
-        sx: {
-          "&.MuiTooltip-popper .MuiTooltip-tooltip.MuiTooltip-tooltipPlacementBottom": {
-            mt: 2.5
-          }
-        }
-      },
-      ...props
-    }
-  );
-}
-var iconsMap = {
-  widescreen: _elementor_icons__WEBPACK_IMPORTED_MODULE_6__.WidescreenIcon,
-  desktop: _elementor_icons__WEBPACK_IMPORTED_MODULE_6__.DesktopIcon,
-  laptop: _elementor_icons__WEBPACK_IMPORTED_MODULE_6__.LaptopIcon,
-  tablet_extra: _elementor_icons__WEBPACK_IMPORTED_MODULE_6__.TabletLandscapeIcon,
-  tablet: _elementor_icons__WEBPACK_IMPORTED_MODULE_6__.TabletPortraitIcon,
-  mobile_extra: _elementor_icons__WEBPACK_IMPORTED_MODULE_6__.MobileLandscapeIcon,
-  mobile: _elementor_icons__WEBPACK_IMPORTED_MODULE_6__.MobilePortraitIcon
-};
-var labelsMap = {
-  default: "%s",
-  // translators: %s: Breakpoint label, %d: Breakpoint size.
-  "min-width": (0,_wordpress_i18n__WEBPACK_IMPORTED_MODULE_2__.__)("%s (%dpx and up)", "elementor"),
-  // translators: %s: Breakpoint label, %d: Breakpoint size.
-  "max-width": (0,_wordpress_i18n__WEBPACK_IMPORTED_MODULE_2__.__)("%s (up to %dpx)", "elementor")
-};
-
-// src/init.ts
-
-function init() {
-  initStore();
-  registerAppBarUI();
-}
-function initStore() {
-  (0,_elementor_store__WEBPACK_IMPORTED_MODULE_0__.__registerSlice)(slice);
-  syncStore();
-}
-function registerAppBarUI() {
-  (0,_elementor_editor_app_bar__WEBPACK_IMPORTED_MODULE_3__.injectIntoResponsive)({
-    id: "responsive-breakpoints-switcher",
-    component: BreakpointsSwitcher,
-    options: {
-      priority: 20
-      // After document indication.
-    }
-  });
-}
-
-// src/index.ts
-init();
-//# sourceMappingURL=index.mjs.map
-}();
-(window.elementorV2 = window.elementorV2 || {}).editorResponsive = __webpack_exports__;
-/******/ })()
-;
+//#endregion
+})(React, elementorV2.editorV1Adapters, wp.i18n);
+window.elementorV2.editorResponsive?.init?.();
+//# sourceMappingURL=editor-responsive.js.map

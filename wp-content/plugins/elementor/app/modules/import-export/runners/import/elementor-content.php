@@ -1,8 +1,8 @@
 <?php
-
 namespace Elementor\App\Modules\ImportExport\Runners\Import;
 
 use Elementor\App\Modules\ImportExport\Utils as ImportExportUtils;
+use Elementor\Modules\Components\Module as Components_Module;
 use Elementor\Plugin;
 
 class Elementor_Content extends Import_Runner_Base {
@@ -17,7 +17,7 @@ class Elementor_Content extends Import_Runner_Base {
 		$this->init_page_on_front_data();
 	}
 
-	public static function get_name() : string {
+	public static function get_name(): string {
 		return 'elementor-content';
 	}
 
@@ -34,7 +34,10 @@ class Elementor_Content extends Import_Runner_Base {
 		$result['content'] = [];
 		$this->import_session_id = $data['session_id'];
 
-		$elementor_post_types = ImportExportUtils::get_elementor_post_types();
+		$elementor_post_types = array_diff(
+			ImportExportUtils::get_elementor_post_types(),
+			Components_Module::excluded_import_export_post_types()
+		);
 
 		foreach ( $elementor_post_types as $post_type ) {
 			if ( empty( $data['manifest']['content'][ $post_type ] ) ) {
@@ -95,7 +98,7 @@ class Elementor_Content extends Import_Runner_Base {
 		);
 
 		if ( is_wp_error( $new_document ) ) {
-			throw new \Exception( $new_document->get_error_message() );
+			throw new \Exception( esc_html( $new_document->get_error_message() ) );
 		}
 
 		$post_data['import_settings'] = $post_settings;
@@ -151,7 +154,7 @@ class Elementor_Content extends Import_Runner_Base {
 		}
 	}
 
-	public function get_import_session_metadata() : array {
+	public function get_import_session_metadata(): array {
 		return [
 			'page_on_front' => $this->page_on_front_id ?? 0,
 		];

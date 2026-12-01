@@ -1,168 +1,214 @@
-/******/ (function() { // webpackBootstrap
-/******/ 	"use strict";
-/******/ 	var __webpack_modules__ = ({
+(function(react) {
 
-/***/ "react":
-/*!**************************!*\
-  !*** external ["React"] ***!
-  \**************************/
-/***/ (function(module) {
+//#region \0rolldown/runtime.js
+	var __create = Object.create;
+	var __defProp$1 = Object.defineProperty;
+	var __name = (target, value) => __defProp$1(target, "name", {
+		value,
+		configurable: true
+	});
+	var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+	var __getOwnPropNames = Object.getOwnPropertyNames;
+	var __getProtoOf = Object.getPrototypeOf;
+	var __hasOwnProp = Object.prototype.hasOwnProperty;
+	var __exportAll = (all, no_symbols) => {
+		let target = {};
+		for (var name in all) {
+			__defProp$1(target, name, {
+				get: all[name],
+				enumerable: true
+			});
+		}
+		if (!no_symbols) {
+			__defProp$1(target, Symbol.toStringTag, { value: "Module" });
+		}
+		return target;
+	};
+	var __copyProps = (to, from, except, desc) => {
+		if (from && typeof from === "object" || typeof from === "function") {
+			for (var keys = __getOwnPropNames(from), i = 0, n = keys.length, key; i < n; i++) {
+				key = keys[i];
+				if (!__hasOwnProp.call(to, key) && key !== except) {
+					__defProp$1(to, key, {
+						get: ((k) => from[k]).bind(null, key),
+						enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable
+					});
+				}
+			}
+		}
+		return to;
+	};
+	var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(isNodeMode || !mod || !mod.__esModule ? __defProp$1(target, "default", {
+		value: mod,
+		enumerable: true
+	}) : target, mod));
 
-module.exports = window["React"];
+//#endregion
+react = __toESM(react);
 
-/***/ })
+//#region packages/packages/libs/locations/src/components/error-boundary.tsx
+	var __defProp = Object.defineProperty;
+	var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, {
+		enumerable: true,
+		configurable: true,
+		writable: true,
+		value
+	}) : obj[key] = value;
+	var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
+	var ErrorBoundary = class extends react.Component {
+		constructor() {
+			super(...arguments);
+			__publicField(this, "state", { hasError: false });
+		}
+		static getDerivedStateFromError() {
+			return { hasError: true };
+		}
+		render() {
+			if (this.state.hasError) return this.props.fallback;
+			return this.props.children;
+		}
+	};
 
-/******/ 	});
-/************************************************************************/
-/******/ 	// The module cache
-/******/ 	var __webpack_module_cache__ = {};
-/******/ 	
-/******/ 	// The require function
-/******/ 	function __webpack_require__(moduleId) {
-/******/ 		// Check if module is in cache
-/******/ 		var cachedModule = __webpack_module_cache__[moduleId];
-/******/ 		if (cachedModule !== undefined) {
-/******/ 			return cachedModule.exports;
-/******/ 		}
-/******/ 		// Create a new module (and put it into the cache)
-/******/ 		var module = __webpack_module_cache__[moduleId] = {
-/******/ 			// no module.id needed
-/******/ 			// no module.loaded needed
-/******/ 			exports: {}
-/******/ 		};
-/******/ 	
-/******/ 		// Execute the module function
-/******/ 		__webpack_modules__[moduleId](module, module.exports, __webpack_require__);
-/******/ 	
-/******/ 		// Return the exports of the module
-/******/ 		return module.exports;
-/******/ 	}
-/******/ 	
-/************************************************************************/
-/******/ 	/* webpack/runtime/define property getters */
-/******/ 	!function() {
-/******/ 		// define getter functions for harmony exports
-/******/ 		__webpack_require__.d = function(exports, definition) {
-/******/ 			for(var key in definition) {
-/******/ 				if(__webpack_require__.o(definition, key) && !__webpack_require__.o(exports, key)) {
-/******/ 					Object.defineProperty(exports, key, { enumerable: true, get: definition[key] });
-/******/ 				}
-/******/ 			}
-/******/ 		};
-/******/ 	}();
-/******/ 	
-/******/ 	/* webpack/runtime/hasOwnProperty shorthand */
-/******/ 	!function() {
-/******/ 		__webpack_require__.o = function(obj, prop) { return Object.prototype.hasOwnProperty.call(obj, prop); }
-/******/ 	}();
-/******/ 	
-/******/ 	/* webpack/runtime/make namespace object */
-/******/ 	!function() {
-/******/ 		// define __esModule on exports
-/******/ 		__webpack_require__.r = function(exports) {
-/******/ 			if(typeof Symbol !== 'undefined' && Symbol.toStringTag) {
-/******/ 				Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
-/******/ 			}
-/******/ 			Object.defineProperty(exports, '__esModule', { value: true });
-/******/ 		};
-/******/ 	}();
-/******/ 	
-/************************************************************************/
-var __webpack_exports__ = {};
-// This entry need to be wrapped in an IIFE because it need to be isolated against other modules in the chunk.
-!function() {
-/*!**********************************************************!*\
-  !*** ./node_modules/@elementor/locations/dist/index.mjs ***!
-  \**********************************************************/
-__webpack_require__.r(__webpack_exports__);
-/* harmony export */ __webpack_require__.d(__webpack_exports__, {
-/* harmony export */   __flushAllInjections: function() { return /* binding */ flushAllInjections; },
-/* harmony export */   createLocation: function() { return /* binding */ createLocation; }
-/* harmony export */ });
-/* harmony import */ var react__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! react */ "react");
-// src/api.tsx
+//#endregion
+//#region packages/packages/libs/locations/src/components/injected-component-wrapper.tsx
+	function InjectedComponentWrapper({ children }) {
+		return /* @__PURE__ */ react.createElement(ErrorBoundary, { fallback: null }, /* @__PURE__ */ react.createElement(react.Suspense, { fallback: null }, children));
+	}
 
+//#endregion
+//#region packages/packages/libs/locations/src/injections.tsx
+	var flushInjectionsFns = [];
+	function flushAllInjections() {
+		flushInjectionsFns.forEach((flush) => flush());
+	}
+	function registerFlushInjections(flush) {
+		flushInjectionsFns.push(flush);
+	}
+	function createSubscription() {
+		const listeners = /* @__PURE__ */ new Set();
+		return {
+			subscribe: (listener) => {
+				listeners.add(listener);
+				return () => listeners.delete(listener);
+			},
+			notify: () => listeners.forEach((listener) => listener())
+		};
+	}
+	function createGetInjections(injections) {
+		return () => [...injections.values()].sort((a, b) => a.priority - b.priority);
+	}
+	function createUseInjections(getInjections, subscribe) {
+		let snapshot = null;
+		subscribe(() => {
+			snapshot = null;
+		});
+		const getSnapshot = () => {
+			if (!snapshot) snapshot = getInjections();
+			return snapshot;
+		};
+		return () => (0, react.useSyncExternalStore)(subscribe, getSnapshot);
+	}
+	function wrapInjectedComponent(Component) {
+		return (props) => /* @__PURE__ */ react.createElement(InjectedComponentWrapper, null, /* @__PURE__ */ react.createElement(Component, { ...props }));
+	}
 
-// src/components/injected-component-wrapper.tsx
+//#endregion
+//#region packages/packages/libs/locations/src/create-location.tsx
+	function createLocation() {
+		const injections = /* @__PURE__ */ new Map();
+		const { subscribe, notify } = createSubscription();
+		const getInjections = createGetInjections(injections);
+		const useInjections = createUseInjections(getInjections, subscribe);
+		const Slot = createSlot(useInjections);
+		const inject = createInject(injections, notify);
+		flushInjectionsFns.push(() => {
+			injections.clear();
+			notify();
+		});
+		return {
+			inject,
+			getInjections,
+			useInjections,
+			Slot
+		};
+	}
+	function createSlot(useInjections) {
+		return (props) => {
+			const injections = useInjections();
+			return /* @__PURE__ */ react.createElement(react.Fragment, null, injections.map(({ id, component: Component }) => /* @__PURE__ */ react.createElement(Component, {
+				...props,
+				key: id
+			})));
+		};
+	}
+	function createInject(injections, notify) {
+		return ({ component, id, options = {} }) => {
+			if (injections.has(id) && !options?.overwrite) {
+				console.warn(`An injection with the id "${id}" already exists. Did you mean to use "options.overwrite"?`);
+				return;
+			}
+			injections.set(id, {
+				id,
+				component: wrapInjectedComponent(component),
+				priority: options.priority ?? 10
+			});
+			notify();
+		};
+	}
 
+//#endregion
+//#region packages/packages/libs/locations/src/create-replaceable-location.tsx
+	function createReplaceableLocation() {
+		const injections = /* @__PURE__ */ new Map();
+		const { subscribe, notify } = createSubscription();
+		const getInjections = createGetInjections(injections);
+		const useInjections = createUseInjections(getInjections, subscribe);
+		const Slot = createReplaceable(useInjections);
+		const inject = createRegister(injections, notify);
+		flushInjectionsFns.push(() => {
+			injections.clear();
+			notify();
+		});
+		return {
+			getInjections,
+			useInjections,
+			inject,
+			Slot
+		};
+	}
+	function createReplaceable(useInjections) {
+		return (props) => {
+			const { component: Component } = useInjections().find(({ condition }) => condition?.(props)) ?? {};
+			if (!Component) return props.children;
+			return /* @__PURE__ */ react.createElement(Component, { ...props });
+		};
+	}
+	function createRegister(injections, notify) {
+		return ({ component, id, condition = () => true, options = {} }) => {
+			injections.set(id, {
+				id,
+				component: wrapInjectedComponent(component),
+				condition,
+				priority: options.priority ?? 10
+			});
+			notify();
+		};
+	}
 
+//#endregion
+//#region packages/packages/libs/locations/src/index.ts
+	var src_exports = /* @__PURE__ */ __exportAll({
+		__flushAllInjections: () => flushAllInjections,
+		__registerFlushInjections: () => registerFlushInjections,
+		createLocation: () => createLocation,
+		createReplaceableLocation: () => createReplaceableLocation
+	});
 
-// src/components/error-boundary.tsx
+//#endregion
+//#region \0elementor-package-library-entry
+	(window.elementorV2 = window.elementorV2 || {}).locations = src_exports;
 
-var ErrorBoundary = class extends react__WEBPACK_IMPORTED_MODULE_0__.Component {
-  state = {
-    hasError: false
-  };
-  static getDerivedStateFromError() {
-    return { hasError: true };
-  }
-  render() {
-    if (this.state.hasError) {
-      return this.props.fallback;
-    }
-    return this.props.children;
-  }
-};
-
-// src/components/injected-component-wrapper.tsx
-function InjectedComponentWrapper({ children }) {
-  return /* @__PURE__ */ react__WEBPACK_IMPORTED_MODULE_0__.createElement(ErrorBoundary, { fallback: null }, /* @__PURE__ */ react__WEBPACK_IMPORTED_MODULE_0__.createElement(react__WEBPACK_IMPORTED_MODULE_0__.Suspense, { fallback: null }, children));
-}
-
-// src/api.tsx
-
-var DEFAULT_PRIORITY = 10;
-var flushInjectionsFns = [];
-function createLocation() {
-  const injections = /* @__PURE__ */ new Map();
-  const getInjections = createGetInjections(injections);
-  const useInjections = createUseInjections(getInjections);
-  const Slot = createSlot(useInjections);
-  const inject = createInject(injections);
-  flushInjectionsFns.push(() => injections.clear());
-  return {
-    inject,
-    getInjections,
-    useInjections,
-    Slot
-  };
-}
-function flushAllInjections() {
-  flushInjectionsFns.forEach((flush) => flush());
-}
-function wrapInjectedComponent(Component2) {
-  return (props) => /* @__PURE__ */ react__WEBPACK_IMPORTED_MODULE_0__.createElement(InjectedComponentWrapper, null, /* @__PURE__ */ react__WEBPACK_IMPORTED_MODULE_0__.createElement(Component2, { ...props }));
-}
-function createSlot(useInjections) {
-  return (props) => {
-    const injections = useInjections();
-    return /* @__PURE__ */ react__WEBPACK_IMPORTED_MODULE_0__.createElement(react__WEBPACK_IMPORTED_MODULE_0__.Fragment, null, injections.map(({ id, component: Component2 }) => /* @__PURE__ */ react__WEBPACK_IMPORTED_MODULE_0__.createElement(Component2, { ...props, key: id })));
-  };
-}
-function createGetInjections(injections) {
-  return () => [...injections.values()].sort((a, b) => a.priority - b.priority);
-}
-function createInject(injections) {
-  return ({ component, id, options = {} }) => {
-    if (injections.has(id) && !options?.overwrite) {
-      console.warn(
-        `An injection with the id "${id}" already exists. Did you mean to use "options.overwrite"?`
-      );
-      return;
-    }
-    injections.set(id, {
-      id,
-      component: wrapInjectedComponent(component),
-      priority: options.priority ?? DEFAULT_PRIORITY
-    });
-  };
-}
-function createUseInjections(getInjections) {
-  return () => (0,react__WEBPACK_IMPORTED_MODULE_0__.useMemo)(() => getInjections(), []);
-}
-
-//# sourceMappingURL=index.mjs.map
-}();
-(window.elementorV2 = window.elementorV2 || {}).locations = __webpack_exports__;
-/******/ })()
-;
+//#endregion
+})(React);
+window.elementorV2.locations?.init?.();
+//# sourceMappingURL=locations.js.map

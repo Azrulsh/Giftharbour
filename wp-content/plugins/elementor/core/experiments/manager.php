@@ -2,6 +2,7 @@
 namespace Elementor\Core\Experiments;
 
 use Elementor\Core\Base\Base_Object;
+use Elementor\Core\Experiments\Exceptions\Dependency_Exception;
 use Elementor\Core\Upgrade\Manager as Upgrade_Manager;
 use Elementor\Core\Utils\Collection;
 use Elementor\Modules\System_Info\Module as System_Info;
@@ -11,7 +12,7 @@ use Elementor\Tracker;
 use Elementor\Utils;
 
 if ( ! defined( 'ABSPATH' ) ) {
-	exit; // Exit if accessed directly
+	exit; // Exit if accessed directly.
 }
 
 class Manager extends Base_Object {
@@ -21,8 +22,6 @@ class Manager extends Base_Object {
 	const RELEASE_STATUS_ALPHA = 'alpha';
 
 	const RELEASE_STATUS_BETA = 'beta';
-
-	const RELEASE_STATUS_RC = 'rc';
 
 	const RELEASE_STATUS_STABLE = 'stable';
 
@@ -45,65 +44,36 @@ class Manager extends Base_Object {
 	/**
 	 * Add Feature
 	 *
+	 * Each feature has to provide the following information:
+	 *     [
+	 *         'name' => string,
+	 *         'title' => string,
+	 *         'description' => string,
+	 *         'tag' => string,
+	 *         'release_status' => string,
+	 *         'default' => string,
+	 *         'new_site' => array,
+	 *     ]
+	 *
 	 * @since 3.1.0
 	 * @access public
 	 *
-	 * @param array $options {
-	 *     @type string $name
-	 *     @type string $title
-	 *     @type string $tag
-	 *     @type array $tags
-	 *     @type string $description
-	 *     @type string $release_status
-	 *     @type string $default
-	 *     @type callable $on_state_change
-	 * }
-	 *
+	 * @param array $options Feature options.
 	 * @return array|null
-	 * @throws \Exception
+	 *
+	 * @throws Dependency_Exception If can't change feature state.
 	 */
 	public function add_feature( array $options ) {
 		if ( isset( $this->features[ $options['name'] ] ) ) {
 			return null;
 		}
 
-		$default_experimental_data = [
-			'tag' => '', // Deprecated, use 'tags' instead.
-			'tags' => [],
-			'description' => '',
-			'release_status' => self::RELEASE_STATUS_ALPHA,
-			'default' => self::STATE_INACTIVE,
-			'mutable' => true,
-			static::TYPE_HIDDEN => false,
-			'new_site' => [
-				'default_active' => false,
-				'always_active' => false,
-				'minimum_installation_version' => null,
-			],
-			'on_state_change' => null,
-			'generator_tag' => false,
-		];
-
-		$allowed_options = [ 'name', 'title', 'tag', 'tags', 'description', 'release_status', 'default', 'mutable', static::TYPE_HIDDEN, 'new_site', 'on_state_change', 'dependencies', 'generator_tag', 'messages' ];
-
-		$experimental_data = $this->merge_properties( $default_experimental_data, $options, $allowed_options );
-
-		$experimental_data = $this->unify_feature_tags( $experimental_data );
+		$experimental_data = $this->set_feature_initial_options( $options );
 
 		$new_site = $experimental_data['new_site'];
 
-		if ( $new_site['default_active'] || $new_site['always_active'] ) {
-			$is_new_installation = $this->install_compare( $new_site['minimum_installation_version'] );
-
-			if ( $is_new_installation ) {
-				if ( $new_site['always_active'] ) {
-					$experimental_data['state'] = self::STATE_ACTIVE;
-
-					$experimental_data['mutable'] = false;
-				} elseif ( $new_site['default_active'] ) {
-					$experimental_data['default'] = self::STATE_ACTIVE;
-				}
-			}
+		if ( $new_site['default_active'] || $new_site['always_active'] || $new_site['default_inactive'] ) {
+			$experimental_data = $this->set_new_site_default_state( $new_site, $experimental_data );
 		}
 
 		if ( $experimental_data['mutable'] ) {
@@ -115,18 +85,12 @@ class Manager extends Base_Object {
 		}
 
 		if ( ! empty( $experimental_data['dependencies'] ) ) {
-			foreach ( $experimental_data['dependencies'] as $key => $dependency ) {
-				$feature = $this->get_features( $dependency );
-
-				if ( ! empty( $feature[ static::TYPE_HIDDEN ] ) ) {
-					throw new Exceptions\Dependency_Exception( 'Depending on a hidden experiment is not allowed.' );
-				}
-
-				$experimental_data['dependencies'][ $key ] = $this->create_dependency_class( $dependency, $feature );
-			}
+			$experimental_data = $this->initialize_feature_dependencies( $experimental_data );
 		}
 
 		$this->features[ $options['name'] ] = $experimental_data;
+
+		$this->resolve_registered_dependants( $options['name'], $experimental_data );
 
 		if ( $experimental_data['mutable'] && is_admin() ) {
 			$feature_option_key = $this->get_feature_option_key( $options['name'] );
@@ -138,7 +102,7 @@ class Manager extends Base_Object {
 					$message = sprintf(
 						'<p>%s</p><p><a href="#" onclick="location.href=\'%s\'">%s</a></p>',
 						esc_html( $e->getMessage() ),
-						site_url( 'wp-admin/admin.php?page=elementor#tab-experiments' ),
+						Settings::get_settings_tab_url( 'experiments' ),
 						esc_html__( 'Back', 'elementor' )
 					);
 
@@ -158,6 +122,12 @@ class Manager extends Base_Object {
 	private function install_compare( $version ) {
 		$installs_history = Upgrade_Manager::get_installs_history();
 
+		if ( empty( $installs_history ) ) {
+			// Fresh installation: upgrade manager hasn't written history yet on this first request.
+			// Use the current plugin version as the effective first-install version.
+			return version_compare( ELEMENTOR_VERSION, $version, '>=' );
+		}
+
 		$cleaned_version = preg_replace( '/-(beta|cloud|dev)\d*$/', '', key( $installs_history ) );
 
 		return version_compare(
@@ -174,7 +144,7 @@ class Manager extends Base_Object {
 	 *
 	 * @return array
 	 */
-	private function unify_feature_tags( array $experimental_data ) : array {
+	private function unify_feature_tags( array $experimental_data ): array {
 		foreach ( [ 'tag', 'tags' ] as $key ) {
 			if ( empty( $experimental_data[ $key ] ) ) {
 				continue;
@@ -193,16 +163,19 @@ class Manager extends Base_Object {
 	/**
 	 * Format feature tags into the right format.
 	 *
-	 * @param string|array[
-	 *    [
-	 *       'type' => string,
-	 *       'label' => string
-	 *    ]
-	 * ] $tag
+	 * If an array of tags provided, each tag has to provide the following information:
+	 *     [
+	 *         [
+	 *             'type' => string,
+	 *             'label' => string,
+	 *         ]
+	 *     ]
+	 *
+	 * @param string|array $tags A string of comma separated tags, or an array of tags.
 	 *
 	 * @return array
 	 */
-	private function format_feature_tags( $tags ) : array {
+	private function format_feature_tags( $tags ): array {
 		if ( ! is_string( $tags ) && ! is_array( $tags ) ) {
 			return [];
 		}
@@ -253,7 +226,7 @@ class Manager extends Base_Object {
 	 * @since 3.1.0
 	 * @access public
 	 *
-	 * @param string $feature_name Optional. Default is null
+	 * @param string $feature_name Optional. Default is null.
 	 *
 	 * @return array|null
 	 */
@@ -279,18 +252,56 @@ class Manager extends Base_Object {
 	 * @since 3.1.0
 	 * @access public
 	 *
-	 * @param string $feature_name
+	 * @param string $feature_name       Experiment feature name.
+	 * @param bool   $check_dependencies When true, also require dependency experiments to be active.
+	 *                                   Missing dependencies always fail closed. Hidden dependencies are treated as satisfied.
 	 *
 	 * @return bool
 	 */
-	public function is_feature_active( $feature_name ) {
+	public function is_feature_active( $feature_name, $check_dependencies = false ) {
 		$feature = $this->get_features( $feature_name );
 
-		if ( ! $feature ) {
+		if ( ! $feature || self::STATE_ACTIVE !== $this->get_feature_actual_state( $feature ) ) {
 			return false;
 		}
 
-		return self::STATE_ACTIVE === $this->get_feature_actual_state( $feature );
+		if ( isset( $feature['dependencies'] ) && is_array( $feature['dependencies'] ) ) {
+			foreach ( $feature['dependencies'] as $dependency ) {
+				$dependent_feature = $this->get_features( $dependency->get_name() );
+
+				// A dependency that Core still does not ship can never be verified as active.
+				// Non existing dependencies are re-resolved first to cover later registrations.
+				if ( $dependency instanceof Non_Existing_Dependency && ! $dependent_feature ) {
+					return false;
+				}
+
+				if ( ! $dependent_feature ) {
+					// A Core experiment dependency that no longer resolves fails closed.
+					// Class dependencies are not experiment names and stay exempt.
+					if ( $dependency instanceof Wrap_Core_Dependency ) {
+						return false;
+					}
+
+					continue;
+				}
+
+				if ( ! $check_dependencies ) {
+					continue;
+				}
+
+				if ( ! empty( $dependent_feature[ static::TYPE_HIDDEN ] ) ) {
+					continue;
+				}
+
+				$feature_state = self::STATE_ACTIVE === $this->get_feature_actual_state( $dependent_feature );
+
+				if ( ! $feature_state ) {
+					return false;
+				}
+			}
+		}
+
+		return true;
 	}
 
 	/**
@@ -326,83 +337,84 @@ class Manager extends Base_Object {
 		return static::OPTION_PREFIX . $feature_name;
 	}
 
+	/**
+	 * Set Feature State
+	 *
+	 * Saves a feature state and runs the same side effects as the experiments settings page,
+	 * also outside of the admin (REST, WP-CLI). Dependencies are validated before anything is saved,
+	 * and a Dependency_Exception is thrown when the feature can't be activated because a dependency is inactive.
+	 *
+	 * @param string $feature_name
+	 * @param string $state One of STATE_ACTIVE, STATE_INACTIVE or STATE_DEFAULT.
+	 *
+	 * @throws \InvalidArgumentException If the feature does not exist, is not mutable, or the state is invalid.
+	 */
+	public function set_feature_state( string $feature_name, string $state ): void {
+		$feature = $this->get_features( $feature_name );
+
+		if ( ! $feature ) {
+			throw new \InvalidArgumentException( sprintf( 'Experiment `%s` does not exist.', esc_html( $feature_name ) ) );
+		}
+
+		if ( ! $feature['mutable'] ) {
+			throw new \InvalidArgumentException( sprintf( 'Experiment `%s` can not be changed.', esc_html( $feature_name ) ) );
+		}
+
+		if ( ! in_array( $state, [ self::STATE_ACTIVE, self::STATE_INACTIVE, self::STATE_DEFAULT ], true ) ) {
+			throw new \InvalidArgumentException( sprintf( 'Invalid experiment state `%s`.', esc_html( $state ) ) );
+		}
+
+		$blocking_dependency = $this->find_dependency_blocking_state( $feature, $state );
+
+		if ( $blocking_dependency ) {
+			throw $this->create_inactive_dependency_exception( esc_html( $feature_name ), esc_html( $blocking_dependency['name'] ) );
+		}
+
+		$this->write_feature_state( $feature_name, $state );
+	}
+
 	private function add_default_features() {
-		$this->add_feature( [
-			'name' => 'e_dom_optimization',
-			'title' => esc_html__( 'Optimized DOM Output', 'elementor' ),
-			'tag' => esc_html__( 'Performance', 'elementor' ),
-			'description' => esc_html__( 'Developers, Please Note! This experiment includes some markup changes. If you\'ve used custom code in Elementor, you might have experienced a snippet of code not running. Turning this experiment off allows you to keep prior Elementor markup output settings, and have that lovely code running again.', 'elementor' )
-				. ' <a href="https://go.elementor.com/wp-dash-legacy-optimized-dom/" target="_blank">'
-				. esc_html__( 'Learn More', 'elementor' ) . '</a>',
-			'release_status' => self::RELEASE_STATUS_STABLE,
-			'default' => self::STATE_ACTIVE,
-			'generator_tag' => true,
-		] );
-
-		$this->add_feature( [
-			'name' => 'e_optimized_assets_loading',
-			'title' => esc_html__( 'Improved Asset Loading', 'elementor' ),
-			'tag' => esc_html__( 'Performance', 'elementor' ),
-			'description' => esc_html__( 'Please Note! The "Improved Asset Loading" mode reduces the amount of code that is loaded on the page by default. When activated, parts of the infrastructure code will be loaded dynamically, only when needed. Keep in mind that activating this experiment may cause conflicts with incompatible plugins.', 'elementor' )
-				. ' <a href="https://go.elementor.com/wp-dash-improved-asset-loading/" target="_blank">'
-				. esc_html__( 'Learn More', 'elementor' ) . '</a>',
-			'release_status' => self::RELEASE_STATUS_STABLE,
-			'default' => self::STATE_ACTIVE,
-			'generator_tag' => true,
-		] );
-
-		$this->add_feature( [
-			'name' => 'e_optimized_css_loading',
-			'title' => esc_html__( 'Improved CSS Loading', 'elementor' ),
-			'tag' => esc_html__( 'Performance', 'elementor' ),
-			'description' => esc_html__( 'Please Note! The “Improved CSS Loading” mode reduces the amount of CSS code that is loaded on the page by default. When activated, the CSS code will be loaded, rather inline or in a dedicated file, only when needed. Activating this experiment may cause conflicts with incompatible plugins.', 'elementor' )
-				. ' <a href="https://go.elementor.com/wp-dash-improved-css-loading/" target="_blank">'
-				. esc_html__( 'Learn More', 'elementor' ) . '</a>',
-			'release_status' => self::RELEASE_STATUS_STABLE,
-			'new_site' => [
-				'default_active' => true,
-				'minimum_installation_version' => '3.3.0',
-			],
-			'generator_tag' => true,
-		] );
-
 		$this->add_feature( [
 			'name' => 'e_font_icon_svg',
 			'title' => esc_html__( 'Inline Font Icons', 'elementor' ),
 			'tag' => esc_html__( 'Performance', 'elementor' ),
-			'description' => esc_html__( 'The “Inline Font Icons” will render the icons as inline SVG without loading the Font-Awesome and the eicons libraries and its related CSS files and fonts.', 'elementor' )
-				. ' <a href="https://go.elementor.com/wp-dash-inline-font-awesome/" target="_blank">'
-				. esc_html__( 'Learn More', 'elementor' ) . '</a>',
-			'release_status' => self::RELEASE_STATUS_BETA,
+			'description' => sprintf(
+				'%1$s <a href="https://go.elementor.com/wp-dash-inline-font-awesome/" target="_blank">%2$s</a>',
+				esc_html__( 'The “Inline Font Icons” will render the icons as inline SVG without loading the Font-Awesome and the eicons libraries and its related CSS files and fonts.', 'elementor' ),
+				esc_html__( 'Learn more', 'elementor' )
+			),
+			'release_status' => self::RELEASE_STATUS_STABLE,
+			'new_site' => [
+				'default_active' => true,
+				'minimum_installation_version' => '3.17.0',
+			],
 			'generator_tag' => true,
 		] );
 
 		$this->add_feature( [
 			'name' => 'additional_custom_breakpoints',
 			'title' => esc_html__( 'Additional Custom Breakpoints', 'elementor' ),
-			'tag' => esc_html__( 'Performance', 'elementor' ),
-			'description' => esc_html__( 'Get pixel-perfect design for every screen size. You can now add up to 6 customizable breakpoints beyond the default desktop setting: mobile, mobile extra, tablet, tablet extra, laptop, and widescreen.', 'elementor' )
-						. ' <a href="https://go.elementor.com/wp-dash-additional-custom-breakpoints/" target="_blank">'
-						. esc_html__( 'Learn More', 'elementor' ) . '</a>',
+			'description' => sprintf(
+				'%1$s <a href="https://go.elementor.com/wp-dash-additional-custom-breakpoints/" target="_blank">%2$s</a>',
+				esc_html__( 'Get pixel-perfect design for every screen size. You can now add up to 6 customizable breakpoints beyond the default desktop setting: mobile, mobile extra, tablet, tablet extra, laptop, and widescreen.', 'elementor' ),
+				esc_html__( 'Learn more', 'elementor' )
+			),
 			'release_status' => self::RELEASE_STATUS_STABLE,
 			'default' => self::STATE_ACTIVE,
 			'generator_tag' => true,
 		] );
 
 		$this->add_feature( [
-			'name' => 'admin_menu_rearrangement',
-			'mutable' => false,
-		] );
-
-		$this->add_feature( [
 			'name' => 'container',
-			'title' => esc_html__( 'Flexbox Container', 'elementor' ),
-			'description' => sprintf( esc_html__(
-				'Create advanced layouts and responsive designs with the new %1$sFlexbox Container element%2$s.
-				This experiment replaces the current section/column structure, but you\'ll still keep your existing
-				Sections, Inner Sections and Columns and be able to edit them. Ready to give it a try? Check out the %3$sFlexbox playground%4$s.',
-				'elementor'
-			), '<a target="_blank" href="https://go.elementor.com/wp-dash-flex-container/">', '</a>', '<a target="_blank" href="https://go.elementor.com/wp-dash-flex-container-playground/">', '</a>'),
+			'title' => esc_html__( 'Container', 'elementor' ),
+			'description' => sprintf(
+				/* translators: 1: Link opening tag, 2: Link closing tag, 3: Link opening tag, 4: Link closing tag */
+				esc_html__( 'Create advanced layouts and responsive designs with %1$sFlexbox%2$s and %3$sGrid%4$s container elements.', 'elementor' ),
+				'<a target="_blank" href="https://go.elementor.com/wp-dash-flex-container/">',
+				'</a>',
+				'<a target="_blank" href="https://go.elementor.com/wp-dash-grid-container/">',
+				'</a>'
+			),
 			'release_status' => self::RELEASE_STATUS_STABLE,
 			'default' => self::STATE_INACTIVE,
 			'new_site' => [
@@ -410,41 +422,35 @@ class Manager extends Base_Object {
 				'minimum_installation_version' => '3.16.0',
 			],
 			'messages' => [
-				'on_deactivate' => esc_html__(
-					'If you deactivate Flexbox Container, you will permanently delete all content created with containers and lose access to container-based features like Tabs and Menu widgets',
-					'elementor'
+				'on_deactivate' => sprintf(
+					'%1$s <a target="_blank" href="https://go.elementor.com/wp-dash-deactivate-container/">%2$s</a>',
+					esc_html__( 'Container-based content will be hidden from your site and may not be recoverable in all cases.', 'elementor' ),
+					esc_html__( 'Learn more', 'elementor' ),
 				),
 			],
 		] );
 
 		$this->add_feature( [
-			'name' => 'e_swiper_latest',
-			'title' => esc_html__( 'Upgrade Swiper Library', 'elementor' ),
-			'description' => esc_html__( 'Prepare your website for future improvements to carousel features by upgrading the Swiper library integrated into your site from v5.36 to v8.45. This experiment includes markup changes so it might require updating custom code and cause compatibility issues with third party plugins.', 'elementor' ),
+			'name' => 'e_optimized_markup',
+			'title' => esc_html__( 'Optimized Markup', 'elementor' ),
+			'tag' => esc_html__( 'Performance', 'elementor' ),
+			'description' => esc_html__( 'Reduce the DOM size by eliminating HTML tags in various elements and widgets. This experiment includes markup changes so it might require updating custom CSS/JS code and cause compatibility issues with third party plugins.', 'elementor' ),
 			'release_status' => self::RELEASE_STATUS_STABLE,
+			'default' => self::STATE_INACTIVE,
 			'new_site' => [
 				'default_active' => true,
-				'minimum_installation_version' => '3.11.0',
+				'minimum_installation_version' => '3.30.0',
 			],
-			'default' => self::STATE_INACTIVE,
 		] );
 
 		$this->add_feature( [
-			'name' => 'container_grid',
-			'title' => esc_html__( 'Grid Container', 'elementor' ),
-			'tag' => esc_html__( 'Feature', 'elementor' ),
-			/* translators: %1$s Link open tag, %2$s: Link close tag. */
-			'description' => sprintf( esc_html__(
-				'Create pixel perfect layouts by placing elements in a customizable grid. Activate to add the CSS Grid option to container elements. %1$sLearn more%2$s',
-				'elementor'
-			), '<a target="_blank" href="https://go.elementor.com/wp-dash-grid-container/">', '</a>'),
-
-			'release_status' => self::RELEASE_STATUS_BETA,
+			'name' => 'e_optimized_css_files',
+			'title' => esc_html__( 'Optimized CSS Files', 'elementor' ),
+			'tag' => esc_html__( 'Performance', 'elementor' ),
+			'description' => esc_html__( 'Keeps external CSS files available and consistent for sites behind page caching or a CDN.', 'elementor' ),
+			'release_status' => self::RELEASE_STATUS_ALPHA,
 			'default' => self::STATE_INACTIVE,
-			'hidden' => false,
-			'dependencies' => [
-				'container',
-			],
+			'generator_tag' => true,
 		] );
 	}
 
@@ -473,7 +479,6 @@ class Manager extends Base_Object {
 			self::RELEASE_STATUS_DEV => esc_html__( 'Development', 'elementor' ),
 			self::RELEASE_STATUS_ALPHA => esc_html__( 'Alpha', 'elementor' ),
 			self::RELEASE_STATUS_BETA => esc_html__( 'Beta', 'elementor' ),
-			self::RELEASE_STATUS_RC => esc_html__( 'Release Candidate', 'elementor' ),
 			self::RELEASE_STATUS_STABLE => esc_html__( 'Stable', 'elementor' ),
 		];
 	}
@@ -499,7 +504,6 @@ class Manager extends Base_Object {
 	 *
 	 * @since 3.1.0
 	 * @access private
-	 *
 	 */
 	private function register_settings_fields( Settings $settings ) {
 		$features = $this->get_features();
@@ -590,7 +594,7 @@ class Manager extends Base_Object {
 		<p class="e-experiment__description">
 			<?php
 			printf(
-			/* translators: %1$s Link open tag, %2$s: Link close tag. */
+				/* translators: %1$s Link open tag, %2$s: Link close tag. */
 				esc_html__( 'Personalize your Elementor experience by controlling which features and experiments are active on your site. Help make Elementor better by %1$ssharing your experience and feedback with us%2$s.', 'elementor' ),
 				'<a href="https://go.elementor.com/wp-dash-experiments-report-an-issue/" target="_blank">',
 				'</a>'
@@ -599,12 +603,11 @@ class Manager extends Base_Object {
 		</p>
 		<p class="e-experiment__description">
 			<?php
-				printf(
-					/* translators: %1$s Link open tag, %2$s: Link close tag. */
-					esc_html__( 'To use an experiment or feature on your site, simply click on the dropdown next to it and switch to Active. You can always deactivate them at any time. %1$sLearn More.%2$s', 'elementor' ),
-					'<a href="https://go.elementor.com/wp-dash-experiments/" target="_blank">',
-					'</a>'
-				);
+			printf(
+				'%1$s <a href="https://go.elementor.com/wp-dash-experiments/" target="_blank">%2$s</a>',
+				esc_html__( 'To use an experiment or feature on your site, simply click on the dropdown next to it and switch to Active. You can always deactivate them at any time.', 'elementor' ),
+				esc_html__( 'Learn more', 'elementor' ),
+			);
 			?>
 		</p>
 
@@ -633,6 +636,7 @@ class Manager extends Base_Object {
 		$control_name = $this->get_feature_option_key( $feature['name'] );
 
 		$status = sprintf(
+			/* translators: %s Release status. */
 			esc_html__( 'Status: %s', 'elementor' ),
 			$this->release_statuses[ $feature['release_status'] ]
 		);
@@ -693,11 +697,11 @@ class Manager extends Base_Object {
 				return $dependency instanceof Non_Existing_Dependency;
 			} );
 
-		return ! ! $non_existing_dep;
+		return (bool) $non_existing_dep;
 	}
 
 	/**
-	 * Get Feature Settings Label HTML
+	 * Get Feature Settings Label HTML.
 	 *
 	 * @since 3.1.0
 	 * @access private
@@ -724,7 +728,13 @@ class Manager extends Base_Object {
 			<div class="<?php echo $indicator_classes; ?>" data-tooltip="<?php echo $indicator_tooltip; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>"></div>
 			<label class="e-experiment__title__label" for="e-experiment-<?php echo $feature['name']; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>"><?php echo $feature['title']; ?></label>
 			<?php foreach ( $feature['tags'] as $tag ) { ?>
-				<span class="e-experiment__title__tag e-experiment__title__tag__<?php echo $tag['type']; ?>"><?php echo $tag['label']; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></span>
+				<?php
+				$tag_classes = 'e-experiment__title__tag e-experiment__title__tag__' . $tag['type'] . ' e-editor-one';
+				?>
+				<span class="<?php echo esc_attr( $tag_classes ); ?>"><?php echo $tag['label']; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></span>
+			<?php } ?>
+			<?php if ( $feature['deprecated'] ) { ?>
+				<span class="e-experiment__title__tag e-experiment__title__tag__deprecated"><?php echo esc_html__( 'Deprecated', 'elementor' ); ?></span>
 			<?php } ?>
 		</div>
 		<?php
@@ -791,10 +801,9 @@ class Manager extends Base_Object {
 	 * @since 3.1.0
 	 * @access private
 	 *
-	 * @param array $old_feature_data
+	 * @param array  $old_feature_data
 	 * @param string $new_state
-	 *
-	 * @throws \Elementor\Core\Experiments\Exceptions\Dependency_Exception
+	 * @param string $old_state
 	 */
 	private function on_feature_state_change( array $old_feature_data, $new_state, $old_state ) {
 		$new_feature_data = $this->get_features( $old_feature_data['name'] );
@@ -813,7 +822,7 @@ class Manager extends Base_Object {
 	}
 
 	/**
-	 * @throws \Elementor\Core\Experiments\Exceptions\Dependency_Exception
+	 * @throws Exceptions\Dependency_Exception If the feature dependency is not available or not active.
 	 */
 	private function validate_dependency( array $feature, $new_state ) {
 		$rollback = function ( $feature_option_key, $state ) {
@@ -830,40 +839,12 @@ class Manager extends Base_Object {
 		$feature_option_key = $this->get_feature_option_key( $feature['name'] );
 
 		if ( self::STATE_ACTIVE === $new_state ) {
-			if ( empty( $feature['dependencies'] ) ) {
-				return;
-			}
+			$inactive_dependency = $this->find_inactive_dependency( $feature );
 
-			// Validate if the current feature dependency is available.
-			foreach ( $feature['dependencies'] as $dependency ) {
-				$dependency_feature = $this->get_features( $dependency->get_name() );
+			if ( $inactive_dependency ) {
+				$rollback( $feature_option_key, self::STATE_INACTIVE );
 
-				if ( ! $dependency_feature ) {
-					$rollback( $feature_option_key, self::STATE_INACTIVE );
-
-					throw new Exceptions\Dependency_Exception(
-						sprintf(
-							'The feature `%s` has a dependency `%s` that is not available.',
-							$feature['name'],
-							$dependency->get_name()
-						)
-					);
-				}
-
-				$dependency_state = $this->get_feature_actual_state( $dependency_feature );
-
-				// If dependency is not active.
-				if ( self::STATE_INACTIVE === $dependency_state ) {
-					$rollback( $feature_option_key, self::STATE_INACTIVE );
-
-					throw new Exceptions\Dependency_Exception(
-						sprintf(
-							'To turn on `%1$s`, Experiment: `%2$s` activity is required!',
-							$feature['name'],
-							$dependency_feature['name']
-						)
-					);
-				}
+				throw $this->create_inactive_dependency_exception( esc_html( $feature['name'] ), esc_html( $inactive_dependency['name'] ) );
 			}
 		} elseif ( self::STATE_INACTIVE === $new_state ) {
 			// Make sure to deactivate a dependant experiment of the current feature when it's deactivated.
@@ -876,11 +857,89 @@ class Manager extends Base_Object {
 
 				foreach ( $current_feature['dependencies'] as $dependency ) {
 					if ( self::STATE_ACTIVE === $current_feature_state && $feature['name'] === $dependency->get_name() ) {
-						update_option( $this->get_feature_option_key( $current_feature['name'] ), static::STATE_INACTIVE );
+						$this->write_feature_state( $current_feature['name'], static::STATE_INACTIVE );
 					}
 				}
 			}
 		}
+	}
+
+	private function create_inactive_dependency_exception( string $feature_name, string $dependency_name ): Exceptions\Dependency_Exception {
+		return new Exceptions\Dependency_Exception(
+			sprintf(
+				'To turn on `%1$s`, Experiment: `%2$s` activity is required!',
+				$feature_name,
+				$dependency_name
+			)
+		);
+	}
+
+	private function find_dependency_blocking_state( array $feature, string $state ): ?array {
+		$resolved_state = self::STATE_DEFAULT === $state ? $feature['default'] : $state;
+
+		if ( self::STATE_ACTIVE !== $resolved_state ) {
+			return null;
+		}
+
+		return $this->find_inactive_dependency( $feature );
+	}
+
+	private function find_inactive_dependency( array $feature ): ?array {
+		foreach ( $feature['dependencies'] ?? [] as $dependency ) {
+			if ( $dependency instanceof Non_Existing_Dependency ) {
+				$this->warn_removed_or_hidden_dependency(
+					sprintf(
+						'The feature `%s` has a dependency `%s` that is not available in Core.',
+						esc_html( $feature['name'] ),
+						esc_html( $dependency->get_name() )
+					)
+				);
+				continue;
+			}
+
+			$dependency_feature = $this->get_features( $dependency->get_name() );
+
+			if ( ! $dependency_feature ) {
+				$this->warn_removed_or_hidden_dependency(
+					sprintf(
+						'The feature `%s` has a dependency `%s` that is not available in Core.',
+						esc_html( $feature['name'] ),
+						esc_html( $dependency->get_name() )
+					)
+				);
+				continue;
+			}
+
+			if ( $this->is_removed_or_hidden_dependency( $dependency_feature ) ) {
+				$this->warn_removed_or_hidden_dependency(
+					sprintf(
+						'The feature `%1$s` depends on hidden experiment `%2$s`.',
+						esc_html( $feature['name'] ),
+						esc_html( $dependency_feature['name'] )
+					)
+				);
+				continue;
+			}
+
+			if ( self::STATE_INACTIVE === $this->get_feature_actual_state( $dependency_feature ) ) {
+				return $dependency_feature;
+			}
+		}
+
+		return null;
+	}
+
+	private function write_feature_state( string $feature_name, string $state ): void {
+		update_option( $this->get_feature_option_key( $feature_name ), $state );
+
+		$feature = $this->features[ $feature_name ];
+
+		if ( ! $feature['mutable'] ) {
+			return;
+		}
+
+		// Read after saving: when the admin option hook already applied this change, the states match and this is a no-op.
+		$this->on_feature_state_change( $feature, $state, $feature['state'] );
 	}
 
 	private function should_show_hidden() {
@@ -907,9 +966,7 @@ class Manager extends Base_Object {
 	 * while the dependencies mechanism expects it to be in a specific order (dependencies should be activated before their dependents can).
 	 * In order to solve this issue, we sort the experiments in the POST data based on their dependencies tree.
 	 *
-	 * @param $allowed_options
-	 *
-	 * @return mixed
+	 * @param array $allowed_options
 	 */
 	private function sort_allowed_options_by_dependencies( $allowed_options ) {
 		if ( ! isset( $allowed_options['elementor'] ) ) {
@@ -999,5 +1056,159 @@ class Manager extends Base_Object {
 		if ( Utils::is_wp_cli() ) {
 			\WP_CLI::add_command( 'elementor experiments', WP_CLI::class );
 		}
+	}
+
+	/**
+	 * @param array $experimental_data
+	 * @return array
+	 */
+	private function initialize_feature_dependencies( array $experimental_data ): array {
+		foreach ( $experimental_data['dependencies'] as $key => $dependency ) {
+			$feature = $this->get_features( $dependency );
+
+			if ( ! isset( $feature ) ) {
+				$this->warn_removed_or_hidden_dependency(
+					sprintf(
+						'Feature %1$s depends on experiment %2$s that is not registered in Core.',
+						esc_html( $experimental_data['name'] ),
+						esc_html( $dependency )
+					)
+				);
+
+				$experimental_data['dependencies'][ $key ] = $this->create_dependency_class( $dependency, null );
+				continue;
+			}
+
+			if ( ! empty( $feature[ static::TYPE_HIDDEN ] ) ) {
+				$this->warn_removed_or_hidden_dependency(
+					sprintf(
+						'Feature %1$s depends on hidden experiment %2$s.',
+						esc_html( $experimental_data['name'] ),
+						esc_html( $dependency )
+					)
+				);
+			}
+
+			$experimental_data['dependencies'][ $key ] = $this->create_dependency_class( $dependency, $feature );
+			$experimental_data = $this->set_feature_default_state_to_match_dependencies( $feature, $experimental_data );
+		}
+
+		return $experimental_data;
+	}
+
+	private function is_removed_or_hidden_dependency( $dependency_feature ): bool {
+		if ( ! $dependency_feature ) {
+			return true;
+		}
+
+		return ! empty( $dependency_feature[ static::TYPE_HIDDEN ] );
+	}
+
+	/**
+	 * Re-resolve non existing dependency placeholders of dependants that were
+	 * registered before this feature existed.
+	 *
+	 * @param string $feature_name Newly registered feature name.
+	 * @param array  $feature_data Newly registered feature data.
+	 */
+	private function resolve_registered_dependants( string $feature_name, array $feature_data ): void {
+		foreach ( $this->features as $name => $registered_feature ) {
+			if ( $name === $feature_name || empty( $registered_feature['dependencies'] ) || ! is_array( $registered_feature['dependencies'] ) ) {
+				continue;
+			}
+
+			foreach ( $registered_feature['dependencies'] as $key => $dependency ) {
+				if ( ! ( $dependency instanceof Non_Existing_Dependency ) || $dependency->get_name() !== $feature_name ) {
+					continue;
+				}
+
+				$this->features[ $name ]['dependencies'][ $key ] = $this->create_dependency_class( $feature_name, $feature_data );
+			}
+		}
+	}
+
+	private function warn_removed_or_hidden_dependency( string $message ): void {
+		if ( ! defined( 'WP_DEBUG' ) || ! WP_DEBUG ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Developer notice; message is escaped.
+		_doing_it_wrong( __METHOD__, esc_html( $message ), ELEMENTOR_VERSION );
+	}
+
+	/**
+	 * @param array $feature
+	 * @param array $experimental_data
+	 * @return array
+	 *
+	 * we must validate the state:
+	 * * A user can set a dependant feature to inactive and in upgrade we don't change users settings.
+	 * * A developer can set the default state to be invalid (e.g. dependant feature is inactive).
+	 * if one of the dependencies is inactive, the main feature should be inactive as well.
+	 */
+	private function set_feature_default_state_to_match_dependencies( array $feature, array $experimental_data ): array {
+		if ( self::STATE_INACTIVE !== $this->get_feature_actual_state( $feature ) ) {
+			return $experimental_data;
+		}
+
+		if ( self::STATE_ACTIVE === $experimental_data['state'] ) {
+			$experimental_data['state'] = self::STATE_INACTIVE;
+		} elseif ( self::STATE_DEFAULT === $experimental_data['state'] ) {
+			$experimental_data['default'] = self::STATE_INACTIVE;
+		}
+
+		return $experimental_data;
+	}
+
+	/**
+	 * @param array $new_site
+	 * @param array $experimental_data
+	 * @return array
+	 */
+	private function set_new_site_default_state( $new_site, array $experimental_data ): array {
+		if ( ! $this->install_compare( $new_site['minimum_installation_version'] ) ) {
+			return $experimental_data;
+		}
+
+		if ( $new_site['always_active'] ) {
+			$experimental_data['state'] = self::STATE_ACTIVE;
+			$experimental_data['mutable'] = false;
+		} elseif ( $new_site['default_active'] ) {
+			$experimental_data['default'] = self::STATE_ACTIVE;
+		} elseif ( $new_site['default_inactive'] ) {
+			$experimental_data['default'] = self::STATE_INACTIVE;
+		}
+
+		return $experimental_data;
+	}
+
+	/**
+	 * @param array $options
+	 * @return array
+	 */
+	private function set_feature_initial_options( array $options ): array {
+		$default_experimental_data = [
+			'tag' => '', // Deprecated, use 'tags' instead.
+			'tags' => [],
+			'description' => '',
+			'release_status' => self::RELEASE_STATUS_ALPHA,
+			'default' => self::STATE_INACTIVE,
+			'mutable' => true,
+			static::TYPE_HIDDEN => false,
+			'new_site' => [
+				'always_active' => false,
+				'default_active' => false,
+				'default_inactive' => false,
+				'minimum_installation_version' => null,
+			],
+			'on_state_change' => null,
+			'generator_tag' => false,
+			'deprecated' => false,
+		];
+
+		$allowed_options = [ 'name', 'title', 'tag', 'tags', 'description', 'release_status', 'default', 'mutable', static::TYPE_HIDDEN, 'new_site', 'on_state_change', 'dependencies', 'generator_tag', 'messages', 'deprecated' ];
+		$experimental_data = $this->merge_properties( $default_experimental_data, $options, $allowed_options );
+
+		return $this->unify_feature_tags( $experimental_data );
 	}
 }

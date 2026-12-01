@@ -120,6 +120,7 @@ class Svg_Sanitizer {
 	 * Is Encoded
 	 *
 	 * Check if the contents of the SVG file are gzipped
+	 *
 	 * @see http://www.gzip.org/zlib/rfc-gzip.html#member-format
 	 *
 	 * @since 3.16.0
@@ -177,7 +178,7 @@ class Svg_Sanitizer {
 	private function is_allowed_tag( $element ) {
 		static $allowed_tags = false;
 		if ( false === $allowed_tags ) {
-			$allowed_tags = $this->get_allowed_elements();
+			$allowed_tags = array_map( 'strtolower', $this->get_allowed_elements() );
 		}
 
 		$tag_name = $element->tagName; // phpcs:ignore -- php DomDocument
@@ -263,16 +264,156 @@ class Svg_Sanitizer {
 	 */
 	private function get_allowed_attributes() {
 		$allowed_attributes = [
+			'accent-height',
+			'accumulate',
+			'additive',
+			'alignment-baseline',
+			'aria-hidden',
+			'aria-controls',
+			'aria-describedby',
+			'aria-description',
+			'aria-expanded',
+			'aria-haspopup',
+			'aria-label',
+			'aria-labelledby',
+			'aria-roledescription',
+			'ascent',
+			'attributename',
+			'attributetype',
+			'azimuth',
+			'basefrequency',
+			'baseline-shift',
+			'begin',
+			'bias',
+			'by',
 			'class',
+			'clip',
 			'clip-path',
 			'clip-rule',
+			'clippathunits',
+			'color',
+			'color-interpolation',
+			'color-interpolation-filters',
+			'color-profile',
+			'color-rendering',
+			'cx',
+			'cy',
+			'd',
+			'dx',
+			'dy',
+			'diffuseconstant',
+			'direction',
+			'display',
+			'divisor',
+			'dominant-baseline',
+			'dur',
+			'edgemode',
+			'elevation',
+			'end',
 			'fill',
 			'fill-opacity',
 			'fill-rule',
 			'filter',
+			'filterres',
+			'filterunits',
+			'flood-color',
+			'flood-opacity',
+			'font-family',
+			'font-size',
+			'font-size-adjust',
+			'font-stretch',
+			'font-style',
+			'font-variant',
+			'font-weight',
+			'fx',
+			'fy',
+			'g1',
+			'g2',
+			'glyph-name',
+			'glyphref',
+			'gradienttransform',
+			'gradientunits',
+			'height',
+			'href',
 			'id',
+			'image-rendering',
+			'in',
+			'in2',
+			'k',
+			'k1',
+			'k2',
+			'k3',
+			'k4',
+			'kerning',
+			'keypoints',
+			'keysplines',
+			'keytimes',
+			'lang',
+			'lengthadjust',
+			'letter-spacing',
+			'kernelmatrix',
+			'kernelunitlength',
+			'lighting-color',
+			'local',
+			'marker-end',
+			'marker-mid',
+			'marker-start',
+			'markerheight',
+			'markerunits',
+			'markerwidth',
 			'mask',
+			'maskcontentunits',
+			'maskunits',
+			'max',
+			'media',
+			'method',
+			'mode',
+			'min',
+			'name',
+			'numoctaves',
+			'offset',
 			'opacity',
+			'operator',
+			'order',
+			'orient',
+			'orientation',
+			'origin',
+			'overflow',
+			'paint-order',
+			'path',
+			'pathlength',
+			'patterncontentunits',
+			'patterntransform',
+			'patternunits',
+			'points',
+			'preservealpha',
+			'preserveaspectratio',
+			'primitiveunits',
+			'r',
+			'rx',
+			'ry',
+			'radius',
+			'refx',
+			'refy',
+			'repeatcount',
+			'repeatdur',
+			'requiredfeatures',
+			'restart',
+			'result',
+			'role',
+			'rotate',
+			'scale',
+			'seed',
+			'shape-rendering',
+			'spacing',
+			'specularconstant',
+			'specularexponent',
+			'spreadmethod',
+			'startoffset',
+			'stddeviation',
+			'stitchtiles',
+			'stop-color',
+			'stop-opacity',
 			'stroke',
 			'stroke-dasharray',
 			'stroke-dashoffset',
@@ -282,75 +423,52 @@ class Svg_Sanitizer {
 			'stroke-opacity',
 			'stroke-width',
 			'style',
+			'surfacescale',
 			'systemlanguage',
+			'tabindex',
+			'targetx',
+			'targety',
 			'transform',
-			'href',
-			'xlink:href',
-			'xlink:title',
-			'cx',
-			'cy',
-			'r',
-			'requiredfeatures',
-			'clippathunits',
-			'type',
-			'rx',
-			'ry',
-			'color-interpolation-filters',
-			'stddeviation',
-			'filterres',
-			'filterunits',
-			'height',
-			'primitiveunits',
-			'width',
-			'x',
-			'y',
-			'font-size',
-			'display',
-			'font-family',
-			'font-style',
-			'font-weight',
+			'transform-origin',
 			'text-anchor',
-			'marker-end',
-			'marker-mid',
-			'marker-start',
+			'text-decoration',
+			'text-rendering',
+			'textlength',
+			'type',
+			'u1',
+			'u2',
+			'underline-position',
+			'underline-thickness',
+			'unicode',
+			'unicode-bidi',
+			'values',
+			'vector-effect',
+			'vert-adv-y',
+			'vert-origin-x',
+			'vert-origin-y',
+			'viewbox',
+			'visibility',
+			'width',
+			'word-spacing',
+			'wrap',
+			'writing-mode',
+			'x',
 			'x1',
 			'x2',
-			'y1',
-			'y2',
-			'gradienttransform',
-			'gradientunits',
-			'spreadmethod',
-			'markerheight',
-			'markerunits',
-			'markerwidth',
-			'orient',
-			'preserveaspectratio',
-			'refx',
-			'refy',
-			'viewbox',
-			'maskcontentunits',
-			'maskunits',
-			'd',
-			'patterncontentunits',
-			'patterntransform',
-			'patternunits',
-			'points',
-			'fx',
-			'fy',
-			'offset',
-			'stop-color',
-			'stop-opacity',
+			'xchannelselector',
+			'xlink:href',
+			'xlink:title',
 			'xmlns',
 			'xmlns:se',
 			'xmlns:xlink',
+			'xml:lang',
 			'xml:space',
-			'method',
-			'spacing',
-			'startoffset',
-			'dx',
-			'dy',
-			'rotate',
-			'textlength',
+			'y',
+			'y1',
+			'y2',
+			'ychannelselector',
+			'z',
+			'zoomandpan',
 		];
 
 		/**
@@ -384,13 +502,39 @@ class Svg_Sanitizer {
 	private function get_allowed_elements() {
 		$allowed_elements = [
 			'a',
+			'animate',
+			'animateMotion',
+			'animateTransform',
 			'circle',
 			'clippath',
 			'defs',
-			'style',
 			'desc',
 			'ellipse',
-			'fegaussianblur',
+			'feBlend',
+			'feColorMatrix',
+			'feComponentTransfer',
+			'feComposite',
+			'feConvolveMatrix',
+			'feDiffuseLighting',
+			'feDisplacementMap',
+			'feDistantLight',
+			'feDropShadow',
+			'feFlood',
+			'feFuncA',
+			'feFuncB',
+			'feFuncG',
+			'feFuncR',
+			'feGaussianBlur',
+			'feImage',
+			'feMerge',
+			'feMergeNode',
+			'feMorphology',
+			'feOffset',
+			'fePointLight',
+			'feSpecularLighting',
+			'feSpotLight',
+			'feTile',
+			'feTurbulence',
 			'filter',
 			'foreignobject',
 			'g',
@@ -400,13 +544,16 @@ class Svg_Sanitizer {
 			'marker',
 			'mask',
 			'metadata',
+			'mpath',
 			'path',
 			'pattern',
 			'polygon',
 			'polyline',
 			'radialgradient',
 			'rect',
+			'set',
 			'stop',
+			'style',
 			'svg',
 			'switch',
 			'symbol',
@@ -415,6 +562,7 @@ class Svg_Sanitizer {
 			'title',
 			'tspan',
 			'use',
+			'view',
 		];
 
 		/**
@@ -563,7 +711,6 @@ class Svg_Sanitizer {
 	 *
 	 * @since 3.16.0
 	 * @access private
-	 *
 	 */
 	private function strip_doctype() {
 		foreach ( $this->svg_dom->childNodes as $child ) {
@@ -581,20 +728,15 @@ class Svg_Sanitizer {
 	 */
 	private function sanitize_elements() {
 		$elements = $this->svg_dom->getElementsByTagName( '*' );
-		// loop through all elements
-		// we do this backwards so we don't skip anything if we delete a node
-		// see comments at: http://php.net/manual/en/class.domnamednodemap.php
 		for ( $index = $elements->length - 1; $index >= 0; $index-- ) {
 			/**
 			 * @var \DOMElement $current_element
 			 */
 			$current_element = $elements->item( $index );
-			// If the tag isn't in the whitelist, remove it and continue with next iteration
 			if ( ! $this->is_allowed_tag( $current_element ) ) {
 				continue;
 			}
 
-			//validate element attributes
 			$this->validate_allowed_attributes( $current_element );
 
 			$this->strip_xlinks( $current_element );
@@ -602,6 +744,8 @@ class Svg_Sanitizer {
 			if ( 'use' === strtolower( $current_element->tagName ) ) { // phpcs:ignore -- php DomDocument
 				$this->validate_use_tag( $current_element );
 			}
+
+			$this->sanitize_element_child_nodes( $current_element );
 		}
 	}
 
@@ -611,19 +755,19 @@ class Svg_Sanitizer {
 	 * @since 3.16.0
 	 * @access private
 	 *
-	 * @param $string
+	 * @param string $content
 	 * @return string
 	 */
-	private function strip_php_tags( $string ) {
-		$string = preg_replace( '/<\?(=|php)(.+?)\?>/i', '', $string );
+	private function strip_php_tags( $content ) {
+		$content = preg_replace( '/<\?(=|php)(.+?)\?>/i', '', $content );
 		// Remove XML, ASP, etc.
-		$string = preg_replace( '/<\?(.*)\?>/Us', '', $string );
-		$string = preg_replace( '/<\%(.*)\%>/Us', '', $string );
+		$content = preg_replace( '/<\?(.*)\?>/Us', '', $content );
+		$content = preg_replace( '/<\%(.*)\%>/Us', '', $content );
 
-		if ( ( false !== strpos( $string, '<?' ) ) || ( false !== strpos( $string, '<%' ) ) ) {
+		if ( ( false !== strpos( $content, '<?' ) ) || ( false !== strpos( $content, '<%' ) ) ) {
 			return '';
 		}
-		return $string;
+		return $content;
 	}
 
 	/**
@@ -632,17 +776,17 @@ class Svg_Sanitizer {
 	 * @since 3.16.0
 	 * @access private
 	 *
-	 * @param $string
+	 * @param string $content
 	 * @return string
 	 */
-	private function strip_comments( $string ) {
+	private function strip_comments( $content ) {
 		// Remove comments.
-		$string = preg_replace( '/<!--(.*)-->/Us', '', $string );
-		$string = preg_replace( '/\/\*(.*)\*\//Us', '', $string );
-		if ( ( false !== strpos( $string, '<!--' ) ) || ( false !== strpos( $string, '/*' ) ) ) {
+		$content = preg_replace( '/<!--(.*)-->/Us', '', $content );
+		$content = preg_replace( '/\/\*(.*)\*\//Us', '', $content );
+		if ( ( false !== strpos( $content, '<!--' ) ) || ( false !== strpos( $content, '/*' ) ) ) {
 			return '';
 		}
-		return $string;
+		return $content;
 	}
 
 	/**
@@ -651,11 +795,53 @@ class Svg_Sanitizer {
 	 * @since 3.16.0
 	 * @access private
 	 *
-	 * @param $string
+	 * @param string $content
 	 * @return string
 	 */
-	private function strip_line_breaks( $string ) {
+	private function strip_line_breaks( $content ) {
 		// Remove line breaks.
-		return preg_replace( '/\r|\n/', '', $string );
+		return preg_replace( '/\r|\n/', '', $content );
+	}
+
+	/**
+	 * Convert CDATA children to escaped text so saveXML() cannot re-emit
+	 * a CDATA section that an HTML parser would treat as a breakout.
+	 *
+	 * @param \DOMElement $element
+	 */
+	private function sanitize_element_child_nodes( \DOMElement $element ) {
+		$child_nodes = iterator_to_array( $element->childNodes ); // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+
+		foreach ( $child_nodes as $child ) {
+			if ( XML_TEXT_NODE === $child->nodeType ) { // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+				$child->nodeValue = $this->sanitize_text_node_value( $child->nodeValue ); // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+				continue;
+			}
+
+			if ( XML_CDATA_SECTION_NODE === $child->nodeType ) { // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+				$text_node = $element->ownerDocument->createTextNode( // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+					$this->sanitize_text_node_value( $child->nodeValue ) // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+				);
+				$element->replaceChild( $text_node, $child );
+			}
+		}
+	}
+
+	/**
+	 * Strip CDATA markers and angle brackets from text so inlined SVG
+	 * cannot introduce live HTML markup.
+	 *
+	 * @param string $value
+	 * @return string
+	 */
+	private function sanitize_text_node_value( $value ) {
+		if ( '' === $value ) {
+			return $value;
+		}
+
+		$value = str_replace( [ '<![CDATA[', ']]>' ], '', $value );
+		$value = str_replace( [ '<', '>' ], '', $value );
+
+		return $value;
 	}
 }

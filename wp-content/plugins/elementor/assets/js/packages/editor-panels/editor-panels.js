@@ -1,441 +1,367 @@
-/******/ (function() { // webpackBootstrap
-/******/ 	"use strict";
-/******/ 	var __webpack_modules__ = ({
+(function(_elementor_editor, _elementor_store, react, _elementor_locations, _elementor_ui, _elementor_editor_v1_adapters) {
 
-/***/ "react":
-/*!**************************!*\
-  !*** external ["React"] ***!
-  \**************************/
-/***/ (function(module) {
+//#region \0rolldown/runtime.js
+	var __create = Object.create;
+	var __defProp = Object.defineProperty;
+	var __name = (target, value) => __defProp(target, "name", {
+		value,
+		configurable: true
+	});
+	var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+	var __getOwnPropNames = Object.getOwnPropertyNames;
+	var __getProtoOf = Object.getPrototypeOf;
+	var __hasOwnProp = Object.prototype.hasOwnProperty;
+	var __exportAll = (all, no_symbols) => {
+		let target = {};
+		for (var name in all) {
+			__defProp(target, name, {
+				get: all[name],
+				enumerable: true
+			});
+		}
+		if (!no_symbols) {
+			__defProp(target, Symbol.toStringTag, { value: "Module" });
+		}
+		return target;
+	};
+	var __copyProps = (to, from, except, desc) => {
+		if (from && typeof from === "object" || typeof from === "function") {
+			for (var keys = __getOwnPropNames(from), i = 0, n = keys.length, key; i < n; i++) {
+				key = keys[i];
+				if (!__hasOwnProp.call(to, key) && key !== except) {
+					__defProp(to, key, {
+						get: ((k) => from[k]).bind(null, key),
+						enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable
+					});
+				}
+			}
+		}
+		return to;
+	};
+	var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", {
+		value: mod,
+		enumerable: true
+	}) : target, mod));
 
-module.exports = window["React"];
+//#endregion
+react = __toESM(react);
 
-/***/ }),
+//#region packages/packages/core/editor-panels/src/location.ts
+	var panelsMeta = /* @__PURE__ */ new Map();
+	var { inject: baseInject, useInjections: baseUseInjections, getInjections } = (0, _elementor_locations.createLocation)();
+	(0, _elementor_locations.__registerFlushInjections)(() => {
+		panelsMeta.clear();
+	});
+	function injectIntoPanels({ id, component, keepMounted }) {
+		const existedBefore = getInjections().some((injection) => injection.id === id);
+		baseInject({
+			id,
+			component
+		});
+		if (!existedBefore) panelsMeta.set(id, { keepMounted });
+	}
+	function usePanelsInjections() {
+		return baseUseInjections().map((injection) => ({
+			...injection,
+			keepMounted: panelsMeta.get(injection.id)?.keepMounted ?? false
+		}));
+	}
 
-/***/ "@elementor/editor":
-/*!*****************************************!*\
-  !*** external ["elementorV2","editor"] ***!
-  \*****************************************/
-/***/ (function(module) {
+//#endregion
+//#region packages/packages/core/editor-panels/src/store/selectors.ts
+	var selectOpenId = (state) => state.panels.openId;
 
-module.exports = window["elementorV2"]["editor"];
+//#endregion
+//#region packages/packages/core/editor-panels/src/store/slice.ts
+	var initialState = { openId: null };
+	var slice_default = (0, _elementor_store.__createSlice)({
+		name: "panels",
+		initialState,
+		reducers: {
+			open(state, action) {
+				state.openId = action.payload;
+			},
+			close(state, action) {
+				if (!action.payload || state.openId === action.payload) state.openId = null;
+			}
+		}
+	});
 
-/***/ }),
+//#endregion
+//#region packages/packages/core/editor-panels/src/sync.ts
+	var V2_PANEL = "panel/v2";
+	function getPortalContainer() {
+		return document.querySelector("#elementor-panel-inner");
+	}
+	function sync() {
+		(0, _elementor_editor_v1_adapters.__privateListenTo)((0, _elementor_editor_v1_adapters.windowEvent)("elementor/panel/init"), () => (0, _elementor_editor_v1_adapters.__privateRegisterRoute)(V2_PANEL));
+		(0, _elementor_editor_v1_adapters.__privateListenTo)((0, _elementor_editor_v1_adapters.routeOpenEvent)(V2_PANEL), () => {
+			getV1PanelElements().forEach((el) => {
+				el.setAttribute("hidden", "hidden");
+				el.setAttribute("inert", "true");
+			});
+		});
+		(0, _elementor_editor_v1_adapters.__privateListenTo)((0, _elementor_editor_v1_adapters.routeCloseEvent)(V2_PANEL), () => selectOpenId((0, _elementor_store.__getState)()) && (0, _elementor_store.__dispatch)(slice_default.actions.close()));
+		(0, _elementor_editor_v1_adapters.__privateListenTo)((0, _elementor_editor_v1_adapters.routeCloseEvent)(V2_PANEL), () => {
+			getV1PanelElements().forEach((el) => {
+				el.removeAttribute("hidden");
+				el.removeAttribute("inert");
+			});
+		});
+		(0, _elementor_editor_v1_adapters.__privateListenTo)((0, _elementor_editor_v1_adapters.windowEvent)("elementor/panel/init"), () => subscribe({
+			on: (state) => selectOpenId(state),
+			when: ({ prev, current }) => !!(!prev && current),
+			callback: () => (0, _elementor_editor_v1_adapters.__privateOpenRoute)(V2_PANEL)
+		}));
+		(0, _elementor_editor_v1_adapters.__privateListenTo)((0, _elementor_editor_v1_adapters.windowEvent)("elementor/panel/init"), () => subscribe({
+			on: (state) => selectOpenId(state),
+			when: ({ prev, current }) => !!(!current && prev),
+			callback: () => (0, _elementor_editor_v1_adapters.__privateIsRouteActive)("panel/v2") && (0, _elementor_editor_v1_adapters.__privateOpenRoute)(getDefaultRoute())
+		}));
+	}
+	function getV1PanelElements() {
+		const v1ElementsSelector = [
+			"#elementor-panel-header-wrapper",
+			"#elementor-panel-content-wrapper",
+			"#elementor-panel-state-loading"
+		].join(", ");
+		return document.querySelectorAll(v1ElementsSelector);
+	}
+	function getDefaultRoute() {
+		return window?.elementor?.documents?.getCurrent?.()?.config?.panel?.default_route || "panel/elements/categories";
+	}
+	function subscribe({ on, when, callback }) {
+		let prev;
+		(0, _elementor_store.__subscribe)(() => {
+			const current = on((0, _elementor_store.__getState)());
+			if (when({
+				prev,
+				current
+			})) callback({
+				prev,
+				current
+			});
+			prev = current;
+		});
+	}
 
-/***/ "@elementor/editor-v1-adapters":
-/*!***************************************************!*\
-  !*** external ["elementorV2","editorV1Adapters"] ***!
-  \***************************************************/
-/***/ (function(module) {
+//#endregion
+//#region packages/packages/core/editor-panels/src/components/internal/portal.tsx
+	function Portal(props) {
+		const [container, setContainer] = (0, react.useState)(() => getPortalContainer());
+		(0, react.useEffect)(() => {
+			if (container) return;
+			const resolveContainer = () => {
+				const portalContainer = getPortalContainer();
+				if (portalContainer) setContainer(portalContainer);
+			};
+			window.addEventListener("elementor/panel/init", resolveContainer);
+			resolveContainer();
+			return () => {
+				window.removeEventListener("elementor/panel/init", resolveContainer);
+			};
+		}, [container]);
+		if (!container) return null;
+		return /* @__PURE__ */ react.createElement(_elementor_ui.Portal, {
+			container,
+			...props
+		});
+	}
 
-module.exports = window["elementorV2"]["editorV1Adapters"];
+//#endregion
+//#region packages/packages/core/editor-panels/src/components/internal/panels.tsx
+	function Panels() {
+		const injections = usePanelsInjections();
+		const openId = (0, _elementor_store.__useSelector)(selectOpenId);
+		const persistentInjections = injections.filter((injection) => injection.keepMounted);
+		const openInjection = injections.find((injection) => openId === injection.id);
+		if (!persistentInjections.length && !openInjection) return null;
+		return /* @__PURE__ */ react.createElement(Portal, null, persistentInjections.map(({ id, component: Component }) => /* @__PURE__ */ react.createElement("div", {
+			key: id,
+			style: { display: openId === id ? "contents" : "none" }
+		}, /* @__PURE__ */ react.createElement(Component, null))), openInjection && !openInjection.keepMounted && /* @__PURE__ */ react.createElement(openInjection.component, null));
+	}
 
-/***/ }),
+//#endregion
+//#region packages/packages/core/editor-panels/src/init.ts
+	function init() {
+		sync();
+		(0, _elementor_store.__registerSlice)(slice_default);
+		(0, _elementor_editor.injectIntoTop)({
+			id: "panels",
+			component: Panels
+		});
+	}
 
-/***/ "@elementor/locations":
-/*!********************************************!*\
-  !*** external ["elementorV2","locations"] ***!
-  \********************************************/
-/***/ (function(module) {
+//#endregion
+//#region packages/packages/core/editor-panels/src/api.ts
+	function createPanel({ id, component, onOpen, onClose, allowedEditModes, blockOnKitRoutes, isOpenPreviousElement = false, keepMounted = false }) {
+		const usePanelStatus = createUseStatus(id, {
+			allowedEditModes,
+			blockOnKitRoutes
+		});
+		const usePanelActions = createUseActions(id, usePanelStatus, {
+			onOpen,
+			onClose
+		}, isOpenPreviousElement);
+		return {
+			panel: {
+				id,
+				component,
+				keepMounted
+			},
+			usePanelStatus,
+			usePanelActions
+		};
+	}
+	function registerPanel({ id, component, keepMounted }) {
+		injectIntoPanels({
+			id,
+			component,
+			keepMounted
+		});
+	}
+	function createUseStatus(id, options = {}) {
+		return () => {
+			const openPanelId = (0, _elementor_store.__useSelector)(selectOpenId);
+			const v1PanelStatus = (0, _elementor_editor_v1_adapters.__privateUseRouteStatus)(V2_PANEL, options);
+			return {
+				isOpen: openPanelId === id && v1PanelStatus.isActive,
+				isBlocked: v1PanelStatus.isBlocked
+			};
+		};
+	}
+	function createUseActions(id, useStatus, options = {}, isOpenPreviousElement) {
+		let stateSnapshot = null;
+		let previousSelectedElement = null;
+		return () => {
+			const dispatch = (0, _elementor_store.__useDispatch)();
+			const { isBlocked } = useStatus();
+			return {
+				open: async () => {
+					if (isBlocked) return;
+					if (isOpenPreviousElement) previousSelectedElement = window.elementor?.selection?.getElements?.()[0]?.model.get("id") ?? null;
+					dispatch(slice_default.actions.open(id));
+					stateSnapshot = options.onOpen?.() ?? null;
+				},
+				close: async () => {
+					if (isBlocked) return;
+					dispatch(slice_default.actions.close(id));
+					await options.onClose?.(stateSnapshot);
+					if (previousSelectedElement) {
+						try {
+							const container = window.elementor?.getContainer?.(previousSelectedElement);
+							(0, _elementor_editor_v1_adapters.__privateRunCommand)("document/elements/select", { container });
+						} catch {}
+						previousSelectedElement = null;
+					}
+				}
+			};
+		};
+	}
 
-module.exports = window["elementorV2"]["locations"];
+//#endregion
+//#region packages/packages/core/editor-panels/src/components/external/panel.tsx
+	function Panel({ children, sx, ...props }) {
+		return /* @__PURE__ */ react.createElement(_elementor_ui.Drawer, {
+			open: true,
+			variant: "persistent",
+			anchor: "left",
+			PaperProps: { sx: {
+				position: "relative",
+				width: "100%",
+				bgcolor: "background.default",
+				border: "none"
+			} },
+			sx: {
+				height: "100%",
+				...sx
+			},
+			...props
+		}, children);
+	}
 
-/***/ }),
+//#endregion
+//#region packages/packages/core/editor-panels/src/components/external/panel-header.tsx
+	var Header = (0, _elementor_ui.styled)(_elementor_ui.Box)(({ theme }) => ({
+		height: theme?.spacing(6) || "48px",
+		display: "flex",
+		alignItems: "center",
+		justifyContent: "center",
+		gap: theme?.spacing(.5) || "4px"
+	}));
+	function PanelHeader({ children, ...props }) {
+		return /* @__PURE__ */ react.createElement(react.Fragment, null, /* @__PURE__ */ react.createElement(Header, {
+			component: "header",
+			...props
+		}, children));
+	}
 
-/***/ "@elementor/store":
-/*!****************************************!*\
-  !*** external ["elementorV2","store"] ***!
-  \****************************************/
-/***/ (function(module) {
+//#endregion
+//#region packages/packages/core/editor-panels/src/components/external/panel-header-title.tsx
+	var Typography = (0, _elementor_ui.styled)(_elementor_ui.Typography)(({ theme, variant = "body1" }) => {
+		if (variant === "inherit") return {};
+		return { "&.MuiTypography-root": { ...theme.typography[variant] } };
+	});
+	var PanelHeaderTitle = (0, react.forwardRef)(({ children, ...props }, ref) => {
+		return /* @__PURE__ */ react.createElement(Typography, {
+			ref,
+			component: "h2",
+			variant: "subtitle1",
+			...props
+		}, children);
+	});
 
-module.exports = window["elementorV2"]["store"];
+//#endregion
+//#region packages/packages/core/editor-panels/src/components/external/panel-body.tsx
+	function PanelBody({ children, sx, ...props }) {
+		return /* @__PURE__ */ react.createElement(_elementor_ui.Box, {
+			component: "main",
+			sx: {
+				overflowY: "auto",
+				height: "100%",
+				...sx
+			},
+			...props
+		}, children);
+	}
 
-/***/ }),
+//#endregion
+//#region packages/packages/core/editor-panels/src/components/external/panel-footer.tsx
+	function PanelFooter({ children, sx, ...props }) {
+		return /* @__PURE__ */ react.createElement(react.Fragment, null, /* @__PURE__ */ react.createElement(_elementor_ui.Divider, null), /* @__PURE__ */ react.createElement(_elementor_ui.Box, {
+			component: "footer",
+			sx: {
+				display: "flex",
+				position: "sticky",
+				bottom: 0,
+				px: 2,
+				py: 1.5
+			},
+			...props
+		}, children));
+	}
 
-/***/ "@elementor/ui":
-/*!*************************************!*\
-  !*** external ["elementorV2","ui"] ***!
-  \*************************************/
-/***/ (function(module) {
+//#endregion
+//#region packages/packages/core/editor-panels/src/index.ts
+	var src_exports = /* @__PURE__ */ __exportAll({
+		Panel: () => Panel,
+		PanelBody: () => PanelBody,
+		PanelFooter: () => PanelFooter,
+		PanelHeader: () => PanelHeader,
+		PanelHeaderTitle: () => PanelHeaderTitle,
+		__createPanel: () => createPanel,
+		__registerPanel: () => registerPanel,
+		createPanel: () => createPanel,
+		init: () => init,
+		registerPanel: () => registerPanel
+	});
 
-module.exports = window["elementorV2"]["ui"];
+//#endregion
+//#region \0elementor-package-library-entry
+	(window.elementorV2 = window.elementorV2 || {}).editorPanels = src_exports;
 
-/***/ })
-
-/******/ 	});
-/************************************************************************/
-/******/ 	// The module cache
-/******/ 	var __webpack_module_cache__ = {};
-/******/ 	
-/******/ 	// The require function
-/******/ 	function __webpack_require__(moduleId) {
-/******/ 		// Check if module is in cache
-/******/ 		var cachedModule = __webpack_module_cache__[moduleId];
-/******/ 		if (cachedModule !== undefined) {
-/******/ 			return cachedModule.exports;
-/******/ 		}
-/******/ 		// Create a new module (and put it into the cache)
-/******/ 		var module = __webpack_module_cache__[moduleId] = {
-/******/ 			// no module.id needed
-/******/ 			// no module.loaded needed
-/******/ 			exports: {}
-/******/ 		};
-/******/ 	
-/******/ 		// Execute the module function
-/******/ 		__webpack_modules__[moduleId](module, module.exports, __webpack_require__);
-/******/ 	
-/******/ 		// Return the exports of the module
-/******/ 		return module.exports;
-/******/ 	}
-/******/ 	
-/************************************************************************/
-/******/ 	/* webpack/runtime/define property getters */
-/******/ 	!function() {
-/******/ 		// define getter functions for harmony exports
-/******/ 		__webpack_require__.d = function(exports, definition) {
-/******/ 			for(var key in definition) {
-/******/ 				if(__webpack_require__.o(definition, key) && !__webpack_require__.o(exports, key)) {
-/******/ 					Object.defineProperty(exports, key, { enumerable: true, get: definition[key] });
-/******/ 				}
-/******/ 			}
-/******/ 		};
-/******/ 	}();
-/******/ 	
-/******/ 	/* webpack/runtime/hasOwnProperty shorthand */
-/******/ 	!function() {
-/******/ 		__webpack_require__.o = function(obj, prop) { return Object.prototype.hasOwnProperty.call(obj, prop); }
-/******/ 	}();
-/******/ 	
-/******/ 	/* webpack/runtime/make namespace object */
-/******/ 	!function() {
-/******/ 		// define __esModule on exports
-/******/ 		__webpack_require__.r = function(exports) {
-/******/ 			if(typeof Symbol !== 'undefined' && Symbol.toStringTag) {
-/******/ 				Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
-/******/ 			}
-/******/ 			Object.defineProperty(exports, '__esModule', { value: true });
-/******/ 		};
-/******/ 	}();
-/******/ 	
-/************************************************************************/
-var __webpack_exports__ = {};
-// This entry need to be wrapped in an IIFE because it need to be isolated against other modules in the chunk.
-!function() {
-/*!**************************************************************!*\
-  !*** ./node_modules/@elementor/editor-panels/dist/index.mjs ***!
-  \**************************************************************/
-__webpack_require__.r(__webpack_exports__);
-/* harmony export */ __webpack_require__.d(__webpack_exports__, {
-/* harmony export */   Panel: function() { return /* binding */ Panel; },
-/* harmony export */   PanelBody: function() { return /* binding */ PanelBody; },
-/* harmony export */   PanelHeader: function() { return /* binding */ PanelHeader; },
-/* harmony export */   PanelHeaderTitle: function() { return /* binding */ PanelHeaderTitle; },
-/* harmony export */   __createPanel: function() { return /* binding */ createPanel; },
-/* harmony export */   __registerPanel: function() { return /* binding */ registerPanel; }
-/* harmony export */ });
-/* harmony import */ var _elementor_editor__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! @elementor/editor */ "@elementor/editor");
-/* harmony import */ var _elementor_store__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! @elementor/store */ "@elementor/store");
-/* harmony import */ var react__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! react */ "react");
-/* harmony import */ var _elementor_locations__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! @elementor/locations */ "@elementor/locations");
-/* harmony import */ var _elementor_ui__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! @elementor/ui */ "@elementor/ui");
-/* harmony import */ var _elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! @elementor/editor-v1-adapters */ "@elementor/editor-v1-adapters");
-// src/init.ts
-
-
-
-// src/components/internal/panels.tsx
-
-
-// src/hooks/use-open-panel-injection.ts
-
-
-// src/location.ts
-
-var {
-  inject: injectIntoPanels,
-  useInjections: usePanelsInjections
-} = (0,_elementor_locations__WEBPACK_IMPORTED_MODULE_3__.createLocation)();
-
-// src/store/selectors.ts
-var selectOpenId = (state) => state.panels.openId;
-
-// src/store/slice.ts
-
-var initialState = {
-  openId: null
-};
-var slice_default = (0,_elementor_store__WEBPACK_IMPORTED_MODULE_1__.__createSlice)({
-  name: "panels",
-  initialState,
-  reducers: {
-    open(state, action) {
-      state.openId = action.payload;
-    },
-    close(state, action) {
-      if (!action.payload || state.openId === action.payload) {
-        state.openId = null;
-      }
-    }
-  }
-});
-
-// src/hooks/use-open-panel-injection.ts
-
-function useOpenPanelInjection() {
-  const injections = usePanelsInjections();
-  const openId = (0,_elementor_store__WEBPACK_IMPORTED_MODULE_1__.__useSelector)(selectOpenId);
-  return (0,react__WEBPACK_IMPORTED_MODULE_2__.useMemo)(
-    () => injections.find((injection) => openId === injection.id),
-    [injections, openId]
-  );
-}
-
-// src/components/internal/portal.tsx
-
-
-
-
-// src/sync.ts
-
-
-var V2_PANEL = "panel/v2";
-function getPortalContainer() {
-  return document.querySelector("#elementor-panel-inner");
-}
-function useV1PanelStatus() {
-  return (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_5__.__privateUseRouteStatus)(V2_PANEL, {
-    blockOnKitRoutes: true,
-    blockOnPreviewMode: true
-  });
-}
-function sync() {
-  (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_5__.__privateListenTo)(
-    (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_5__.windowEvent)("elementor/panel/init"),
-    () => (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_5__.__privateRegisterRoute)(V2_PANEL)
-  );
-  (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_5__.__privateListenTo)(
-    (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_5__.routeOpenEvent)(V2_PANEL),
-    () => {
-      getV1PanelElements().forEach((el) => {
-        el.setAttribute("hidden", "hidden");
-        el.setAttribute("aria-hidden", "true");
-      });
-    }
-  );
-  (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_5__.__privateListenTo)(
-    (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_5__.routeCloseEvent)(V2_PANEL),
-    () => selectOpenId((0,_elementor_store__WEBPACK_IMPORTED_MODULE_1__.__getState)()) && (0,_elementor_store__WEBPACK_IMPORTED_MODULE_1__.__dispatch)(slice_default.actions.close())
-  );
-  (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_5__.__privateListenTo)(
-    (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_5__.routeCloseEvent)(V2_PANEL),
-    () => {
-      getV1PanelElements().forEach((el) => {
-        el.removeAttribute("hidden");
-        el.removeAttribute("aria-hidden");
-      });
-    }
-  );
-  (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_5__.__privateListenTo)(
-    (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_5__.windowEvent)("elementor/panel/init"),
-    () => subscribe({
-      on: (state) => selectOpenId(state),
-      when: ({ prev, current }) => !!(!prev && current),
-      // is panel opened
-      callback: () => (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_5__.__privateOpenRoute)(V2_PANEL)
-    })
-  );
-  (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_5__.__privateListenTo)(
-    (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_5__.windowEvent)("elementor/panel/init"),
-    () => subscribe({
-      on: (state) => selectOpenId(state),
-      when: ({ prev, current }) => !!(!current && prev),
-      // is panel closed
-      callback: () => (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_5__.__privateIsRouteActive)(V2_PANEL) && (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_5__.__privateOpenRoute)(getDefaultRoute())
-    })
-  );
-}
-function getV1PanelElements() {
-  const v1ElementsSelector = [
-    "#elementor-panel-header-wrapper",
-    "#elementor-panel-content-wrapper",
-    "#elementor-panel-state-loading",
-    "#elementor-panel-footer"
-  ].join(", ");
-  return document.querySelectorAll(v1ElementsSelector);
-}
-function getDefaultRoute() {
-  const defaultRoute = window?.elementor?.documents?.getCurrent?.()?.config?.panel?.default_route;
-  return defaultRoute || "panel/elements/categories";
-}
-function subscribe({
-  on,
-  when,
-  callback
-}) {
-  let prev;
-  (0,_elementor_store__WEBPACK_IMPORTED_MODULE_1__.__subscribe)(() => {
-    const current = on((0,_elementor_store__WEBPACK_IMPORTED_MODULE_1__.__getState)());
-    if (when({ prev, current })) {
-      callback({ prev, current });
-    }
-    prev = current;
-  });
-}
-
-// src/components/internal/portal.tsx
-function Portal(props) {
-  const containerRef = (0,react__WEBPACK_IMPORTED_MODULE_2__.useRef)(getPortalContainer);
-  if (!containerRef.current) {
-    return null;
-  }
-  return /* @__PURE__ */ react__WEBPACK_IMPORTED_MODULE_2__.createElement(_elementor_ui__WEBPACK_IMPORTED_MODULE_4__.Portal, { container: containerRef.current, ...props });
-}
-
-// src/components/internal/panels.tsx
-function Panels() {
-  const openPanel = useOpenPanelInjection();
-  const Component = openPanel?.component ?? null;
-  if (!Component) {
-    return null;
-  }
-  return /* @__PURE__ */ react__WEBPACK_IMPORTED_MODULE_2__.createElement(Portal, null, /* @__PURE__ */ react__WEBPACK_IMPORTED_MODULE_2__.createElement(Component, null));
-}
-
-// src/init.ts
-function init() {
-  sync();
-  (0,_elementor_store__WEBPACK_IMPORTED_MODULE_1__.__registerSlice)(slice_default);
-  (0,_elementor_editor__WEBPACK_IMPORTED_MODULE_0__.injectIntoTop)({ id: "panels", component: Panels });
-}
-
-// src/api.ts
-
-function createPanel({ id, component }) {
-  const usePanelStatus = createUseStatus(id);
-  const usePanelActions = createUseActions(id, usePanelStatus);
-  return {
-    panel: {
-      id,
-      component
-    },
-    usePanelStatus,
-    usePanelActions
-  };
-}
-function registerPanel({ id, component }) {
-  injectIntoPanels({
-    id,
-    component
-  });
-}
-function createUseStatus(id) {
-  return () => {
-    const openPanelId = (0,_elementor_store__WEBPACK_IMPORTED_MODULE_1__.__useSelector)(selectOpenId);
-    const v1PanelStatus = useV1PanelStatus();
-    return {
-      isOpen: openPanelId === id && v1PanelStatus.isActive,
-      isBlocked: v1PanelStatus.isBlocked
-    };
-  };
-}
-function createUseActions(id, useStatus) {
-  return () => {
-    const dispatch = (0,_elementor_store__WEBPACK_IMPORTED_MODULE_1__.__useDispatch)();
-    const { isBlocked } = useStatus();
-    return {
-      open: async () => {
-        if (isBlocked) {
-          return;
-        }
-        dispatch(slice_default.actions.open(id));
-      },
-      close: async () => {
-        if (isBlocked) {
-          return;
-        }
-        dispatch(slice_default.actions.close(id));
-      }
-    };
-  };
-}
-
-// src/components/external/panel.tsx
-
-
-function Panel({ children, sx, ...props }) {
-  return /* @__PURE__ */ react__WEBPACK_IMPORTED_MODULE_2__.createElement(
-    _elementor_ui__WEBPACK_IMPORTED_MODULE_4__.Drawer,
-    {
-      open: true,
-      variant: "persistent",
-      anchor: "left",
-      PaperProps: {
-        sx: {
-          position: "relative",
-          width: "100%",
-          bgcolor: "background.default",
-          border: "none"
-        }
-      },
-      sx: { height: "100%", ...sx },
-      ...props
-    },
-    children
-  );
-}
-
-// src/components/external/panel-header.tsx
-
-
-var Header = (0,_elementor_ui__WEBPACK_IMPORTED_MODULE_4__.styled)(_elementor_ui__WEBPACK_IMPORTED_MODULE_4__.Box)(({ theme }) => ({
-  height: theme?.spacing(6) || "48px",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center"
-}));
-function PanelHeader({ children, ...props }) {
-  return /* @__PURE__ */ react__WEBPACK_IMPORTED_MODULE_2__.createElement(react__WEBPACK_IMPORTED_MODULE_2__.Fragment, null, /* @__PURE__ */ react__WEBPACK_IMPORTED_MODULE_2__.createElement(Header, { component: "header", ...props }, children), /* @__PURE__ */ react__WEBPACK_IMPORTED_MODULE_2__.createElement(_elementor_ui__WEBPACK_IMPORTED_MODULE_4__.Divider, null));
-}
-
-// src/components/external/panel-header-title.tsx
-
-
-function PanelHeaderTitle({ children, ...props }) {
-  return /* @__PURE__ */ react__WEBPACK_IMPORTED_MODULE_2__.createElement(
-    _elementor_ui__WEBPACK_IMPORTED_MODULE_4__.Typography,
-    {
-      component: "h2",
-      variant: "h6",
-      ...props
-    },
-    children
-  );
-}
-
-// src/components/external/panel-body.tsx
-
-
-function PanelBody({ children, sx, ...props }) {
-  return /* @__PURE__ */ react__WEBPACK_IMPORTED_MODULE_2__.createElement(
-    _elementor_ui__WEBPACK_IMPORTED_MODULE_4__.Box,
-    {
-      component: "main",
-      sx: {
-        overflowY: "auto",
-        height: "100%",
-        ...sx
-      },
-      ...props
-    },
-    children
-  );
-}
-
-// src/index.ts
-init();
-
-//# sourceMappingURL=index.mjs.map
-}();
-(window.elementorV2 = window.elementorV2 || {}).editorPanels = __webpack_exports__;
-/******/ })()
-;
+//#endregion
+})(elementorV2.editor, elementorV2.store, React, elementorV2.locations, elementorV2.ui, elementorV2.editorV1Adapters);
+window.elementorV2.editorPanels?.init?.();
+//# sourceMappingURL=editor-panels.js.map

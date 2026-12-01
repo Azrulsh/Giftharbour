@@ -1,404 +1,389 @@
-/******/ (function() { // webpackBootstrap
-/******/ 	"use strict";
-/******/ 	var __webpack_modules__ = ({
+(function(_elementor_editor, _elementor_store, react, _wordpress_i18n, _elementor_editor_v1_adapters, _elementor_utils) {
 
-/***/ "react":
-/*!**************************!*\
-  !*** external ["React"] ***!
-  \**************************/
-/***/ (function(module) {
+//#region \0rolldown/runtime.js
+	var __defProp = Object.defineProperty;
+	var __name = (target, value) => __defProp(target, "name", {
+		value,
+		configurable: true
+	});
+	var __exportAll = (all, no_symbols) => {
+		let target = {};
+		for (var name in all) {
+			__defProp(target, name, {
+				get: all[name],
+				enumerable: true
+			});
+		}
+		if (!no_symbols) {
+			__defProp(target, Symbol.toStringTag, { value: "Module" });
+		}
+		return target;
+	};
 
-module.exports = window["React"];
+//#endregion
 
-/***/ }),
+//#region packages/packages/core/editor-documents/src/store/selectors.ts
+	var selectEntities = (state) => state.documents.entities;
+	var selectActiveId = (state) => state.documents.activeId;
+	var selectHostId = (state) => state.documents.hostId;
+	var selectActiveDocument = (0, _elementor_store.__createSelector)(selectEntities, selectActiveId, (entities, activeId) => activeId && entities[activeId] ? entities[activeId] : null);
+	var selectHostDocument = (0, _elementor_store.__createSelector)(selectEntities, selectHostId, (entities, hostId) => hostId && entities[hostId] ? entities[hostId] : null);
 
-/***/ "@elementor/editor-v1-adapters":
-/*!***************************************************!*\
-  !*** external ["elementorV2","editorV1Adapters"] ***!
-  \***************************************************/
-/***/ (function(module) {
+//#endregion
+//#region packages/packages/core/editor-documents/src/hooks/use-active-document.ts
+	function useActiveDocument() {
+		return (0, _elementor_store.__useSelector)(selectActiveDocument);
+	}
 
-module.exports = window["elementorV2"]["editorV1Adapters"];
+//#endregion
+//#region packages/packages/core/editor-documents/src/hooks/use-host-document.ts
+	function useHostDocument() {
+		return (0, _elementor_store.__useSelector)(selectHostDocument);
+	}
 
-/***/ }),
+//#endregion
+//#region packages/packages/core/editor-documents/src/hooks/use-sync-document-title.ts
+	function useSyncDocumentTitle() {
+		const activeDocument = useActiveDocument();
+		const hostDocument = useHostDocument();
+		const document = activeDocument && activeDocument.type.value !== "kit" ? activeDocument : hostDocument;
+		(0, react.useEffect)(() => {
+			if (document?.title === void 0) return;
+			const title = (0, _wordpress_i18n.__)("Edit \"%s\" with Elementor", "elementor").replace("%s", document.title);
+			window.document.title = title;
+		}, [document?.title]);
+	}
 
-/***/ "@elementor/store":
-/*!****************************************!*\
-  !*** external ["elementorV2","store"] ***!
-  \****************************************/
-/***/ (function(module) {
+//#endregion
+//#region packages/packages/core/editor-documents/src/components/logic-hooks.tsx
+	function LogicHooks() {
+		useSyncDocumentTitle();
+		return null;
+	}
 
-module.exports = window["elementorV2"]["store"];
+//#endregion
+//#region packages/packages/core/editor-documents/src/store/index.ts
+	var initialState = {
+		entities: {},
+		activeId: null,
+		hostId: null
+	};
+	function hasActiveEntity(state) {
+		return !!(state.activeId && state.entities[state.activeId]);
+	}
+	var slice = (0, _elementor_store.__createSlice)({
+		name: "documents",
+		initialState,
+		reducers: {
+			init(state, { payload }) {
+				state.entities = payload.entities;
+				state.hostId = payload.hostId;
+				state.activeId = payload.activeId;
+			},
+			activateDocument(state, action) {
+				state.entities[action.payload.id] = action.payload;
+				state.activeId = action.payload.id;
+			},
+			setAsHost(state, action) {
+				state.hostId = action.payload;
+			},
+			updateActiveDocument(state, action) {
+				if (hasActiveEntity(state)) state.entities[state.activeId] = {
+					...state.entities[state.activeId],
+					...action.payload
+				};
+			},
+			startSaving(state) {
+				if (hasActiveEntity(state)) state.entities[state.activeId].isSaving = true;
+			},
+			endSaving(state, action) {
+				if (hasActiveEntity(state)) state.entities[state.activeId] = {
+					...action.payload,
+					isSaving: false
+				};
+			},
+			startSavingDraft: (state) => {
+				if (hasActiveEntity(state)) state.entities[state.activeId].isSavingDraft = true;
+			},
+			endSavingDraft(state, action) {
+				if (hasActiveEntity(state)) state.entities[state.activeId] = {
+					...action.payload,
+					isSavingDraft: false
+				};
+			},
+			markAsDirty(state) {
+				if (hasActiveEntity(state)) state.entities[state.activeId].isDirty = true;
+			},
+			markAsPristine(state) {
+				if (hasActiveEntity(state)) state.entities[state.activeId].isDirty = false;
+			}
+		}
+	});
 
-/***/ })
+//#endregion
+//#region packages/packages/core/editor-documents/src/store/get-current-document.ts
+	function getCurrentDocument() {
+		return selectActiveDocument((0, _elementor_store.__getState)());
+	}
 
-/******/ 	});
-/************************************************************************/
-/******/ 	// The module cache
-/******/ 	var __webpack_module_cache__ = {};
-/******/ 	
-/******/ 	// The require function
-/******/ 	function __webpack_require__(moduleId) {
-/******/ 		// Check if module is in cache
-/******/ 		var cachedModule = __webpack_module_cache__[moduleId];
-/******/ 		if (cachedModule !== undefined) {
-/******/ 			return cachedModule.exports;
-/******/ 		}
-/******/ 		// Create a new module (and put it into the cache)
-/******/ 		var module = __webpack_module_cache__[moduleId] = {
-/******/ 			// no module.id needed
-/******/ 			// no module.loaded needed
-/******/ 			exports: {}
-/******/ 		};
-/******/ 	
-/******/ 		// Execute the module function
-/******/ 		__webpack_modules__[moduleId](module, module.exports, __webpack_require__);
-/******/ 	
-/******/ 		// Return the exports of the module
-/******/ 		return module.exports;
-/******/ 	}
-/******/ 	
-/************************************************************************/
-/******/ 	/* webpack/runtime/define property getters */
-/******/ 	!function() {
-/******/ 		// define getter functions for harmony exports
-/******/ 		__webpack_require__.d = function(exports, definition) {
-/******/ 			for(var key in definition) {
-/******/ 				if(__webpack_require__.o(definition, key) && !__webpack_require__.o(exports, key)) {
-/******/ 					Object.defineProperty(exports, key, { enumerable: true, get: definition[key] });
-/******/ 				}
-/******/ 			}
-/******/ 		};
-/******/ 	}();
-/******/ 	
-/******/ 	/* webpack/runtime/hasOwnProperty shorthand */
-/******/ 	!function() {
-/******/ 		__webpack_require__.o = function(obj, prop) { return Object.prototype.hasOwnProperty.call(obj, prop); }
-/******/ 	}();
-/******/ 	
-/******/ 	/* webpack/runtime/make namespace object */
-/******/ 	!function() {
-/******/ 		// define __esModule on exports
-/******/ 		__webpack_require__.r = function(exports) {
-/******/ 			if(typeof Symbol !== 'undefined' && Symbol.toStringTag) {
-/******/ 				Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
-/******/ 			}
-/******/ 			Object.defineProperty(exports, '__esModule', { value: true });
-/******/ 		};
-/******/ 	}();
-/******/ 	
-/************************************************************************/
-var __webpack_exports__ = {};
-// This entry need to be wrapped in an IIFE because it need to be isolated against other modules in the chunk.
-!function() {
-/*!*****************************************************************!*\
-  !*** ./node_modules/@elementor/editor-documents/dist/index.mjs ***!
-  \*****************************************************************/
-__webpack_require__.r(__webpack_exports__);
-/* harmony export */ __webpack_require__.d(__webpack_exports__, {
-/* harmony export */   __useActiveDocument: function() { return /* binding */ useActiveDocument; },
-/* harmony export */   __useActiveDocumentActions: function() { return /* binding */ useActiveDocumentActions; },
-/* harmony export */   __useHostDocument: function() { return /* binding */ useHostDocument; },
-/* harmony export */   __useNavigateToDocument: function() { return /* binding */ useNavigateToDocument; }
-/* harmony export */ });
-/* harmony import */ var _elementor_store__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! @elementor/store */ "@elementor/store");
-/* harmony import */ var _elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! @elementor/editor-v1-adapters */ "@elementor/editor-v1-adapters");
-/* harmony import */ var react__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! react */ "react");
-// src/store/index.ts
+//#endregion
+//#region packages/packages/core/editor-documents/src/sync/utils.ts
+	function getV1DocumentsManager() {
+		const documentsManager = window.elementor?.documents;
+		if (!documentsManager) throw new Error("Elementor Editor V1 documents manager not found");
+		return documentsManager;
+	}
+	function getV1DocumentsExitTo(documentData) {
+		switch (window.elementor?.getPreferences?.("exit_to") || "this_post") {
+			case "dashboard": return documentData.config.urls.main_dashboard;
+			case "all_posts": return documentData.config.urls.all_post_type;
+			default: return documentData.config.urls.exit_to_dashboard;
+		}
+	}
+	function getV1DocumentShowCopyAndShare(documentData) {
+		return documentData?.config?.panel?.show_copy_and_share ?? false;
+	}
+	function getV1DocumentPermalink(documentData) {
+		return documentData.config.urls.permalink ?? "";
+	}
+	function getV1DocumentWpPreview(documentData) {
+		return documentData.config.urls.wp_preview ?? "";
+	}
+	function normalizeV1Document(documentData) {
+		const isUnpublishedRevision = documentData.config.revisions.current_id !== documentData.id;
+		const exitToUrl = getV1DocumentsExitTo(documentData);
+		return {
+			id: documentData.id,
+			title: documentData.container.settings.get("post_title"),
+			type: {
+				value: documentData.config.type,
+				label: documentData.config.panel.title
+			},
+			status: {
+				value: documentData.config.status.value,
+				label: documentData.config.status.label
+			},
+			links: {
+				permalink: getV1DocumentPermalink(documentData),
+				wpPreview: getV1DocumentWpPreview(documentData),
+				platformEdit: exitToUrl
+			},
+			isDirty: documentData.editor.isChanged || isUnpublishedRevision,
+			isSaving: documentData.editor.isSaving,
+			isSavingDraft: false,
+			permissions: {
+				allowAddingWidgets: documentData.config.panel?.allow_adding_widgets ?? true,
+				showCopyAndShare: getV1DocumentShowCopyAndShare(documentData)
+			},
+			userCan: { publish: documentData.config.user.can_publish }
+		};
+	}
+	function setDocumentModifiedStatus(status) {
+		(0, _elementor_editor_v1_adapters.__privateRunCommandSync)("document/save/set-is-modified", { status }, { internal: true });
+	}
+	function getV1CurrentDocument() {
+		return window.elementor?.documents?.getCurrent();
+	}
+	function isDocumentDirty(document) {
+		const isDraft = document.status.value === "draft";
+		const hasAutosave = document.revisions?.current_id !== document.id;
+		return isDraft || hasAutosave;
+	}
+	function invalidateDocumentData(documentId) {
+		getV1DocumentsManager().invalidateCache(documentId);
+	}
+	function reloadCurrentDocument() {
+		const currentDocument = getCurrentDocument();
+		if (!currentDocument?.id) return Promise.resolve();
+		getV1DocumentsManager().invalidateCache();
+		return (0, _elementor_editor_v1_adapters.__privateRunCommand)("editor/documents/switch", {
+			id: currentDocument.id,
+			shouldScroll: false,
+			shouldNavigateToDefaultRoute: false
+		});
+	}
+	function switchToDocument(documentId, options) {
+		return (0, _elementor_editor_v1_adapters.__privateRunCommand)("editor/documents/switch", {
+			id: documentId,
+			...options
+		});
+	}
 
-var initialState = {
-  entities: {},
-  activeId: null,
-  hostId: null
-};
-function hasActiveEntity(state) {
-  return !!(state.activeId && state.entities[state.activeId]);
-}
-var slice = (0,_elementor_store__WEBPACK_IMPORTED_MODULE_0__.__createSlice)({
-  name: "documents",
-  initialState,
-  reducers: {
-    init(state, { payload }) {
-      state.entities = payload.entities;
-      state.hostId = payload.hostId;
-      state.activeId = payload.activeId;
-    },
-    activateDocument(state, action) {
-      state.entities[action.payload.id] = action.payload;
-      state.activeId = action.payload.id;
-    },
-    setAsHost(state, action) {
-      state.hostId = action.payload;
-    },
-    updateActiveDocument(state, action) {
-      if (hasActiveEntity(state)) {
-        state.entities[state.activeId] = {
-          ...state.entities[state.activeId],
-          ...action.payload
-        };
-      }
-    },
-    startSaving(state) {
-      if (hasActiveEntity(state)) {
-        state.entities[state.activeId].isSaving = true;
-      }
-    },
-    endSaving(state, action) {
-      if (hasActiveEntity(state)) {
-        state.entities[state.activeId] = {
-          ...action.payload,
-          isSaving: false
-        };
-      }
-    },
-    startSavingDraft: (state) => {
-      if (hasActiveEntity(state)) {
-        state.entities[state.activeId].isSavingDraft = true;
-      }
-    },
-    endSavingDraft(state, action) {
-      if (hasActiveEntity(state)) {
-        state.entities[state.activeId] = {
-          ...action.payload,
-          isSavingDraft: false
-        };
-      }
-    },
-    markAsDirty(state) {
-      if (hasActiveEntity(state)) {
-        state.entities[state.activeId].isDirty = true;
-      }
-    },
-    markAsPristine(state) {
-      if (hasActiveEntity(state)) {
-        state.entities[state.activeId].isDirty = false;
-      }
-    }
-  }
-});
+//#endregion
+//#region packages/packages/core/editor-documents/src/sync/sync-store.ts
+	function syncStore() {
+		syncInitialization();
+		syncActiveDocument();
+		syncOnDocumentSave();
+		syncOnTitleChange();
+		syncOnDocumentChange();
+		syncOnExitToChange();
+	}
+	function syncInitialization() {
+		const { init } = slice.actions;
+		(0, _elementor_editor_v1_adapters.__privateListenTo)((0, _elementor_editor_v1_adapters.v1ReadyEvent)(), () => {
+			const documentsManager = getV1DocumentsManager();
+			const entities = Object.entries(documentsManager.documents).reduce((acc, [id, document]) => {
+				acc[id] = normalizeV1Document(document);
+				return acc;
+			}, {});
+			(0, _elementor_store.__dispatch)(init({
+				entities,
+				hostId: documentsManager.getInitialId(),
+				activeId: documentsManager.getCurrentId()
+			}));
+		});
+	}
+	function syncActiveDocument() {
+		const { activateDocument, setAsHost } = slice.actions;
+		(0, _elementor_editor_v1_adapters.__privateListenTo)((0, _elementor_editor_v1_adapters.commandEndEvent)("editor/documents/open"), () => {
+			const documentsManager = getV1DocumentsManager();
+			const currentDocument = normalizeV1Document(documentsManager.getCurrent());
+			(0, _elementor_store.__dispatch)(activateDocument(currentDocument));
+			if (documentsManager.getInitialId() === currentDocument.id) (0, _elementor_store.__dispatch)(setAsHost(currentDocument.id));
+		});
+	}
+	function syncOnDocumentSave() {
+		const { startSaving, endSaving, startSavingDraft, endSavingDraft } = slice.actions;
+		const isDraft = (e) => {
+			return e.args?.status === "autosave";
+		};
+		(0, _elementor_editor_v1_adapters.__privateListenTo)((0, _elementor_editor_v1_adapters.commandStartEvent)("document/save/save"), (e) => {
+			if (isDraft(e)) {
+				(0, _elementor_store.__dispatch)(startSavingDraft());
+				return;
+			}
+			(0, _elementor_store.__dispatch)(startSaving());
+		});
+		(0, _elementor_editor_v1_adapters.__privateListenTo)((0, _elementor_editor_v1_adapters.commandEndEvent)("document/save/save"), (e) => {
+			const activeDocument = normalizeV1Document(getV1DocumentsManager().getCurrent());
+			if (isDraft(e)) (0, _elementor_store.__dispatch)(endSavingDraft(activeDocument));
+			else (0, _elementor_store.__dispatch)(endSaving(activeDocument));
+		});
+	}
+	function syncOnTitleChange() {
+		const { updateActiveDocument } = slice.actions;
+		const updateTitle = (0, _elementor_utils.debounce)((e) => {
+			if (!("post_title" in e.args?.settings)) return;
+			const newTitle = getV1DocumentsManager().getCurrent().container.settings.get("post_title");
+			(0, _elementor_store.__dispatch)(updateActiveDocument({ title: newTitle }));
+		}, 400);
+		(0, _elementor_editor_v1_adapters.__privateListenTo)((0, _elementor_editor_v1_adapters.commandEndEvent)("document/elements/settings"), updateTitle);
+	}
+	function syncOnExitToChange() {
+		const { updateActiveDocument } = slice.actions;
+		const updateExitTo = (0, _elementor_utils.debounce)((e) => {
+			if (!("exit_to" in e.args?.settings)) return;
+			const currentDocument = getV1DocumentsManager().getCurrent();
+			const newExitTo = getV1DocumentsExitTo(currentDocument);
+			const permalink = getV1DocumentPermalink(currentDocument);
+			const wpPreview = getV1DocumentWpPreview(currentDocument);
+			(0, _elementor_store.__dispatch)(updateActiveDocument({ links: {
+				platformEdit: newExitTo,
+				permalink,
+				wpPreview
+			} }));
+		}, 400);
+		(0, _elementor_editor_v1_adapters.__privateListenTo)((0, _elementor_editor_v1_adapters.commandEndEvent)("document/elements/settings"), updateExitTo);
+	}
+	function syncOnDocumentChange() {
+		const { markAsDirty, markAsPristine } = slice.actions;
+		(0, _elementor_editor_v1_adapters.__privateListenTo)((0, _elementor_editor_v1_adapters.commandEndEvent)("document/save/set-is-modified"), () => {
+			if (selectActiveDocument((0, _elementor_store.__getState)())?.isSaving) return;
+			if (getV1DocumentsManager().getCurrent().editor.isChanged) {
+				(0, _elementor_store.__dispatch)(markAsDirty());
+				return;
+			}
+			(0, _elementor_store.__dispatch)(markAsPristine());
+		});
+	}
 
-// src/sync/sync-store.ts
+//#endregion
+//#region packages/packages/core/editor-documents/src/init.ts
+	function init() {
+		initStore();
+		(0, _elementor_editor.injectIntoLogic)({
+			id: "documents-hooks",
+			component: LogicHooks
+		});
+	}
+	function initStore() {
+		(0, _elementor_store.__registerSlice)(slice);
+		syncStore();
+	}
 
+//#endregion
+//#region packages/packages/core/editor-documents/src/hooks/use-active-document-actions.ts
+	function useActiveDocumentActions() {
+		const permalink = useActiveDocument()?.links?.permalink ?? "";
+		return {
+			save: (0, react.useCallback)(() => (0, _elementor_editor_v1_adapters.__privateRunCommand)("document/save/default"), []),
+			saveDraft: (0, react.useCallback)(() => (0, _elementor_editor_v1_adapters.__privateRunCommand)("document/save/draft"), []),
+			saveTemplate: (0, react.useCallback)(() => (0, _elementor_editor_v1_adapters.__privateOpenRoute)("library/save-template"), []),
+			copyAndShare: (0, react.useCallback)(() => {
+				navigator.clipboard.writeText(permalink);
+			}, [permalink])
+		};
+	}
 
-// src/sync/utils.ts
-function getV1DocumentsManager() {
-  const documentsManager = window.elementor?.documents;
-  if (!documentsManager) {
-    throw new Error("Elementor Editor V1 documents manager not found");
-  }
-  return documentsManager;
-}
-function normalizeV1Document(documentData) {
-  const isUnpublishedRevision = documentData.config.revisions.current_id !== documentData.id;
-  return {
-    id: documentData.id,
-    title: documentData.container.settings.get("post_title"),
-    type: {
-      value: documentData.config.type,
-      label: documentData.config.panel.title
-    },
-    status: {
-      value: documentData.config.status.value,
-      label: documentData.config.status.label
-    },
-    links: {
-      platformEdit: documentData.config.urls.exit_to_dashboard
-    },
-    isDirty: documentData.editor.isChanged || isUnpublishedRevision,
-    isSaving: documentData.editor.isSaving,
-    isSavingDraft: false,
-    userCan: {
-      publish: documentData.config.user.can_publish
-    }
-  };
-}
+//#endregion
+//#region packages/packages/core/editor-documents/src/hooks/utils.ts
+	var getUpdateUrl = (id) => {
+		const url = new URL(window.location.href);
+		url.searchParams.set("post", id.toString());
+		url.searchParams.delete("active-document");
+		return url;
+	};
 
-// src/sync/sync-store.ts
+//#endregion
+//#region packages/packages/core/editor-documents/src/hooks/use-navigate-to-document.ts
+	function useNavigateToDocument() {
+		return (0, react.useCallback)(async (id) => {
+			const url = getUpdateUrl(id);
+			await switchToDocument(id, { setAsInitial: true });
+			history.replaceState({}, "", url);
+		}, []);
+	}
 
-function syncStore() {
-  syncInitialization();
-  syncActiveDocument();
-  syncOnDocumentSave();
-  syncOnTitleChange();
-  syncOnDocumentChange();
-}
-function syncInitialization() {
-  const { init: init2 } = slice.actions;
-  (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_1__.__privateListenTo)(
-    (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_1__.v1ReadyEvent)(),
-    () => {
-      const documentsManager = getV1DocumentsManager();
-      const entities = Object.entries(documentsManager.documents).reduce((acc, [id, document]) => {
-        acc[id] = normalizeV1Document(document);
-        return acc;
-      }, {});
-      (0,_elementor_store__WEBPACK_IMPORTED_MODULE_0__.__dispatch)(init2({
-        entities,
-        hostId: documentsManager.getInitialId(),
-        activeId: documentsManager.getCurrentId()
-      }));
-    }
-  );
-}
-function syncActiveDocument() {
-  const { activateDocument, setAsHost } = slice.actions;
-  (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_1__.__privateListenTo)(
-    (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_1__.commandEndEvent)("editor/documents/open"),
-    () => {
-      const documentsManager = getV1DocumentsManager();
-      const currentDocument = normalizeV1Document(documentsManager.getCurrent());
-      (0,_elementor_store__WEBPACK_IMPORTED_MODULE_0__.__dispatch)(activateDocument(currentDocument));
-      if (documentsManager.getInitialId() === currentDocument.id) {
-        (0,_elementor_store__WEBPACK_IMPORTED_MODULE_0__.__dispatch)(setAsHost(currentDocument.id));
-      }
-    }
-  );
-}
-function syncOnDocumentSave() {
-  const { startSaving, endSaving, startSavingDraft, endSavingDraft } = slice.actions;
-  const isDraft = (e) => {
-    const event = e;
-    return event.args?.status === "autosave";
-  };
-  (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_1__.__privateListenTo)(
-    (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_1__.commandStartEvent)("document/save/save"),
-    (e) => {
-      if (isDraft(e)) {
-        (0,_elementor_store__WEBPACK_IMPORTED_MODULE_0__.__dispatch)(startSavingDraft());
-        return;
-      }
-      (0,_elementor_store__WEBPACK_IMPORTED_MODULE_0__.__dispatch)(startSaving());
-    }
-  );
-  (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_1__.__privateListenTo)(
-    (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_1__.commandEndEvent)("document/save/save"),
-    (e) => {
-      const activeDocument = normalizeV1Document(
-        getV1DocumentsManager().getCurrent()
-      );
-      if (isDraft(e)) {
-        (0,_elementor_store__WEBPACK_IMPORTED_MODULE_0__.__dispatch)(endSavingDraft(activeDocument));
-      } else {
-        (0,_elementor_store__WEBPACK_IMPORTED_MODULE_0__.__dispatch)(endSaving(activeDocument));
-      }
-    }
-  );
-}
-function syncOnTitleChange() {
-  const { updateActiveDocument } = slice.actions;
-  const updateTitle = debounce((e) => {
-    const event = e;
-    if (!("post_title" in event.args?.settings)) {
-      return;
-    }
-    const currentDocument = getV1DocumentsManager().getCurrent();
-    const newTitle = currentDocument.container.settings.get("post_title");
-    (0,_elementor_store__WEBPACK_IMPORTED_MODULE_0__.__dispatch)(updateActiveDocument({ title: newTitle }));
-  }, 400);
-  (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_1__.__privateListenTo)(
-    (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_1__.commandEndEvent)("document/elements/settings"),
-    updateTitle
-  );
-}
-function syncOnDocumentChange() {
-  const { markAsDirty, markAsPristine } = slice.actions;
-  (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_1__.__privateListenTo)(
-    (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_1__.commandEndEvent)("document/save/set-is-modified"),
-    () => {
-      const currentDocument = getV1DocumentsManager().getCurrent();
-      if (currentDocument.editor.isChanged) {
-        (0,_elementor_store__WEBPACK_IMPORTED_MODULE_0__.__dispatch)(markAsDirty());
-        return;
-      }
-      (0,_elementor_store__WEBPACK_IMPORTED_MODULE_0__.__dispatch)(markAsPristine());
-    }
-  );
-}
-function debounce(fn, timeout) {
-  let timer;
-  return (...args) => {
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      fn(...args);
-    }, timeout);
-  };
-}
+//#endregion
+//#region packages/packages/core/editor-documents/src/hooks/use-open-document-in-new-tab.ts
+	function useOpenDocumentInNewTab() {
+		return (0, react.useCallback)((id) => {
+			const url = getUpdateUrl(id);
+			window.open(url.href);
+		}, []);
+	}
 
-// src/init.ts
+//#endregion
+//#region packages/packages/core/editor-documents/src/consts.ts
+	var COMPONENT_DOCUMENT_TYPE = "elementor_component";
 
-function init() {
-  initStore();
-}
-function initStore() {
-  (0,_elementor_store__WEBPACK_IMPORTED_MODULE_0__.__registerSlice)(slice);
-  syncStore();
-}
+//#endregion
+//#region packages/packages/core/editor-documents/src/index.ts
+	var src_exports = /* @__PURE__ */ __exportAll({
+		COMPONENT_DOCUMENT_TYPE: () => COMPONENT_DOCUMENT_TYPE,
+		__useActiveDocument: () => useActiveDocument,
+		__useActiveDocumentActions: () => useActiveDocumentActions,
+		__useHostDocument: () => useHostDocument,
+		__useNavigateToDocument: () => useNavigateToDocument,
+		__useOpenDocumentInNewTab: () => useOpenDocumentInNewTab,
+		getCurrentDocument: () => getCurrentDocument,
+		getV1CurrentDocument: () => getV1CurrentDocument,
+		getV1DocumentsManager: () => getV1DocumentsManager,
+		init: () => init,
+		invalidateDocumentData: () => invalidateDocumentData,
+		isDocumentDirty: () => isDocumentDirty,
+		reloadCurrentDocument: () => reloadCurrentDocument,
+		setDocumentModifiedStatus: () => setDocumentModifiedStatus,
+		slice: () => slice,
+		switchToDocument: () => switchToDocument
+	});
 
-// src/hooks/use-active-document.ts
+//#endregion
+//#region \0elementor-package-library-entry
+	(window.elementorV2 = window.elementorV2 || {}).editorDocuments = src_exports;
 
-
-// src/store/selectors.ts
-
-var selectEntities = (state) => state.documents.entities;
-var selectActiveId = (state) => state.documents.activeId;
-var selectHostId = (state) => state.documents.hostId;
-var selectActiveDocument = (0,_elementor_store__WEBPACK_IMPORTED_MODULE_0__.__createSelector)(
-  selectEntities,
-  selectActiveId,
-  (entities, activeId) => activeId && entities[activeId] ? entities[activeId] : null
-);
-var selectHostDocument = (0,_elementor_store__WEBPACK_IMPORTED_MODULE_0__.__createSelector)(
-  selectEntities,
-  selectHostId,
-  (entities, hostId) => hostId && entities[hostId] ? entities[hostId] : null
-);
-
-// src/hooks/use-active-document.ts
-function useActiveDocument() {
-  return (0,_elementor_store__WEBPACK_IMPORTED_MODULE_0__.__useSelector)(selectActiveDocument);
-}
-
-// src/hooks/use-active-document-actions.ts
-
-
-function useActiveDocumentActions() {
-  const save = (0,react__WEBPACK_IMPORTED_MODULE_2__.useCallback)(() => (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_1__.__privateRunCommand)("document/save/default"), []);
-  const saveDraft = (0,react__WEBPACK_IMPORTED_MODULE_2__.useCallback)(() => (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_1__.__privateRunCommand)("document/save/draft"), []);
-  const saveTemplate = (0,react__WEBPACK_IMPORTED_MODULE_2__.useCallback)(() => (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_1__.__privateOpenRoute)("library/save-template"), []);
-  return {
-    save,
-    saveDraft,
-    saveTemplate
-  };
-}
-
-// src/hooks/use-host-document.ts
-
-function useHostDocument() {
-  return (0,_elementor_store__WEBPACK_IMPORTED_MODULE_0__.__useSelector)(selectHostDocument);
-}
-
-// src/hooks/use-navigate-to-document.ts
-
-
-function useNavigateToDocument() {
-  return (0,react__WEBPACK_IMPORTED_MODULE_2__.useCallback)(async (id) => {
-    await (0,_elementor_editor_v1_adapters__WEBPACK_IMPORTED_MODULE_1__.__privateRunCommand)("editor/documents/switch", {
-      id,
-      setAsInitial: true
-    });
-    const url = new URL(window.location.href);
-    url.searchParams.set("post", id.toString());
-    url.searchParams.delete("active-document");
-    history.replaceState({}, "", url);
-  }, []);
-}
-
-// src/index.ts
-init();
-
-//# sourceMappingURL=index.mjs.map
-}();
-(window.elementorV2 = window.elementorV2 || {}).editorDocuments = __webpack_exports__;
-/******/ })()
-;
+//#endregion
+})(elementorV2.editor, elementorV2.store, React, wp.i18n, elementorV2.editorV1Adapters, elementorV2.utils);
+window.elementorV2.editorDocuments?.init?.();
+//# sourceMappingURL=editor-documents.js.map

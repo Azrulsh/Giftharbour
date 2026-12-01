@@ -13,6 +13,10 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 abstract class Widget_Nested_Base extends Widget_Base {
 
+	public function render_markdown(): string {
+		return \Elementor\Element_Base::render_markdown();
+	}
+
 	/**
 	 * Get default children elements structure.
 	 *
@@ -42,6 +46,7 @@ abstract class Widget_Nested_Base extends Widget_Base {
 	 * @return string
 	 */
 	protected function get_default_children_title() {
+		/* translators: %d: Item index. */
 		return esc_html__( 'Item #%d', 'elementor' );
 	}
 
@@ -52,6 +57,14 @@ abstract class Widget_Nested_Base extends Widget_Base {
 	 */
 	protected function get_default_children_placeholder_selector() {
 		return '';
+	}
+
+	protected function get_default_children_container_placeholder_selector() {
+		return '';
+	}
+
+	protected function is_dynamic_content(): bool {
+		return false;
 	}
 
 	/**
@@ -74,6 +87,7 @@ abstract class Widget_Nested_Base extends Widget_Base {
 				'elements' => $this->get_default_children_elements(),
 				'elements_title' => $this->get_default_children_title(),
 				'elements_placeholder_selector' => $this->get_default_children_placeholder_selector(),
+				'child_container_placeholder_selector' => $this->get_default_children_container_placeholder_selector(),
 				'repeater_title_setting' => $this->get_default_repeater_title_setting_key(),
 			],
 			'support_nesting' => true,
@@ -116,6 +130,19 @@ abstract class Widget_Nested_Base extends Widget_Base {
 
 		if ( ! empty( $children[ $index ] ) ) {
 			$children[ $index ]->print_element();
+		}
+	}
+
+	protected function content_template_single_repeater_item() {}
+
+	public function print_template() {
+		parent::print_template();
+		if ( $this->get_initial_config()['support_improved_repeaters'] ?? false ) {
+			?>
+			<script type="text/html" id="tmpl-elementor-<?php echo esc_attr( $this->get_name() ); ?>-content-single">
+				<?php $this->content_template_single_repeater_item(); ?>
+			</script>
+			<?php
 		}
 	}
 }

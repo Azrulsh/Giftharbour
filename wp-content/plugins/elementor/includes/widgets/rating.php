@@ -30,6 +30,18 @@ class Widget_Rating extends Widget_Base {
 		return [ 'star', 'rating', 'review', 'score', 'scale' ];
 	}
 
+	protected function is_dynamic_content(): bool {
+		return false;
+	}
+
+	public function get_style_depends(): array {
+		return [ 'widget-rating' ];
+	}
+
+	public function has_widget_inner_wrapper(): bool {
+		return ! Plugin::$instance->experiments->is_feature_active( 'e_optimized_markup' );
+	}
+
 	/**
 	 * @return void
 	 */
@@ -47,19 +59,20 @@ class Widget_Rating extends Widget_Base {
 			[
 				'label' => esc_html__( 'Size', 'elementor' ),
 				'type' => Controls_Manager::SLIDER,
+				'size_units' => [ 'px', 'em', 'rem', 'vw', 'custom' ],
 				'range' => [
+					'px' => [
+						'max' => 100,
+					],
 					'em' => [
 						'min' => 0,
 						'max' => 10,
-						'step' => 0.1,
 					],
 					'rem' => [
 						'min' => 0,
 						'max' => 10,
-						'step' => 0.1,
 					],
 				],
-				'size_units' => [ 'px', 'em', 'rem', 'vw', 'custom' ],
 				'selectors' => [
 					'{{WRAPPER}}' => '--e-rating-icon-font-size: {{SIZE}}{{UNIT}}',
 				],
@@ -71,19 +84,20 @@ class Widget_Rating extends Widget_Base {
 			[
 				'label' => esc_html__( 'Spacing', 'elementor' ),
 				'type' => Controls_Manager::SLIDER,
+				'size_units' => [ 'px', 'em', 'rem', 'vw', 'custom' ],
 				'range' => [
+					'px' => [
+						'max' => 100,
+					],
 					'em' => [
 						'min' => 0,
 						'max' => 10,
-						'step' => 0.1,
 					],
 					'rem' => [
 						'min' => 0,
 						'max' => 10,
-						'step' => 0.1,
 					],
 				],
-				'size_units' => [ 'px', 'em', 'rem', 'vw', 'custom' ],
 				'selectors' => [
 					'{{WRAPPER}}' => '--e-rating-gap: {{SIZE}}{{UNIT}}',
 				],
@@ -138,9 +152,8 @@ class Widget_Rating extends Widget_Base {
 						'max' => 10,
 					],
 				],
-				'step' => 1,
 				'default' => [
-					'size' => '5',
+					'size' => 5,
 				],
 			]
 		);
@@ -292,7 +305,9 @@ class Widget_Rating extends Widget_Base {
 			'itemprop' => 'ratingValue',
 			'content' => $this->get_rating_value(),
 			'role' => 'img',
-			'aria-label' => sprintf( esc_html__( 'Rated %1$s out of %2$s', 'elementor' ),
+			'aria-label' => sprintf(
+				/* translators: 1: Rating value, 2: Rating scale. */
+				esc_html__( 'Rated %1$s out of %2$s', 'elementor' ),
 				$this->get_rating_value(),
 				$this->get_rating_scale()
 			),
@@ -306,5 +321,15 @@ class Widget_Rating extends Widget_Base {
 			</div>
 		</div>
 		<?php
+	}
+
+	public function render_markdown(): string {
+		$settings = $this->get_settings_for_display();
+		$value = $settings['rating_value'] ?? '';
+		$scale = $settings['rating_scale']['size'] ?? ( $settings['rating_scale'] ?? '5' );
+		if ( empty( $value ) ) {
+			return '';
+		}
+		return $value . '/' . $scale;
 	}
 }

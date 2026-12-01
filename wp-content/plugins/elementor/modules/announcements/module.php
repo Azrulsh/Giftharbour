@@ -42,10 +42,14 @@ class Module extends BaseApp {
 		wp_enqueue_script(
 			'announcements-app',
 			$this->get_js_assets_url( 'announcements-app' ),
-			[],
+			[
+				'wp-i18n',
+			],
 			ELEMENTOR_VERSION,
 			true
 		);
+
+		wp_set_script_translations( 'announcements-app', 'elementor' );
 
 		$this->print_config( 'announcements-app' );
 	}
@@ -61,7 +65,7 @@ class Module extends BaseApp {
 
 		foreach ( $active_announcements as $announcement ) {
 			$additional_settings[] = $announcement->get_prepared_data();
-			//@TODO - replace with ajax request from the front after actually triggered
+			// @TODO - replace with ajax request from the front after actually triggered
 			$announcement->after_triggered();
 		}
 
@@ -88,38 +92,7 @@ class Module extends BaseApp {
 	 * @return array[]
 	 */
 	private function get_raw_announcements(): array {
-		$raw_announcements = [
-			[
-				'title' => 'Unlock the Power of Elementor AI',
-				'description' => '<p>Design professional websites with natively integrated AI tools.</p>
-				<ul>
-					<li>Let AI write or edit your text, adjust its length and tone of voice. Also generate custom code that seamlessly integrates into your website.</li>
-					<li>Create one-of-a kind images, add, or erase content in existing images or expand them beyond their original size and aspect ratio.</li>
-					<li>Access and repurpose previously-generated prompts with Elementor’s AI History Panel to streamline your workflow and ensure consistency.</li>
-				</ul>',
-				'media' => [
-					'type' => 'image',
-					'src' => ELEMENTOR_ASSETS_URL . 'images/announcement.png?' . ELEMENTOR_VERSION,
-				],
-				'cta' => [
-					[
-						'label' => 'Continue',
-						'variant' => 'primary',
-						'target' => '_blank',
-					],
-					[
-						'label' => 'Learn More',
-						'target' => '_blank',
-						'url' => 'https://go.elementor.com/whats-new-popup-learn-elementor-ai/',
-					],
-				],
-				'triggers' => [
-					[
-						'action' => 'aiStared',
-					],
-				],
-			],
-		];
+		$raw_announcements = [];
 
 		// DO NOT USE THIS FILTER
 		return apply_filters( 'elementor/announcements/raw_announcements', $raw_announcements );

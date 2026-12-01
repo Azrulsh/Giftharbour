@@ -1,9 +1,7 @@
 <?php
 namespace Elementor\Modules\Apps;
 
-use Elementor\Core\Admin\Menu\Admin_Menu_Manager;
 use Elementor\Core\Base\Module as BaseModule;
-use Elementor\Settings;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
@@ -20,21 +18,9 @@ class Module extends BaseModule {
 	public function __construct() {
 		parent::__construct();
 
-		Admin_Pointer::add_hooks();
-
-		add_action( 'elementor/admin/menu/register', function( Admin_Menu_Manager $admin_menu ) {
-			$admin_menu->register( static::PAGE_ID, new Admin_Menu_Apps() );
-		}, 115 );
-
-		add_action( 'elementor/admin/menu/after_register', function ( Admin_Menu_Manager $admin_menu, array $hooks ) {
-			if ( ! empty( $hooks[ static::PAGE_ID ] ) ) {
-				add_action( "admin_print_scripts-{$hooks[ static::PAGE_ID ]}", [ $this, 'enqueue_assets' ] );
-			}
-		}, 10, 2 );
-
 		add_filter( 'elementor/finder/categories', function( array $categories ) {
 			$categories['site']['items']['apps'] = [
-				'title' => esc_html__( 'Apps', 'elementor' ),
+				'title' => esc_html__( 'Add-ons', 'elementor' ),
 				'url' => admin_url( 'admin.php?page=' . static::PAGE_ID ),
 				'icon' => 'apps',
 				'keywords' => [ 'apps', 'addon', 'plugin', 'extension', 'integration' ],

@@ -3,22 +3,27 @@ namespace Elementor\Core\Admin;
 
 use Elementor\Api;
 use Elementor\Beta_Testers;
-use Elementor\Core\Admin\Menu\Main as MainMenu;
-use Elementor\App\Modules\Onboarding\Module as Onboarding_Module;
+use Elementor\App\Modules\Onboarding\Onboarding_Entry;
 use Elementor\Core\Base\App;
-use Elementor\Core\Upgrade\Manager as Upgrade_Manager;
 use Elementor\Core\Utils\Assets_Config_Provider;
 use Elementor\Core\Utils\Collection;
+use Elementor\Includes\EditorAssetsAPI;
+use Elementor\Modules\FloatingButtons\Module as Floating_Buttons_Module;
 use Elementor\Plugin;
 use Elementor\Settings;
 use Elementor\User;
 use Elementor\Utils;
+use Elementor\Core\Utils\Hints;
+use Elementor\Core\DocumentTypes\Page;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
 }
 
 class Admin extends App {
+
+	const PLUGINS_PAGE_TRANSIENT_KEY = 'elementor_plugins_page_assets_data';
+	const URL = 'https://go.elementor.com/go-pro-wp-plugins/';
 
 	private $menus = [];
 
@@ -37,43 +42,47 @@ class Admin extends App {
 	}
 
 	/**
+	 * Check if current page is an Elementor admin page.
+	 *
+	 * @param \WP_Screen|null $current_screen Optional. Screen object to check. Defaults to current screen.
+	 *
+	 * @return bool Whether current page is an Elementor admin page.
+	 */
+	public static function is_elementor_admin_page( $current_screen = null ) {
+		if ( ! $current_screen ) {
+			$current_screen = get_current_screen();
+		}
+
+		if ( ! $current_screen ) {
+			return false;
+		}
+
+		$screen_id = $current_screen->id ?? '';
+		$post_type = $current_screen->post_type ?? '';
+
+		$is_elementor_screen = strpos( $screen_id, 'elementor' ) !== false
+			|| strpos( $screen_id, Floating_Buttons_Module::CPT_FLOATING_BUTTONS ) !== false;
+
+		$is_elementor_post_type = strpos( $post_type, 'elementor' ) !== false
+			|| strpos( $post_type, Floating_Buttons_Module::CPT_FLOATING_BUTTONS ) !== false;
+
+		return $is_elementor_screen || $is_elementor_post_type;
+	}
+
+	/**
 	 * @since 2.2.0
 	 * @access public
 	 */
 	public function maybe_redirect_to_getting_started() {
-		if ( ! get_transient( 'elementor_activation_redirect' ) ) {
+		$decision = Onboarding_Entry::decide();
+
+		if ( Onboarding_Entry::DECISION_REDIRECT !== $decision['type'] ) {
 			return;
 		}
 
-		if ( wp_doing_ajax() ) {
-			return;
-		}
+		wp_safe_redirect( Onboarding_Entry::get_url() );
 
-		delete_transient( 'elementor_activation_redirect' );
-
-		if ( is_network_admin() || isset( $_GET['activate-multi'] ) ) {
-			return;
-		}
-
-		$already_had_onboarding = get_option( Onboarding_Module::ONBOARDING_OPTION );
-
-		// Get the latest installation from Elementor's Install log in the DB.
-		$latest_install = key( Upgrade_Manager::get_installs_history() );
-
-		if ( ! empty( $latest_install ) ) {
-			$is_new_install = version_compare( $latest_install, '3.6.0-beta', '>=' );
-		} else {
-			// If `$latest_install` is not set, Elementor was never installed on this site.
-			$is_new_install = true;
-		}
-
-		if ( $already_had_onboarding || ! $is_new_install ) {
-			return;
-		}
-
-		wp_safe_redirect( admin_url( 'admin.php?page=elementor-app#onboarding' ) );
-
-		exit;
+		die;
 	}
 
 	private function register_packages() {
@@ -82,7 +91,7 @@ class Admin extends App {
 				return ELEMENTOR_ASSETS_PATH . "js/packages/{$name}/{$name}.asset.php";
 			} );
 
-		Collection::make( [ 'ui', 'icons' ] )
+		Collection::make( [ 'ui', 'icons', 'query' ] )
 			->each( function( $package ) use ( $assets_config_provider ) {
 				$suffix = Utils::is_script_debug() ? '' : '.min';
 				$config = $assets_config_provider->load( $package )->get( $package );
@@ -150,6 +159,8 @@ class Admin extends App {
 
 		wp_set_script_translations( 'elementor-admin', 'elementor' );
 
+		$this->maybe_enqueue_hints();
+
 		$this->print_config();
 	}
 
@@ -164,11 +175,9 @@ class Admin extends App {
 	 * @access public
 	 */
 	public function enqueue_styles() {
-		$direction_suffix = is_rtl() ? '-rtl' : '';
-
 		wp_register_style(
 			'elementor-admin',
-			$this->get_css_assets_url( 'admin' . $direction_suffix ),
+			$this->get_css_assets_url( 'admin' ),
 			[
 				'elementor-common',
 			],
@@ -213,8 +222,8 @@ class Admin extends App {
 			<input id="elementor-switch-mode-input" type="hidden" name="_elementor_post_mode" value="<?php echo esc_attr( $document->is_built_with_elementor() ); ?>" />
 			<button id="elementor-switch-mode-button" type="button" class="button button-primary button-hero">
 				<span class="elementor-switch-mode-on">
-					<i class="eicon-arrow-<?php echo ( is_rtl() ) ? 'right' : 'left'; ?>" aria-hidden="true"></i>
-					<?php echo esc_html__( 'Back to WordPress Editor', 'elementor' ); ?>
+					<i class="eicon-wordpress" aria-hidden="true"></i>
+					<?php echo esc_html__( 'Edit with WordPress', 'elementor' ); ?>
 				</span>
 				<span class="elementor-switch-mode-off">
 					<i class="eicon-elementor-square" aria-hidden="true"></i>
@@ -342,7 +351,17 @@ class Admin extends App {
 
 		array_unshift( $links, $settings_link );
 
-		$links['go_pro'] = sprintf( '<a href="%1$s" target="_blank" class="elementor-plugins-gopro">%2$s</a>', 'https://go.elementor.com/go-pro-wp-plugins/', esc_html__( 'Get Elementor Pro', 'elementor' ) );
+		$assets_data = self::get_plugins_page_assets_data();
+
+		if ( ! empty( $assets_data['is_active'] ) ) {
+			$go_pro_text = ! empty( $assets_data['label'] ) ? esc_html( $assets_data['label'] ) : esc_html__( 'Get Elementor Pro', 'elementor' );
+			$go_pro_url  = ! empty( $assets_data['url'] ) ? $assets_data['url'] : self::URL;
+		} else {
+			$go_pro_text = esc_html__( 'Get Elementor Pro', 'elementor' );
+			$go_pro_url  = self::URL;
+		}
+
+		$links['go_pro'] = sprintf( '<a href="%1$s" target="_blank" class="elementor-plugins-gopro">%2$s</a>', esc_url( $go_pro_url ), $go_pro_text );
 
 		return $links;
 	}
@@ -367,8 +386,8 @@ class Admin extends App {
 	public function plugin_row_meta( $plugin_meta, $plugin_file ) {
 		if ( ELEMENTOR_PLUGIN_BASE === $plugin_file ) {
 			$row_meta = [
-				'docs' => '<a href="https://go.elementor.com/docs-admin-plugins/" aria-label="' . esc_attr( esc_html__( 'View Elementor Documentation', 'elementor' ) ) . '" target="_blank">' . esc_html__( 'Docs & FAQs', 'elementor' ) . '</a>',
-				'ideo' => '<a href="https://go.elementor.com/yt-admin-plugins/" aria-label="' . esc_attr( esc_html__( 'View Elementor Video Tutorials', 'elementor' ) ) . '" target="_blank">' . esc_html__( 'Video Tutorials', 'elementor' ) . '</a>',
+				'docs' => '<a href="https://go.elementor.com/docs-admin-plugins/" aria-label="' . esc_attr__( 'View Elementor Documentation', 'elementor' ) . '" target="_blank">' . esc_html__( 'Docs & FAQs', 'elementor' ) . '</a>',
+				'ideo' => '<a href="https://go.elementor.com/yt-admin-plugins/" aria-label="' . esc_attr__( 'View Elementor Video Tutorials', 'elementor' ) . '" target="_blank">' . esc_html__( 'Video Tutorials', 'elementor' ) . '</a>',
 			];
 
 			$plugin_meta = array_merge( $plugin_meta, $row_meta );
@@ -393,11 +412,16 @@ class Admin extends App {
 	 */
 	public function admin_footer_text( $footer_text ) {
 		$current_screen = get_current_screen();
+
+		if ( $current_screen && str_ends_with( $current_screen->id, 'elementor-mcp' ) ) {
+			return $footer_text;
+		}
+
 		$is_elementor_screen = ( $current_screen && false !== strpos( $current_screen->id, 'elementor' ) );
 
 		if ( $is_elementor_screen ) {
 			$footer_text = sprintf(
-			/* translators: 1: Elementor, 2: Link to plugin review */
+				/* translators: 1: Elementor, 2: Link to plugin review */
 				__( 'Enjoyed %1$s? Please leave us a %2$s rating. We really appreciate your support!', 'elementor' ),
 				'<strong>' . esc_html__( 'Elementor', 'elementor' ) . '</strong>',
 				'<a href="https://go.elementor.com/admin-review/" target="_blank">&#9733;&#9733;&#9733;&#9733;&#9733;</a>'
@@ -444,6 +468,14 @@ class Admin extends App {
 		<div class="e-dashboard-overview e-dashboard-widget">
 			<?php
 			self::elementor_dashboard_overview_header();
+
+			/**
+			 * Elementor dashboard widget after the header section.
+			 *
+			 * @since 4.5.0
+			 */
+			do_action( 'elementor/admin/dashboard_overview_widget/after_header' );
+
 			self::elementor_dashboard_overview_recently_edited();
 			self::elementor_dashboard_overview_news_updates();
 			self::elementor_dashboard_overview_footer();
@@ -474,7 +506,7 @@ class Admin extends App {
 		<div class="e-overview__header">
 			<?php if ( $show_versions ) { ?>
 				<div class="e-overview__logo">
-					<div class="e-logo-wrapper"><i class="eicon-elementor"></i></div>
+					<div class="e-logo-wrapper"><i class="eicon-elementor-circle"></i></div>
 				</div>
 				<div class="e-overview__versions">
 					<span class="e-overview__version"><?php echo esc_html__( 'Elementor', 'elementor' ); ?> v<?php echo ELEMENTOR_VERSION; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></span>
@@ -503,7 +535,7 @@ class Admin extends App {
 	 * Fired by `elementor_dashboard_overview_widget` function.
 	 *
 	 * @param array $args
-	 * @param bool $show_heading
+	 * @param bool  $show_heading
 	 *
 	 * @return void
 	 * @since 3.12.0
@@ -525,7 +557,7 @@ class Admin extends App {
 						$date = date_i18n( _x( 'M jS', 'Dashboard Overview Widget Recently Date', 'elementor' ), get_the_modified_time( 'U' ) );
 						?>
 						<li class="e-overview__post">
-							<a href="<?php echo esc_attr( $document->get_edit_url() ); ?>" class="e-overview__post-link"><?php echo esc_html( get_the_title() ); ?>
+							<a href="<?php echo esc_url( $document->get_edit_url() ); ?>" class="e-overview__post-link"><?php echo esc_html( get_the_title() ); ?>
 								<span class="dashicons dashicons-edit"></span></a>
 							<span><?php echo $date; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>, <?php the_modified_time(); ?></span>
 						</li>
@@ -539,7 +571,7 @@ class Admin extends App {
 	 * Displays the Elementor dashboard widget - news and updates section.
 	 * Fired by `elementor_dashboard_overview_widget` function.
 	 *
-	 * @param int $limit_feed
+	 * @param int  $limit_feed
 	 * @param bool $show_heading
 	 *
 	 * @return void
@@ -586,7 +618,7 @@ class Admin extends App {
 			<ul>
 				<?php foreach ( self::static_get_dashboard_overview_widget_footer_actions() as $action_id => $action ) { ?>
 					<li class="e-overview__<?php echo esc_attr( $action_id ); ?>">
-						<a href="<?php echo esc_attr( $action['link'] ); ?>" target="_blank"><?php echo esc_html( $action['title'] ); ?>
+						<a href="<?php echo esc_url( $action['link'] ); ?>" target="_blank"><?php echo esc_html( $action['title'] ); ?>
 							<span class="screen-reader-text"><?php echo esc_html__( '(opens in a new window)', 'elementor' ); ?></span>
 							<span aria-hidden="true" class="dashicons dashicons-external"></span></a>
 					</li>
@@ -616,19 +648,15 @@ class Admin extends App {
 			],
 		];
 
-		$additions_actions = [
-			'go-pro' => [
-				'title' => esc_html__( 'Upgrade', 'elementor' ),
-				'link' => 'https://go.elementor.com/go-pro-wp-overview-widget/',
-			],
+		$additions_actions = [];
+		$additions_actions['ai'] = [
+			'title' => esc_html__( 'Build Smart with AI', 'elementor' ),
+			'link' => 'https://go.elementor.com/overview-widget-ai/',
 		];
-
-		if ( ! User::get_introduction_meta( 'ai_get_started' ) ) {
-			$additions_actions['ai'] = [
-				'title' => esc_html__( 'Build Smart with AI', 'elementor' ),
-				'link' => 'https://go.elementor.com/overview-widget-ai/',
-			];
-		}
+		$additions_actions['go-pro'] = [
+			'title' => esc_html__( 'Upgrade', 'elementor' ),
+			'link' => 'https://go.elementor.com/go-pro-wp-overview-widget/',
+		];
 
 		/**
 		 * Dashboard widget footer actions.
@@ -688,6 +716,8 @@ class Admin extends App {
 
 		$post_data = Utils::get_super_global_value( $_GET, 'post_data' ) ?? [];
 
+		$post_data = $this->filter_post_data( $post_data );
+
 		/**
 		 * Create new post meta data.
 		 *
@@ -697,11 +727,7 @@ class Admin extends App {
 		 *
 		 * @param array $meta Post meta data.
 		 */
-		$meta = [];
-
-		if ( isset( $_GET['meta'] ) && is_array( $_GET['meta'] ) ) {
-			$meta = array_map( 'sanitize_text_field', wp_unslash( $_GET['meta'] ) );
-		}
+		$meta = $this->get_new_post_meta_from_request();
 
 		$meta = apply_filters( 'elementor/admin/create_new_post/meta', $meta );
 
@@ -713,9 +739,143 @@ class Admin extends App {
 			wp_die( $document ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 		}
 
-		wp_redirect( $document->get_edit_url() );
+		wp_safe_redirect( $document->get_edit_url() );
 
 		die;
+	}
+
+	public function admin_action_site_settings_redirect() {
+		check_admin_referer( 'elementor_action_site_settings_redirect' );
+
+		if ( ! current_user_can( 'edit_theme_options' ) ) {
+			wp_die( esc_html__( 'You do not have sufficient permissions to access this page.', 'elementor' ) );
+		}
+
+		$active_tab = filter_input( INPUT_GET, 'active-tab', FILTER_SANITIZE_ENCODED );
+
+		$site_settings_url_config = Page::get_site_settings_url_config( $active_tab );
+
+		if ( empty( $site_settings_url_config['url'] ) ) {
+			wp_die( esc_html__( 'Unable to create or access Site Settings page.', 'elementor' ) );
+		}
+
+		wp_safe_redirect( $site_settings_url_config['url'] );
+
+		die;
+	}
+
+	/**
+	 * Admin action edit website.
+	 *
+	 * Redirects to the homepage edit URL if it exists and is built with Elementor,
+	 * otherwise redirects to create a new page.
+	 *
+	 * Fired by `admin_action_elementor_edit_website` action.
+	 *
+	 * @since 3.x.x
+	 * @access public
+	 */
+	public function admin_action_edit_website_redirect() {
+		check_admin_referer( 'elementor_action_edit_website' );
+
+		if ( ! User::is_current_user_can_edit_post_type( 'page' ) ) {
+			wp_die( esc_html__( 'You do not have sufficient permissions to access this page.', 'elementor' ) );
+		}
+
+		$homepage_id = $this->get_homepage_id();
+		$edit_url = $this->get_edit_website_url( $homepage_id );
+
+		wp_safe_redirect( $edit_url );
+
+		die;
+	}
+
+	private function get_homepage_id(): ?int {
+		if ( get_option( 'show_on_front' ) !== 'page' ) {
+			return null;
+		}
+
+		$homepage_id = get_option( 'page_on_front' );
+
+		return $homepage_id ? (int) $homepage_id : null;
+	}
+
+	private function get_edit_website_url( ?int $homepage_id ): string {
+		if ( ! $homepage_id ) {
+			return Plugin::$instance->documents->get_create_new_post_url( 'page' );
+		}
+
+		$document = Plugin::$instance->documents->get( $homepage_id );
+
+		if ( ! $document || ! $document->is_built_with_elementor() ) {
+			return Plugin::$instance->documents->get_create_new_post_url( 'page' );
+		}
+
+		return $document->get_edit_url();
+	}
+
+	private function get_allowed_fields_for_role() {
+		$allowed_fields = [
+			'post_title',
+			'post_content',
+			'post_excerpt',
+			'post_category',
+			'post_type',
+			'tags_input',
+		];
+
+		if ( current_user_can( 'publish_posts' ) ) {
+			$allowed_fields[] = 'post_status';
+		}
+
+		if ( current_user_can( 'edit_others_posts' ) ) {
+			$allowed_fields[] = 'post_author';
+		}
+
+		return $allowed_fields;
+	}
+
+	private function filter_post_data( $post_data ) {
+		$allowed_fields = $this->get_allowed_fields_for_role();
+		return array_filter(
+			$post_data,
+			function( $key ) use ( $allowed_fields ) {
+				return in_array( $key, $allowed_fields, true );
+			},
+			ARRAY_FILTER_USE_KEY
+		);
+	}
+
+	private function get_new_post_meta_from_request(): array {
+		$request_meta = Utils::get_super_global_value( $_GET, 'meta' ) ?? [];
+
+		if ( ! is_array( $request_meta ) ) {
+			return [];
+		}
+
+		$allowed_protected_keys = apply_filters(
+			'elementor/admin/create_new_post/allowed_protected_meta_keys',
+			[
+				'_elementor_source',
+				Floating_Buttons_Module::FLOATING_ELEMENTS_TYPE_META_KEY,
+			]
+		);
+
+		$meta = [];
+
+		foreach ( $request_meta as $meta_key => $meta_value ) {
+			if ( ! is_string( $meta_key ) || ! is_scalar( $meta_value ) ) {
+				continue;
+			}
+
+			if ( is_protected_meta( $meta_key, 'post' ) && ! in_array( $meta_key, $allowed_protected_keys, true ) ) {
+				continue;
+			}
+
+			$meta[ $meta_key ] = sanitize_text_field( (string) $meta_value );
+		}
+
+		return $meta;
 	}
 
 	/**
@@ -726,11 +886,29 @@ class Admin extends App {
 		Plugin::$instance->common->add_template( ELEMENTOR_PATH . 'includes/admin-templates/new-template.php' );
 	}
 
+	public function add_new_floating_elements_template() {
+		Plugin::$instance->common->add_template( ELEMENTOR_PATH . 'includes/admin-templates/new-floating-elements.php' );
+	}
+
+	public function enqueue_new_floating_elements_scripts() {
+		$suffix = Utils::is_script_debug() ? '' : '.min';
+
+		wp_enqueue_script(
+			'elementor-floating-elements-modal',
+			ELEMENTOR_ASSETS_URL . 'js/floating-elements-modal' . $suffix . '.js',
+			[],
+			ELEMENTOR_VERSION,
+			true
+		);
+
+		wp_set_script_translations( 'elementor-floating-elements-modal', 'elementor' );
+	}
+
 	/**
 	 * @access public
 	 */
 	public function enqueue_new_template_scripts() {
-		$suffix = defined( 'SCRIPT_DEBUG' ) && SCRIPT_DEBUG ? '' : '.min';
+		$suffix = Utils::is_script_debug() ? '' : '.min';
 
 		wp_enqueue_script(
 			'elementor-new-template',
@@ -755,7 +933,7 @@ class Admin extends App {
 	 * @access public
 	 */
 	public function enqueue_beta_tester_scripts() {
-		$suffix = defined( 'SCRIPT_DEBUG' ) && SCRIPT_DEBUG ? '' : '.min';
+		$suffix = Utils::is_script_debug() ? '' : '.min';
 
 		wp_enqueue_script(
 			'elementor-beta-tester',
@@ -766,6 +944,20 @@ class Admin extends App {
 		);
 
 		wp_set_script_translations( 'elementor-beta-tester', 'elementor' );
+	}
+
+	public function init_floating_elements() {
+		$screens = [
+			'elementor_library_page_e-floating-buttons' => true,
+			'edit-e-floating-buttons' => true,
+		];
+
+		if ( ! isset( $screens[ get_current_screen()->id ] ) ) {
+			return;
+		}
+
+		add_action( 'admin_head', [ $this, 'add_new_floating_elements_template' ] );
+		add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_new_floating_elements_scripts' ] );
 	}
 
 	/**
@@ -801,7 +993,7 @@ class Admin extends App {
 				<div class="e-major-update-warning__message">
 					<?php
 					printf(
-					/* translators: %1$s Link open tag, %2$s: Link close tag. */
+						/* translators: %1$s Link open tag, %2$s: Link close tag. */
 						esc_html__( 'The latest update includes some substantial changes across different areas of the plugin. We highly recommend you %1$sbackup your site before upgrading%2$s, and make sure you first update in a staging environment', 'elementor' ),
 						'<a href="https://go.elementor.com/wp-dash-update-backup/">',
 						'</a>'
@@ -837,10 +1029,6 @@ class Admin extends App {
 		$this->add_component( 'feedback', new Feedback() );
 		$this->add_component( 'admin-notices', new Admin_Notices() );
 
-		if ( Plugin::$instance->experiments->is_feature_active( 'admin_menu_rearrangement' ) ) {
-			$this->register_menu();
-		}
-
 		add_action( 'admin_init', [ $this, 'maybe_redirect_to_getting_started' ] );
 
 		add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_scripts' ] );
@@ -862,13 +1050,18 @@ class Admin extends App {
 
 		// Admin Actions
 		add_action( 'admin_action_elementor_new_post', [ $this, 'admin_action_new_post' ] );
+		add_action( 'admin_action_elementor_site_settings_redirect', [ $this, 'admin_action_site_settings_redirect' ] );
+		add_action( 'admin_action_elementor_edit_website_redirect', [ $this, 'admin_action_edit_website_redirect' ] );
 
 		add_action( 'current_screen', [ $this, 'init_new_template' ] );
+		add_action( 'current_screen', [ $this, 'init_floating_elements' ] );
 		add_action( 'current_screen', [ $this, 'init_beta_tester' ] );
 
 		add_action( 'in_plugin_update_message-' . ELEMENTOR_PLUGIN_BASE, function( $plugin_data ) {
 			$this->version_update_warning( ELEMENTOR_VERSION, $plugin_data['new_version'] );
 		} );
+
+		add_action( 'elementor/ajax/register_actions', [ $this, 'register_ajax_hints' ] );
 	}
 
 	/**
@@ -886,6 +1079,8 @@ class Admin extends App {
 			'settings_url' => Settings::get_url(),
 			'user' => [
 				'introduction' => User::get_introduction_meta(),
+				'restrictions' => Plugin::$instance->role_manager->get_user_restrictions_array(),
+				'is_administrator' => current_user_can( 'manage_options' ),
 			],
 			'beta_tester' => [
 				'beta_tester_signup' => Beta_Testers::BETA_TESTER_SIGNUP,
@@ -936,7 +1131,120 @@ class Admin extends App {
 			} )->all();
 	}
 
-	private function register_menu() {
-		$this->menus['main'] = new MainMenu();
+	private function maybe_enqueue_hints() {
+		$plugin_slug = 'image-optimization';
+
+		if ( ! Hints::should_display_hint( $plugin_slug ) ) {
+			return;
+		}
+
+		wp_register_script(
+			'media-hints',
+			$this->get_js_assets_url( 'media-hints' ),
+			[],
+			ELEMENTOR_VERSION,
+			true
+		);
+
+		$one_subscription = Hints::is_plugin_connected_to_one_subscription();
+		$is_installed = Hints::is_plugin_installed( $plugin_slug );
+		$is_active = Hints::is_plugin_active( $plugin_slug );
+
+		if ( $is_active ) {
+			return;
+		}
+
+		if ( $one_subscription ) {
+			if ( ! $is_installed ) {
+				$description = esc_html__( 'Automatically optimize images to improve site speed and performance. Included with your ONE subscription.', 'elementor' );
+				$button_text = esc_html__( 'Install now', 'elementor' );
+				$button_url = Hints::get_plugin_install_url( $plugin_slug );
+			} elseif ( ! $is_active ) {
+				$description = esc_html__( 'Image Optimization is installed and included in your ONE subscription. Activate it to optimize images and improve site performance.', 'elementor' );
+				$button_text = esc_html__( 'Activate now', 'elementor' );
+				$button_url = Hints::get_plugin_activate_url( $plugin_slug );
+			}
+		} else {
+			$description = esc_html__( 'Optimize your images to enhance site performance by using Image Optimization.', 'elementor' );
+			if ( ! $is_installed ) {
+				$button_text = esc_html__( 'Install now', 'elementor' );
+				$button_url = Hints::get_plugin_install_url( $plugin_slug );
+			} elseif ( ! $is_active ) {
+				$button_text = esc_html__( 'Activate now', 'elementor' );
+				$button_url = Hints::get_plugin_activate_url( $plugin_slug );
+			}
+		}
+
+		$dismissible = 'image_optimizer_hint';
+
+		$title = esc_html__( 'Speed up your website with Image Optimization', 'elementor' );
+		$content = sprintf(
+			"<strong>%1\$s</strong><br>%2\$s <a class='e-btn-1' href='%3\$s' target='_blank'>%4\$s</a>!",
+			$title,
+			$description,
+			$button_url,
+			$button_text
+		);
+
+		wp_localize_script( 'media-hints', 'elementorAdminHints', [
+			'mediaHint' => [
+				'display' => true,
+				'type' => 'info',
+				'content' => $content,
+				'icon' => true,
+				'dismissible' => $dismissible,
+				'dismiss' => esc_attr__( 'Dismiss this notice.', 'elementor' ),
+				'button_event' => $dismissible,
+				'button_data' => base64_encode(
+					wp_json_encode( [
+						'action_url' => $button_url,
+					] ),
+				),
+			],
+		] );
+
+		wp_enqueue_script( 'media-hints' );
+	}
+
+	public function register_ajax_hints( $ajax_manager ) {
+		$ajax_manager->register_ajax_action( 'elementor_image_optimization_campaign', [ $this, 'ajax_set_image_optimization_campaign' ] );
+		$ajax_manager->register_ajax_action( 'elementor_core_ally_campaign', [ $this, 'ajax_ally_campaign' ] );
+	}
+
+	public function ajax_ally_campaign( $request ) {
+		if ( ! current_user_can( 'install_plugins' ) ) {
+			return;
+		}
+
+		$campaign_data = [
+			'campaign' => sanitize_key( $request['campaign'] ?? '' ),
+			'source' => sanitize_key( $request['source'] ?? '' ),
+			'medium' => sanitize_key( $request['medium'] ?? '' ),
+		];
+
+		set_transient( 'elementor_ea11y_campaign', $campaign_data, 30 * DAY_IN_SECONDS );
+	}
+
+	public function ajax_set_image_optimization_campaign( $request ) {
+		if ( ! current_user_can( 'install_plugins' ) ) {
+			return;
+		}
+
+		$campaign_data = [
+			'campaign' => sanitize_key( $request['campaign'] ?? '' ),
+			'source' => sanitize_key( $request['source'] ?? '' ),
+			'medium' => sanitize_key( $request['medium'] ?? '' ),
+		];
+
+		set_transient( 'elementor_image_optimization_campaign', $campaign_data, 30 * DAY_IN_SECONDS );
+	}
+
+	private static function get_plugins_page_assets_data(): array {
+		$api = new EditorAssetsAPI( [
+			EditorAssetsAPI::ASSETS_DATA_TRANSIENT_KEY => self::PLUGINS_PAGE_TRANSIENT_KEY,
+			EditorAssetsAPI::ASSETS_DATA_URL           => EditorAssetsAPI::PRODUCTION_URL . '/editor-promotions/v1/plugins-page.json',
+			EditorAssetsAPI::ASSETS_DATA_KEY           => 'plugins-page',
+		] );
+		return $api->get_assets_data();
 	}
 }
