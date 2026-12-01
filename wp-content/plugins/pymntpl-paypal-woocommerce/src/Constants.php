@@ -67,4 +67,13 @@ class Constants {
 
 	const SHIPPING_PREFERENCE = 'shipping_preference';
 
+	/**
+	 * @since 1.0.46
+	 */
+	const CAPTURE_STATUS = '_paypal_capture_status';
+
+	const PAYMENT_METHOD_TOKEN = '_payment_method_token';
+
+	const CUSTOMER_ID = '_ppcp_customer_id';
+
 }

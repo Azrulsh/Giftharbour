@@ -6,19 +6,8 @@ class CacheHandler implements CacheInterface {
 
 	private $key;
 
-	/**
-	 * @var \WC_Session
-	 */
-	private $session;
-
-	private $data = [];
-
 	public function __construct( $key ) {
-		$this->key     = $key;
-		$this->session = WC()->session;
-		if ( $this->session ) {
-			$this->data = $this->session->get( $this->key, [] );
-		}
+		$this->key = $key;
 		$this->initialize();
 	}
 
@@ -27,32 +16,61 @@ class CacheHandler implements CacheInterface {
 	}
 
 	public function set( $key, $value ) {
-		$this->data[ $key ] = $value;
-		$this->stash();
+		$data         = $this->get_data();
+		$data[ $key ] = $value;
+		$this->stash( $data );
 	}
 
 	public function get( $key ) {
-		return isset( $this->data[ $key ] ) ? $this->data[ $key ] : null;
+		$data = $this->get_data();
+
+		return isset( $data[ $key ] ) ? $data[ $key ] : null;
 	}
 
 	public function delete( $key ) {
-		unset( $this->data[ $key ] );
-		$this->stash();
+		$data = $this->get_data();
+		unset( $data[ $key ] );
+		$this->stash( $data );
 	}
 
 	public function exists( $key ) {
-		return isset( $this->data[ $key ] );
+		$data = $this->get_data();
+
+		return isset( $data[ $key ] );
 	}
 
 	public function clear_cache() {
-		unset( $this->session->{$this->key} );
-		$this->data = [];
+		$session = $this->get_session();
+		if ( $session ) {
+			unset( $session->{$this->key} );
+		}
 	}
 
-	private function stash() {
-		if ( $this->session && ! empty( $this->data ) ) {
-			$this->session->set( $this->key, $this->data );
+	/**
+	 * Reads the current data straight from WC()->session on every call rather than from a value
+	 * snapshotted in the constructor. This class is a container singleton (built once per request),
+	 * and it can be constructed before WC()->session exists - e.g. when a 3rd party plugin
+	 * instantiates a gateway during plugins_loaded, or before WooCommerce swaps in its token-based
+	 * Store API session handler for /wc/store/* requests (Checkout Block completion). A snapshot
+	 * taken then left get()/exists() reading stale (often empty) data for the rest of the request.
+	 *
+	 * @return array
+	 */
+	private function get_data() {
+		$session = $this->get_session();
+
+		return $session ? (array) $session->get( $this->key, [] ) : [];
+	}
+
+	private function stash( $data ) {
+		$session = $this->get_session();
+		if ( $session ) {
+			$session->set( $this->key, $data );
 		}
+	}
+
+	private function get_session() {
+		return WC()->session;
 	}
 
 }

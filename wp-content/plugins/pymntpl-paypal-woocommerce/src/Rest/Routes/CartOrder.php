@@ -7,6 +7,7 @@ use PaymentPlugins\PayPalSDK\OrderApplicationContext;
 use PaymentPlugins\WooCommerce\PPCP\Admin\Settings\AdvancedSettings;
 use PaymentPlugins\WooCommerce\PPCP\CheckoutValidator;
 use PaymentPlugins\WooCommerce\PPCP\Constants;
+use PaymentPlugins\WooCommerce\PPCP\Payments\PaymentGateways;
 use PaymentPlugins\WooCommerce\PPCP\Traits\CheckoutRouteTrait;
 
 /**
@@ -18,12 +19,15 @@ class CartOrder extends AbstractCart {
 
 	private $settings;
 
-	private $validator;
+	/**
+	 * @var \PaymentPlugins\WooCommerce\PPCP\CheckoutValidator
+	 */
+	private $checkout_validator;
 
-	public function __construct( AdvancedSettings $settings, ...$args ) {
+	public function __construct( AdvancedSettings $settings, CheckoutValidator $checkout_validator, ...$args ) {
 		parent::__construct( ...$args );
-		$this->settings  = $settings;
-		$this->validator = new CheckoutValidator( $this->settings );
+		$this->settings           = $settings;
+		$this->checkout_validator = $checkout_validator;
 	}
 
 	public function get_path() {
@@ -37,7 +41,8 @@ class CartOrder extends AbstractCart {
 				'callback' => [ $this, 'handle_request' ],
 				'args'     => [
 					'payment_method' => [
-						'required' => true
+						'required'          => true,
+						'validate_callback' => [ $this->validator, 'validate_payment_method' ]
 					]
 				]
 			]
@@ -52,29 +57,23 @@ class CartOrder extends AbstractCart {
 			$this->update_customer_data( WC()->customer, $request );
 
 			if ( $this->settings->is_shipping_address_disabled() ) {
-				add_action( 'wc_ppcp_get_order_from_cart', function ( Order $order ) {
-					// If the application context is allowing the address to be changed, override that.
-					if ( $order->getApplicationContext()->getShippingPreference() === OrderApplicationContext::GET_FROM_FILE ) {
-						$order->getApplicationContext()->setShippingPreference( OrderApplicationContext::SET_PROVIDED_ADDRESS );
-					}
-				} );
+				$this->factories->experienceContext->set_shipping_preference( 'SET_PROVIDED_ADDRESS' );
 			}
 		}
 		$this->populate_post_data( $request );
 		$this->calculate_totals();
 		$order = $this->get_order_from_cart( $request );
 		try {
-			if ( $this->is_checkout_initiated( $request ) ) {
-				if ( $this->is_checkout_validation_enabled( $request ) ) {
-					$this->validator->validate_checkout( $request );
-				}
-				/**
-				 * 3rd party code can use this action to perform custom validations.
-				 *
-				 * @since 1.0.31
-				 */
-				do_action( 'wc_ppcp_validate_checkout_fields', $request, $this->validator );
+			$payment_method = $this->get_payment_method_from_request( $request );
+
+			if ( ! $payment_method ) {
+				throw new \Exception( __( 'Invalid payment method provided.', 'pymntpl-paypal-woocommerce' ) );
 			}
+
+			$this->checkout_validator->run(
+				$request,
+				$this->is_checkout_initiated( $request ) && $this->is_checkout_validation_enabled( $request ) && $request->get_param( 'payment_method' ) === 'ppcp'
+			);
 
 			$result = $this->client->orders->create( $order );
 			if ( is_wp_error( $result ) ) {
@@ -86,19 +85,39 @@ class CartOrder extends AbstractCart {
 				}
 				throw new \Exception( $result->get_error_message() );
 			}
-			$this->cache->set( Constants::PAYPAL_ORDER_ID, $result->id );
-			$this->cache->set( Constants::SHIPPING_PREFERENCE, $order->getApplicationContext()->getShippingPreference() );
+			$this->cache->set( sprintf( '%s_%s', $payment_method->id, Constants::PAYPAL_ORDER_ID ), $result->id );
+			$experience_context = $order->getPaymentSource()->getExperienceContext();
+			$this->cache->set( Constants::SHIPPING_PREFERENCE, $experience_context ? $experience_context->getShippingPreference() : null );
+
+			$this->logger->info(
+				sprintf( 'PayPal order created via %s. Args: %s', __METHOD__, print_r( $result->toArray(), true ) ),
+				'payment'
+			);
+
+			/**
+			 * @param $result  PaymentPlugins\PayPalSDK\Order
+			 * @param $request \WP_REST_Request
+			 *
+			 * @since 1.0.55
+			 */
+			do_action( 'wc_ppcp_cart_order_created', $result, $request );
+
 
 			return $result->id;
 		} catch ( \Exception $e ) {
-			$this->logger->error( sprintf( 'Error creating PayPal order. Msg:%s Params: %s', $e->getMessage(), print_r( $order->toArray(), true ) ) );
+			$this->logger->error( sprintf( 'Error creating PayPal order. Msg: %s Params: %s', $e->getMessage(), print_r( $order->toArray(), true ) ) );
 			throw new \Exception( $e->getMessage(), $e->getCode() > 0 ? $e->getCode() : 400 );
 		}
 	}
 
+	/**
+	 * @param $error
+	 *
+	 * @return mixed|void|\WP_Error
+	 */
 	public function get_error_response( $error ) {
-		if ( $error instanceof \Exception && $this->validator->has_errors() ) {
-			return $this->validator->get_failure_response();
+		if ( $error instanceof \Exception && $this->checkout_validator->has_errors() ) {
+			return $this->checkout_validator->get_failure_response();
 		}
 
 		return parent::get_error_response( $error );

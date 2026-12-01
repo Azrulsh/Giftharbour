@@ -130,7 +130,6 @@ class APISettings extends AbstractSettings {
 			'webhook_url_sandbox'       => [
 				'title'             => __( 'Webhook URL', 'pymntpl-paypal-woocommerce' ),
 				'type'              => 'clipboard',
-				'default'           => \rest_url( 'wc-ppcp/v1/webhook/sandbox' ),
 				'custom_attributes' => [
 					'data-show-if' => 'environment=sandbox'
 				],
@@ -150,7 +149,7 @@ class APISettings extends AbstractSettings {
 			'webhook_url_production'    => [
 				'title'             => __( 'Webhook URL', 'pymntpl-paypal-woocommerce' ),
 				'type'              => 'clipboard',
-				'default'           => \rest_url( 'wc-ppcp/v1/webhook/production' ),
+				/*'default'           => \rest_url( 'wc-ppcp/v1/webhook/production' ),*/
 				'custom_attributes' => [
 					'data-show-if' => 'environment=production'
 				],
@@ -167,6 +166,28 @@ class APISettings extends AbstractSettings {
 				automatically, you can manually create it and enter the ID here.',
 					'pymntpl-paypal-woocommerce' )
 			],
+			'admin_mode'                => [
+				'title'       => __( 'Admin Only Mode', 'pymntpl-paypal-woocommerce' ),
+				'type'        => 'checkbox',
+				'default'     => 'no',
+				'value'       => 'yes',
+				'description' => __( 'When enabled, PayPal payment methods will only be visible to admin users with the manage_woocommerce permission. This allows admins to test PayPal on their live site without customers seeing it on the checkout page.', 'pymntpl-paypal-woocommerce' ),
+			],
+			/*'admin_gateways'            => [
+				'title'             => __( 'Admin Gateways', 'pymntpl-paypal-woocommerce' ),
+				'type'              => 'multiselect',
+				'class'             => 'wc-enhanced-select',
+				'default'           => [ 'ppcp', 'ppcp_card' ],
+				'options'           => [
+					'ppcp'      => __( 'PayPal', 'pymntpl-paypal-woocommerce' ),
+					'ppcp_card' => __( 'Credit/Debit Cards', 'pymntpl-paypal-woocommerce' )
+				],
+				'description'       => __( 'These are the payment gateways which are included in the Admin Only Mode. If a gateway is not included in this list it will be visible to customers on the frontend.', 'pymntpl-paypal-woocommerce' ),
+				'desc_tip'          => true,
+				'custom_attributes' => [
+					'data-show-if' => 'admin_mode=true'
+				],
+			],*/
 			'debug'                     => [
 				'title'       => __( 'Debug Enabled', 'pymntpl-paypal-woocommerce' ),
 				'type'        => 'checkbox',
@@ -174,6 +195,28 @@ class APISettings extends AbstractSettings {
 				'value'       => 'yes',
 				'desc_tip'    => true,
 				'description' => __( 'When enabled, valuable debugging information will be captured and stored in the WooCommerce logs.', 'pymntpl-paypal-woocommerce' )
+			],
+			'debug_payment'             => [
+				'title'             => __( 'Debug Payment Process', 'pymntpl-paypal-woocommerce' ),
+				'type'              => 'checkbox',
+				'default'           => 'no',
+				'value'             => 'yes',
+				'desc_tip'          => true,
+				'description'       => __( 'When enabled, detailed debug data for payments will be added to the log.', 'pymntpl-paypal-woocommerce' ),
+				'custom_attributes' => [
+					'data-show-if' => 'debug=true'
+				],
+			],
+			'debug_webhook'             => [
+				'title'             => __( 'Debug Webhook', 'pymntpl-paypal-woocommerce' ),
+				'type'              => 'checkbox',
+				'default'           => 'no',
+				'value'             => 'yes',
+				'desc_tip'          => true,
+				'description'       => __( 'When enabled, detailed debug data for webhooks will be added to the log.', 'pymntpl-paypal-woocommerce' ),
+				'custom_attributes' => [
+					'data-show-if' => 'debug=true'
+				],
 			]
 		];
 		$environments      = [ 'production', 'sandbox' ];
@@ -200,7 +243,7 @@ class APISettings extends AbstractSettings {
 		/**
 		 * @var WPPayPalClient $client
 		 */
-		$client  = Main::container()->get( PayPalClient::class );
+		$client  = wc_ppcp_get_container()->get( PayPalClient::class );
 		$changed = false;
 		// Wasn't connected, but now is
 		foreach ( [ 'production', 'sandbox' ] as $env ) {
@@ -212,6 +255,11 @@ class APISettings extends AbstractSettings {
 		if ( $changed ) {
 			$this->init_form_fields();
 		}
+
+		/**
+		 * @since 1.1.1
+		 */
+		do_action( 'wc_ppcp_api_settings_saved', $this );
 	}
 
 	public function get_admin_script_dependencies() {
@@ -239,6 +287,11 @@ class APISettings extends AbstractSettings {
 		if ( ! empty( $_GET['_connect'] ) && $_GET['_connect'] === 'success' ) {
 			\WC_Admin_Settings::add_message( __( 'Your PayPal account has been connected.', 'pymntpl-paypal-woocommerce' ) );
 		}
+
+		// define the webhook url here because \rest_url will cause exceptions if called in init_form_fields
+		$this->form_fields['webhook_url_sandbox']['default']    = \rest_url( 'wc-ppcp/v1/webhook/sandbox' );
+		$this->form_fields['webhook_url_production']['default'] = \rest_url( 'wc-ppcp/v1/webhook/production' );
+
 		parent::admin_options();
 	}
 
@@ -246,10 +299,18 @@ class APISettings extends AbstractSettings {
 		return $this->get_option( 'environment' );
 	}
 
+	public function is_sandbox() {
+		return $this->get_environment() === 'sandbox';
+	}
+
 	public function get_client_id( $environment = '' ) {
 		$environment = ! $environment ? $this->get_environment() : $environment;
 
 		return $this->get_option( "client_id_{$environment}" );
+	}
+
+	public function get_access_token() {
+		return $this->get_option( "access_token_{$this->get_environment()}" );
 	}
 
 	public function is_connected( $environment = null ) {
@@ -269,11 +330,29 @@ class APISettings extends AbstractSettings {
 		$this->update_option( "webhook_id_{$environment}", $id );
 	}
 
+	public function debug_webhook_enabled() {
+		return \wc_string_to_bool( $this->get_option( 'debug_webhook' ) );
+	}
+
+	public function debug_payment_enabled() {
+		return \wc_string_to_bool( $this->get_option( 'debug_payment' ) );
+	}
+
+	/**
+	 * Return true if the admin only mode is enabled.
+	 *
+	 * @since 1.1.1
+	 * @return bool
+	 */
+	public function is_admin_only_mode() {
+		return \wc_string_to_bool( $this->get_option( 'admin_mode', 'no' ) );
+	}
+
 	private function generate_connect_link( $environment ) {
 		if ( ( $url = get_transient( 'wc_ppcp_connection_url_' . $environment ) ) ) {
 			return $url;
 		}
-		$client       = Main::container()->get( PayPalClient::class );
+		$client       = wc_ppcp_get_container()->get( PayPalClient::class );
 		$sellar_nonce = Utils::random_string();
 		$tracking_id  = Utils::random_string( 32 );
 		$args         = [
@@ -299,6 +378,8 @@ class APISettings extends AbstractSettings {
 									'features'     => [
 										'PAYMENT',
 										'REFUND',
+										'VAULT',
+										'BILLING_AGREEMENT',
 										'TRACKING_SHIPMENT_READWRITE'
 									],
 									'seller_nonce' => $sellar_nonce
@@ -308,7 +389,11 @@ class APISettings extends AbstractSettings {
 					]
 				],
 				'products'                => [
-					'EXPRESS_CHECKOUT',
+					'PPCP',
+					'ADVANCED_VAULTING'
+				],
+				'capabilities'            => [
+					'PAYPAL_WALLET_VAULTING_ADVANCED'
 				],
 				'legal_consents'          => [
 					[
@@ -392,8 +477,8 @@ class APISettings extends AbstractSettings {
 		ob_start();
 		?>
         <tr valign="top">
-            <th scope="row" class="titledesc"><label
-                        for="<?php echo esc_attr( $field_key ); ?>"><?php echo wp_kses_post( $data['title'] ); ?><?php echo $this->get_tooltip_html( $data ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></label>
+            <th scope="row" class="titledesc">
+                <label for="<?php echo esc_attr( $field_key ); ?>"><?php echo wp_kses_post( $data['title'] ); ?><?php echo $this->get_tooltip_html( $data ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></label>
             </th>
             <td class="forminp">
                 <fieldset>
@@ -402,7 +487,7 @@ class APISettings extends AbstractSettings {
                     </legend>
                     <label for="<?php echo esc_attr( $field_key ); ?>">
                         <button <?php disabled( $data['disabled'], true ); ?> target="_blank" class="<?php echo esc_attr( $data['class'] ); ?> wc-ppcp__button" id="<?php echo esc_attr( $field_key ); ?>" style="<?php echo esc_attr( $data['css'] ); ?>"
-                                                                              value="<?php echo esc_attr($field_key); ?>" <?php echo $this->get_custom_attribute_html( $data ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>><?php echo wp_kses_post( $data['label'] ); ?></button>
+                                                                              value="<?php echo esc_attr( $field_key ); ?>" <?php echo $this->get_custom_attribute_html( $data ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>><?php echo wp_kses_post( $data['label'] ); ?></button>
                     </label><br/>
 					<?php echo $this->get_description_html( $data ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
                 </fieldset>

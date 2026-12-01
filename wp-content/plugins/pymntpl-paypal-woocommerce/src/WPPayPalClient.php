@@ -4,6 +4,7 @@
 namespace PaymentPlugins\WooCommerce\PPCP;
 
 
+use PaymentPlugins\PayPalSDK\AbstractObject;
 use PaymentPlugins\PayPalSDK\Exception\ApiException;
 use PaymentPlugins\PayPalSDK\Exception\BadRequestException;
 use PaymentPlugins\WooCommerce\PPCP\Admin\Settings\APISettings;
@@ -33,6 +34,10 @@ class WPPayPalClient extends \PaymentPlugins\PayPalSDK\PayPalClient {
 
 	private $partner_id = 'PaymentPlugins_PCP';
 
+	private $response_headers;
+
+	private $retry_count = 0;
+
 	/**
 	 * WPPayPalClient constructor.
 	 *
@@ -56,17 +61,39 @@ class WPPayPalClient extends \PaymentPlugins\PayPalSDK\PayPalClient {
 		return parent::__get( $name );
 	}
 
-	public function request( $method, $path, $responseClass = null, $params = null, $options = [] ) {
+	public function request( $method, $path, $response_class = null, $params = null, $options = [] ) {
 		try {
-			return parent::request( $method, $path, $responseClass, $params, $options );
+			$response          = parent::request( $method, $path, $response_class, $params, $options );
+			$this->retry_count = 0;
+			//$this->logger->info( 'Path: ' . $path . ' Method: ' . $method );
+			//$this->logger->info( print_r( $this->response_headers, true ) );
+
+			return $response;
 		} catch ( ApiException $e ) {
 			$this->logger->error( sprintf( 'API error: %s', print_r( [
 				'url'         => $this->getRequestUrl( $path ),
 				'method'      => $method,
 				'http_status' => $e->getCode(),
-				'request'     => print_r( $params, true ),
+				'request'     => print_r( $params instanceof AbstractObject ? $params->toArray() : $params, true ),
 				'error'       => $e->getData()
 			], true ) ) );
+
+			if ( $this->retry_count < 2 ) {
+				$retry_params = apply_filters( 'wc_ppcp_client_request_retry', false, $e, [
+					$method,
+					$path,
+					$response_class,
+					$params,
+					$options
+				] );
+				if ( $retry_params !== false ) {
+					$this->retry_count = $this->retry_count + 1;
+
+					return $this->request( $method, $path, $response_class, $retry_params, $options );
+				}
+			}
+
+			$this->retry_count = 0;
 
 			// return WP_Error object
 			return new \WP_Error(
@@ -166,8 +193,9 @@ class WPPayPalClient extends \PaymentPlugins\PayPalSDK\PayPalClient {
 		if ( \is_wp_error( $response ) ) {
 			throw new BadRequestException( 400, [ 'message' => $response->get_error_message() ] );
 		} else {
-			$status = \wp_remote_retrieve_response_code( $response );
-			$body   = \wp_remote_retrieve_body( $response );
+			$status                 = \wp_remote_retrieve_response_code( $response );
+			$body                   = \wp_remote_retrieve_body( $response );
+			$this->response_headers = \wp_remote_retrieve_headers( $response );
 		}
 
 		return [ $status, $body ];

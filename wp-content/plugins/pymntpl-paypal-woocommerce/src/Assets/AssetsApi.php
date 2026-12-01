@@ -51,6 +51,21 @@ class AssetsApi {
 		}
 	}
 
+	public function register_script_module( $handle, $relative_path, $deps = [] ) {
+		$file_name = str_replace( '.js', '.asset.php', $relative_path );
+		$file      = $this->config->get_path( $file_name );
+		$version   = $this->config->version();
+		if ( file_exists( $file ) ) {
+			$assets  = include $file;
+			$version = isset( $assets['version'] ) ? $assets['version'] : $version;
+			if ( isset( $assets['dependencies'] ) ) {
+				$deps = array_merge( $assets['dependencies'], $deps );
+			}
+		}
+
+		wp_register_script_module( $handle, $this->assets_url( $relative_path ), $deps, $version );
+	}
+
 	public function enqueue_script( $handle, $relative_path, $deps = [], $footer = true ) {
 		$this->add_script( 'enqueue', $handle, $relative_path, $deps, $this->config->version(), $footer );
 	}
@@ -61,6 +76,18 @@ class AssetsApi {
 
 	public function enqueue_style( $handle, $relative_path, $deps = [] ) {
 		wp_enqueue_style( $handle, $this->assets_url( $relative_path ), $deps, $this->config->version() );
+	}
+
+	/**
+	 * @param $handle
+	 * @param $relative_path
+	 * @param $deps
+	 *
+	 * @return void
+	 * @since 1.0.55
+	 */
+	public function register_style( $handle, $relative_path, $deps = [] ) {
+		wp_register_style( $handle, $this->assets_url( $relative_path ), $deps, $this->config->version() );
 	}
 
 	private function add_dependencies( $deps, $defaults ) {

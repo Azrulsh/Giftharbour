@@ -21,7 +21,13 @@ class Update {
 	private $updates = [
 		'1.0.12',
 		'1.0.13',
-		'1.0.27'
+		'1.0.27',
+		'1.1.0',
+		'1.1.9',
+		'2.0.0',
+		'2.0.1',
+		'2.0.20',
+		'2.0.30'
 	];
 
 	public function __construct( $version, $update_path ) {

@@ -1,1 +1,1 @@
-<?php return array('dependencies' => array('jquery', 'lodash', 'wc-ppcp-utils', 'wp-hooks', 'wp-polyfill'), 'version' => '2242c33159c5caafd57c');
+<?php return array('dependencies' => array('jquery', 'lodash', 'wc-ppcp-actions', 'wc-ppcp-utils'), 'version' => 'a52d97cbd90b1bf4c242');

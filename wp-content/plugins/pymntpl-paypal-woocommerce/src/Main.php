@@ -15,15 +15,23 @@ use PaymentPlugins\WooCommerce\PPCP\Admin\Settings\PayLaterMessageSettings;
 use PaymentPlugins\WooCommerce\PPCP\Admin\Settings\SettingsApi;
 use PaymentPlugins\WooCommerce\PPCP\Admin\Update;
 use PaymentPlugins\WooCommerce\PPCP\Assets\AssetDataApi;
+use PaymentPlugins\WooCommerce\PPCP\Assets\AssetDataController;
 use PaymentPlugins\WooCommerce\PPCP\Cache\CacheHandler;
-use PaymentPlugins\WooCommerce\PPCP\Cache\CacheInterface;
 use PaymentPlugins\WooCommerce\PPCP\Factories\CoreFactories;
+use PaymentPlugins\WooCommerce\PPCP\Fastlane\FastlaneController;
 use PaymentPlugins\WooCommerce\PPCP\Integrations\PluginIntegrationsRegistry;
+use PaymentPlugins\WooCommerce\PPCP\Orders\OrderAttributionController;
+use PaymentPlugins\WooCommerce\PPCP\Orders\OrderStatusController;
 use PaymentPlugins\WooCommerce\PPCP\Package\PackageController;
 use PaymentPlugins\WooCommerce\PPCP\Package\PackageRegistry;
+use PaymentPlugins\WooCommerce\PPCP\Payments\Gateways\ApplePayGateway;
+use PaymentPlugins\WooCommerce\PPCP\Payments\Gateways\CreditCardGateway;
+use PaymentPlugins\WooCommerce\PPCP\Payments\Gateways\GooglePayGateway;
 use PaymentPlugins\WooCommerce\PPCP\Payments\Gateways\PayPalGateway;
 use PaymentPlugins\WooCommerce\PPCP\Payments\PaymentGateways;
 use PaymentPlugins\WooCommerce\PPCP\Assets\AssetsApi;
+use PaymentPlugins\WooCommerce\PPCP\Products\ProductDataController;
+use PaymentPlugins\WooCommerce\PPCP\ReCaptcha\ReCaptchaController;
 use PaymentPlugins\WooCommerce\PPCP\Rest\RestController;
 use PaymentPlugins\WooCommerce\PPCP\Shortcodes\CartPayLaterMessage;
 use PaymentPlugins\WooCommerce\PPCP\Shortcodes\CartPaymentButtons;
@@ -72,30 +80,37 @@ class Main {
 		$this->plugin_name = plugin_basename( $file );
 		$this->version     = $version;
 		$this->container   = self::container();
-		add_action( 'woocommerce_init', [ $this, 'register_woocommerce_dependencies' ], 10 );
+		add_action( 'plugins_loaded', [ $this, 'register_woocommerce_dependencies' ], 5 );
 		add_action( 'woocommerce_init', [ $this, 'initialize' ], 15 );
-		add_action( 'plugins_loaded', [ $this, 'do_plugins_loaded' ] );
+		add_action( 'plugins_loaded', [ $this, 'do_plugins_loaded' ], 20 );
 		$this->register();
 		$this->container->get( Install::class );
 		$this->container->get( Update::class );
 		$this->container->get( PackageController::class );
+		$this->container->get( FrontendScripts::class )->initialize();
 	}
 
 	public function initialize() {
+		$this->container->get( PaymentMethodController::class )->initialize();
+		$this->container->get( FastlaneController::class )->initialize();
+		$this->container->get( ClientRequestRetryController::class )->initialize();
+		$this->container->get( AssetDataController::class )->initialize();
+		$this->container->get( OrderAttributionController::class )->initialize();
+		$this->container->get( ProductDataController::class )->initialize();
+		$this->container->get( PaymentButtonController::class )->initialize();
+		$this->container->get( ReCaptchaController::class )->initialize();
 		$this->container->get( PaymentGateways::class );
 		$this->container->get( RestApi::class );
-		$this->container->get( PluginIntegrationController::class );
 		$this->container->get( OrderStatusController::class );
-		$this->container->get( PaymentButtonController::class );
 		$this->container->get( Conversion\Controller::class );
 		$this->container->get( WebhookEventReceiver::class );
 		$this->container->get( OrderApplicationUrlHandler::class );
 		$this->container->get( RefundsManager::class );
 		$this->container->get( PayPalQueryParams::class );
 		$this->container->get( ContextHandler::class );
-		$this->container->get( AjaxFrontendHandler::class );
 		$this->container->get( ShortCodesController::class );
 		$this->container->get( Messages::class );
+		$this->container->get( CustomerController::class );
 
 		if ( is_admin() ) {
 			$this->container->get( SettingsApi::class );
@@ -114,6 +129,11 @@ class Main {
 	 * These are dependencies only registered when WooCommerce is active.
 	 */
 	public function register_woocommerce_dependencies() {
+
+		if ( ! $this->is_woocommerce_active() ) {
+			return;
+		}
+
 		// Settings
 		$this->container->register( APISettings::class, function ( $container ) {
 			return new APISettings( $container->get( 'adminAssets' ), $container->get( Logger::class ) );
@@ -147,7 +167,20 @@ class Main {
 		$this->container->register( PluginIntegrationController::class, function ( $container ) {
 			return new PluginIntegrationController(
 				$container->get( PluginIntegrationsRegistry::class ),
-				$container );
+				$container
+			);
+		} );
+		$this->container->register( FastlaneController::class, function ( $container ) {
+			return new FastlaneController(
+				$container->get( PayPalClient::class ),
+				$container->get( Logger::class )
+			);
+		} );
+		$this->container->register( AssetDataController::class, function ( $container ) {
+			return new AssetDataController(
+				$container->get( AssetDataApi::class ),
+				$container->get( ContextHandler::class )
+			);
 		} );
 		$this->container->register( PayPalClient::class, function ( $container ) {
 			return new WPPayPalClient( $container->get( APISettings::class ), $container->get( Logger::class ) );
@@ -155,20 +188,49 @@ class Main {
 		$this->container->register( TemplateLoader::class, function ( $container ) {
 			return new TemplateLoader( $container->get( Config::class ), 'pymntpl-paypal-woocommerce' );
 		} );
+
+		/************ Payment Gateways ************/
 		$this->container->register( PayPalGateway::class, function ( $container ) {
 			return new PayPalGateway(
 				$container->get( PaymentHandler::class ),
 				$container->get( Logger::class ),
 				$container->get( AssetsApi::class ),
-				$container->get( TemplateLoader::class ) );
+				$container->get( TemplateLoader::class )
+			);
 		} );
+		$this->container->register( CreditCardGateway::class, function ( $container ) {
+			return new CreditCardGateway(
+				$container->get( PaymentHandler::class ),
+				$container->get( Logger::class ),
+				$container->get( AssetsApi::class ),
+				$container->get( TemplateLoader::class )
+			);
+		} );
+		$this->container->register( GooglePayGateway::class, function ( $container ) {
+			return new GooglePayGateway(
+				$container->get( PaymentHandler::class ),
+				$container->get( Logger::class ),
+				$container->get( AssetsApi::class ),
+				$container->get( TemplateLoader::class )
+			);
+		} );
+		$this->container->register( ApplePayGateway::class, function ( $container ) {
+			return new ApplePayGateway(
+				$container->get( PaymentHandler::class ),
+				$container->get( Logger::class ),
+				$container->get( AssetsApi::class ),
+				$container->get( TemplateLoader::class )
+			);
+		} );
+		/************ Payment Gateways End ************/
+
 		$this->container->register( PaymentHandler::class, function ( $container ) {
 			return new PaymentHandler(
 				$container->get( PayPalClient::class ),
 				$container->get( CoreFactories::class ),
 				$container->get( CacheHandler::class )
 			);
-		} );
+		}, false );
 		$this->container->register( SettingsApi::class, function ( $container ) {
 			return new SettingsApi( $container->get( SettingsRegistry::class ), $container->get( 'adminAssets' ), $container->get( 'adminData' ) );
 		} );
@@ -176,17 +238,6 @@ class Main {
 			return new AssetsApi( $container->get( Config::class ) );
 		} );
 		$this->container->register( 'adminData', function ( $container ) {
-			return new AssetDataApi( 'wc-ppcp-admin-commons' );
-		} );
-		$this->container->register( AssetsApi::class, function ( $container ) {
-			return new AssetsApi( $container->get( Config::class ), [
-				'wc-ppcp-utils'    => 'build/js/utils.js',
-				'wc-ppcp-product'  => 'build/js/product.js',
-				'wc-ppcp-cart'     => 'build/js/cart.js',
-				'wc-ppcp-minicart' => 'build/js/minicart.js'
-			] );
-		} );
-		$this->container->register( AssetDataApi::class, function ( $container ) {
 			return new AssetDataApi();
 		} );
 		$this->container->register( RestController::class, function ( $container ) {
@@ -209,7 +260,6 @@ class Main {
 			);
 			$instance->set_cart_location( $container->get( AdvancedSettings::class )->get_option( 'cart_location' ) );
 			$instance->set_minicart_location( $container->get( AdvancedSettings::class )->get_option( 'minicart_location' ) );
-			$instance->initialize();
 
 			return $instance;
 		} );
@@ -290,14 +340,56 @@ class Main {
 				$container->get( TemplateLoader::class )
 			);
 		} );
+		$this->container->register( CustomerController::class, function ( $container ) {
+			$instance = new CustomerController();
+			$instance->initialize();
+
+			return $instance;
+		} );
+		$this->container->register( PaymentMethodController::class, function ( $container ) {
+			return new PaymentMethodController(
+				$container->get( PayPalClient::class ),
+				$container->get( Logger::class )
+			);
+		} );
+		$this->container->register( ClientRequestRetryController::class, function ( $container ) {
+			return new ClientRequestRetryController();
+		} );
+		$this->container->register( OrderAttributionController::class, function ( $container ) {
+			return new OrderAttributionController();
+		} );
+		$this->container->register( ProductDataController::class, function ( $container ) {
+			return new ProductDataController(
+				$container->get( PaymentMethodRegistry::class ),
+			);
+		} );
+		$this->container->register( CheckoutValidator::class, function () {
+			return new CheckoutValidator();
+		} );
+		$this->container->register( ReCaptchaController::class, function ( $container ) {
+			return new ReCaptchaController(
+				$container->get( PaymentMethodRegistry::class ),
+				$container->get( Logger::class )
+			);
+		} );
 	}
 
 	/**
 	 * These are classes that don't have a dependency on WC.
 	 */
 	public function register() {
+		$this->container->register( 'VERSION', $this->version() );
+
+		include_once __DIR__ . '/wc-ppcp-functions.php';
+
 		$this->container->register( Config::class, function ( $container ) {
 			return new Config( $this->version, dirname( __FILE__ ) );
+		} );
+		$this->container->register( AssetsApi::class, function ( $container ) {
+			return new AssetsApi( $container->get( Config::class ) );
+		} );
+		$this->container->register( AssetDataApi::class, function ( $container ) {
+			return new AssetDataApi();
 		} );
 		$this->container->register( PaymentMethodRegistry::class, function ( $container ) {
 			return new PaymentMethodRegistry( $container );
@@ -334,8 +426,8 @@ class Main {
 		$this->container->register( \PaymentPlugins\PPCP\Stripe\Package::class, function ( $container ) {
 			return new \PaymentPlugins\PPCP\Stripe\Package( $container, $this->version );
 		} );
-		$this->container->register( \PaymentPlugins\PPCP\WooFunnels\Package::class, function ( $container ) {
-			return new \PaymentPlugins\PPCP\WooFunnels\Package( $container, $this->version );
+		$this->container->register( \PaymentPlugins\PPCP\FunnelKit\Package::class, function ( $container ) {
+			return new \PaymentPlugins\PPCP\FunnelKit\Package( $container, $this->version );
 		} );
 		$this->container->register( \PaymentPlugins\PPCP\MondialRelay\Package::class, function ( $container ) {
 			return new \PaymentPlugins\PPCP\MondialRelay\Package( $container, $this->version );
@@ -355,6 +447,15 @@ class Main {
 		$this->container->register( \PaymentPlugins\PPCP\WooCommerceProductAddons\Package::class, function ( $container ) {
 			return new \PaymentPlugins\PPCP\WooCommerceProductAddons\Package( $container, $this->version );
 		} );
+		$this->container->register( \PaymentPlugins\PPCP\SW_WAPF\Package::class, function ( $container ) {
+			return new \PaymentPlugins\PPCP\SW_WAPF\Package( $container, $this->version );
+		} );
+		$this->container->register( \PaymentPlugins\PPCP\WooCommerceSubscriptions\Package::class, function ( $container ) {
+			return new \PaymentPlugins\PPCP\WooCommerceSubscriptions\Package( $container, $this->version );
+		} );
+		$this->container->register( \PaymentPlugins\PPCP\WooCommercePreOrders\Package::class, function ( $container ) {
+			return new \PaymentPlugins\PPCP\WooCommercePreOrders\Package( $container, $this->version );
+		} );
 
 
 		$this->container->register( PackageRegistry::class, function ( $container ) {
@@ -366,22 +467,38 @@ class Main {
 				\PaymentPlugins\PPCP\Blocks\Package::class,
 				\PaymentPlugins\PPCP\CheckoutWC\Package::class,
 				\PaymentPlugins\PPCP\Stripe\Package::class,
-				\PaymentPlugins\PPCP\WooFunnels\Package::class,
+				\PaymentPlugins\PPCP\FunnelKit\Package::class,
 				\PaymentPlugins\PPCP\MondialRelay\Package::class,
 				\PaymentPlugins\PPCP\Elementor\Package::class,
-				\PaymentPlugins\PPCP\WooCommerceExtraProductOptions\Package::class,
+				//\PaymentPlugins\PPCP\WooCommerceExtraProductOptions\Package::class,
 				\PaymentPlugins\PPCP\WooCommerceShipStation\Package::class,
 				\PaymentPlugins\PPCP\WooCommerceGermanized\Package::class,
-				\PaymentPlugins\PPCP\WooCommerceProductAddons\Package::class
+				//\PaymentPlugins\PPCP\WooCommerceProductAddons\Package::class,
+				//\PaymentPlugins\PPCP\SW_WAPF\Package::class,
+				\PaymentPlugins\PPCP\WooCommerceSubscriptions\Package::class,
+				\PaymentPlugins\PPCP\WooCommercePreOrders\Package::class
 			] );
 
 			return $package_controller;
+		} );
+		$this->container->register( FrontendScripts::class, function ( $container ) {
+			return new FrontendScripts( $container->get( AssetsApi::class ) );
 		} );
 	}
 
 	public function do_plugins_loaded() {
 		$this->load_text_domain();
 		$this->declare_features();
+
+		/**
+		 * Some plugins cause the woocommerce_payment_gateways filter to trigger before "init". This ensures
+		 * the PayPal Gateway isn't excluded when that happens.
+		 */
+		add_filter( 'woocommerce_payment_gateways', function ( $gateways ) {
+			$payment_gateways = $this->container->get( PaymentGateways::class );
+
+			return $payment_gateways->initialize_gateways( $gateways );
+		} );
 	}
 
 	public function load_text_domain() {
@@ -389,19 +506,23 @@ class Main {
 	}
 
 	private function declare_features() {
-		if ( class_exists( '\Automattic\WooCommerce\Utilities\FeaturesUtil' ) ) {
-			add_action( 'before_woocommerce_init', function () {
+		add_action( 'before_woocommerce_init', function () {
+			if ( class_exists( '\Automattic\WooCommerce\Utilities\FeaturesUtil' ) ) {
 				try {
 					\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility( 'custom_order_tables', $this->file, true );
 					\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility( 'cart_checkout_blocks', $this->file, true );
 				} catch ( \Exception $e ) {
 				}
-			} );
-		}
+			}
+		} );
 	}
 
 	public function version() {
 		return $this->version;
+	}
+
+	private function is_woocommerce_active() {
+		return function_exists( 'WC' );
 	}
 
 }

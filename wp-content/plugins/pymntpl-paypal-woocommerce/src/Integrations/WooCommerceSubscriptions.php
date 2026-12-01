@@ -6,6 +6,7 @@ namespace PaymentPlugins\WooCommerce\PPCP\Integrations;
 use PaymentPlugins\PayPalSDK\Order;
 use PaymentPlugins\WooCommerce\PPCP\Constants;
 use PaymentPlugins\WooCommerce\PPCP\Factories\CoreFactories;
+use PaymentPlugins\WooCommerce\PPCP\Logger;
 use PaymentPlugins\WooCommerce\PPCP\Main;
 use PaymentPlugins\WooCommerce\PPCP\PaymentHandler;
 use PaymentPlugins\WooCommerce\PPCP\PaymentResult;
@@ -19,7 +20,8 @@ use PaymentPlugins\WooCommerce\PPCP\WPPayPalClient;
 /**
  * Class WooCommerceSubscriptions
  *
- * @package PaymentPlugins\WooCommerce\PPCP\Integrations
+ * @deprecated - Use \PaymentPlugins\PPCP\WooCommerceSubscriptions\SubscriptionController
+ * @package    PaymentPlugins\WooCommerce\PPCP\Integrations
  */
 class WooCommerceSubscriptions implements PluginIntegrationType {
 
@@ -29,9 +31,12 @@ class WooCommerceSubscriptions implements PluginIntegrationType {
 
 	private $factories;
 
-	public function __construct( WPPayPalClient $client, CoreFactories $factories ) {
+	private $log;
+
+	public function __construct( WPPayPalClient $client, CoreFactories $factories, Logger $log ) {
 		$this->client    = $client;
 		$this->factories = $factories;
+		$this->log       = $log;
 	}
 
 	public function is_active() {
@@ -46,6 +51,10 @@ class WooCommerceSubscriptions implements PluginIntegrationType {
 		add_action( 'woocommerce_scheduled_subscription_payment_ppcp', [ $this, 'scheduled_subscription_payment' ], 10, 2 );
 		add_filter( 'woocommerce_subscription_payment_meta', [ $this, 'add_subscription_payment_meta' ], 10, 2 );
 		add_filter( 'woocommerce_subscription_failing_payment_method_updated_ppcp', [ $this, 'update_failing_payment_method' ], 10, 2 );
+		add_filter( 'wc_ppcp_show_card_save_checkbox', [ $this, 'show_card_save_checkbox' ] );
+		add_filter( 'wc_ppcp_add_payment_method_data', [ $this, 'add_payment_method_data' ], 10, 3 );
+		add_filter( 'wc_ppcp_payment_method_save_required', [ $this, 'get_payment_method_save_required' ], 10, 2 );
+		add_filter( 'wc_ppcp_checkout_payment_method_save_required', [ $this, 'get_checkout_payment_method_save_required' ], 10, 3 );
 	}
 
 	/**
@@ -75,10 +84,16 @@ class WooCommerceSubscriptions implements PluginIntegrationType {
 				];
 			}
 
+			$this->log->info( sprintf( 'Creating billing agreement via %s. Billing agreement token: %s. Order ID: %s', __METHOD__, $billing_token, $order->get_id() ), 'payment' );
+
+
 			$billing_agreement = $this->client->billingAgreements->create( [ 'token_id' => $billing_token ] );
 			if ( is_wp_error( $billing_agreement ) ) {
 				return $billing_agreement;
 			}
+
+			$this->log->info( sprintf( 'Billing agreement %s created via %s. Billing agreement token: %s. Order ID: %s', $billing_agreement->id, __METHOD__, $billing_token, $order->get_id() ), 'payment' );
+
 			$token = $payment_method->get_payment_method_token_instance();
 			$token->initialize_from_payer( $billing_agreement->payer->payer_info );
 			$order->set_payment_method_title( $token->get_payment_method_title() );
@@ -209,7 +224,7 @@ class WooCommerceSubscriptions implements PluginIntegrationType {
 		$payment_method = WC()->payment_gateways()->payment_gateways()[ $order->get_payment_method() ];
 		try {
 			$params       = apply_filters( 'wc_ppcp_renewal_order_params', $payment_handler->get_create_order_params( $order ), $order, $payment_handler );
-			$paypal_order = $this->client->orders->create( $params );
+			$paypal_order = $this->client->orderMode( $order )->orders->create( $params );
 			if ( is_wp_error( $paypal_order ) ) {
 				throw new \Exception( $paypal_order->get_error_message() );
 			}
@@ -235,6 +250,8 @@ class WooCommerceSubscriptions implements PluginIntegrationType {
 				}
 				$payment_handler->save_order_meta_data( $order, $paypal_order );
 				$payment_handler->add_payment_complete_message( $order, $result );
+
+				do_action( 'wc_ppcp_renewal_payment_processed', $order, $result );
 			} else {
 				throw new \Exception( $result->get_error_message() );
 			}
@@ -319,6 +336,68 @@ class WooCommerceSubscriptions implements PluginIntegrationType {
 				}
 			}
 		}
+	}
+
+	public function show_card_save_checkbox( $bool ) {
+		if ( $bool ) {
+			if ( is_checkout() && ! is_checkout_pay_page() ) {
+				if ( \WC_Subscriptions_Cart::cart_contains_subscription() ) {
+					$bool = false;
+				}
+				if ( \wcs_cart_contains_renewal() ) {
+					$bool = false;
+				}
+			} elseif ( \WC_Subscriptions_Change_Payment_Gateway::$is_request_to_change_payment ) {
+				$bool = false;
+			}
+		}
+
+		return $bool;
+	}
+
+	public function get_payment_method_save_required( $bool, AbstractGateway $payment_method ) {
+		if ( ! $bool && $payment_method->supports( 'subscriptions' ) ) {
+			if ( \WC_Subscriptions_Cart::cart_contains_subscription() ) {
+				$bool = true;
+			} elseif ( wcs_cart_contains_renewal() ) {
+				$bool = true;
+			}
+		}
+
+		return $bool;
+	}
+
+	public function get_checkout_payment_method_save_required( $bool, AbstractGateway $payment_method, \WC_Order $order ) {
+		if ( ! $bool && $payment_method->supports( 'subscriptions' ) ) {
+			if ( wcs_order_contains_subscription( $order ) ) {
+				$bool = true;
+			} elseif ( wcs_order_contains_renewal( $order ) ) {
+				$bool = true;
+			}
+		}
+
+		return $bool;
+	}
+
+	/**
+	 * @param array                                           $data
+	 * @param \PaymentPlugins\WooCommerce\PPCP\ContextHandler $context
+	 * @param AbstractGateway                                 $payment_method
+	 *
+	 * @return array
+	 */
+	public function add_payment_method_data( $data, $context, $payment_method ) {
+		if ( $context->is_checkout() ) {
+			if ( \WC_Subscriptions_Cart::cart_contains_free_trial() && WC()->cart->get_total( 'edit' ) == 0 ) {
+				$data['needsSetupToken'] = true;
+			}
+		} else {
+			if ( \WC_Subscriptions_Change_Payment_Gateway::$is_request_to_change_payment ) {
+				$data['needsSetupToken'] = true;
+			}
+		}
+
+		return $data;
 	}
 
 }

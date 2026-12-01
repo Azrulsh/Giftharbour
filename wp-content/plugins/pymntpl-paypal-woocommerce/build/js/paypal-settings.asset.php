@@ -1,1 +1,1 @@
-<?php return array('dependencies' => array('jquery', 'wc-ppcp-smartbuttons', 'wp-polyfill'), 'version' => '418dd086e4c54fa21b66');
+<?php return array('dependencies' => array('jquery', 'wc-ppcp-smartbuttons'), 'version' => 'b30d863097ee622a1fd3');

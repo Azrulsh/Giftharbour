@@ -39,7 +39,6 @@ class PaymentButtonController {
 	public function initialize() {
 		$this->init_dependencies();
 		add_action( 'woocommerce_before_add_to_cart_form', [ $this, 'add_product_action' ] );
-		add_filter( 'woocommerce_update_order_review_fragments', [ $this, 'get_order_review_fragments' ] );
 		add_action( 'woocommerce_checkout_before_customer_details', [ $this, 'render_express_buttons' ] );
 		add_action( 'woocommerce_review_order_after_submit', [ $this, 'render_checkout_button' ] );
 		if ( $this->minicart_location === 'above' ) {
@@ -58,7 +57,7 @@ class PaymentButtonController {
 	public function add_product_action() {
 		global $product;
 		$action = 'woocommerce_after_add_to_cart_button';
-		if ( 'top' == $product->get_meta( '_ppcp_button_position' ) ) {
+		if ( $product instanceof \WC_Product && 'top' == $product->get_meta( '_ppcp_button_position' ) ) {
 			$action = 'woocommerce_before_add_to_cart_button';
 		}
 		add_action( $action, [ $this, 'render_product_buttons' ] );
@@ -67,10 +66,6 @@ class PaymentButtonController {
 	public function render_cart_buttons() {
 		if ( $this->payment_gateways->get_api_settings()->is_connected() ) {
 			$payment_methods = $this->payment_gateways->filter_by_available( $this->payment_gateways->get_cart_payment_gateways() );
-			if ( is_ajax() ) {
-				$data = apply_filters( 'wc_ppcp_cart_data', Utils::get_cart_data( WC()->cart ) );
-				$this->assets_data->print_data( 'wcPPCPCartData', $data );
-			}
 			if ( $this->render_cart_buttons && count( $payment_methods ) > 0 ) {
 				$this->template_loader->load_template( 'cart/payment-methods.php', [
 					'payment_methods'   => $payment_methods,
@@ -81,37 +76,26 @@ class PaymentButtonController {
 	}
 
 	public function render_product_buttons() {
-		if ( $this->payment_gateways->get_api_settings()->is_connected() ) {
-			global $product;
-			$payment_methods = $this->payment_gateways->filter_by_available( $this->payment_gateways->get_product_payment_gateways() );
-			$position        = 'bottom';
-			if ( $product ) {
-				$position = $product->get_meta( '_ppcp_button_position' );
-				$this->assets_data->add( 'product', Utils::get_product_data( $product ) );
-			}
-			if ( $this->render_product_buttons && count( $payment_methods ) > 0 ) {
-				$this->template_loader->load_template( 'product/payment-methods.php', [
-					'payment_methods' => $payment_methods,
-					'position'        => ! $position ? 'bottom' : $position
-				] );
-			}
-		}
-	}
+		global $product;
 
-	public function get_order_review_fragments( $fragments ) {
-		if ( isset( $fragments['.woocommerce-checkout-payment'] ) ) {
-			ob_start();
-			$data = apply_filters( 'wc_ppcp_cart_data', Utils::get_cart_data( WC()->cart ) );
-			$this->assets_data->print_data( 'wcPPCPCartData', $data );
-			$data                                       = ob_get_clean();
-			$fragments['.woocommerce-checkout-payment'] .= $data;
-		}
-		$express = $this->render_express_buttons( true );
-		if ( $express ) {
-			$fragments['.wc-ppcp-express-checkout'] = $express;
+		if ( ! $this->payment_gateways->get_api_settings()->is_connected() ) {
+			return;
 		}
 
-		return $fragments;
+		if ( is_object( $product ) && $product->is_type( 'external' ) ) {
+			return;
+		}
+		$payment_methods = $this->payment_gateways->filter_by_available( $this->payment_gateways->get_product_payment_gateways() );
+		$position        = 'bottom';
+		if ( is_object( $product ) ) {
+			$position = $product->get_meta( '_ppcp_button_position' );
+		}
+		if ( $this->render_product_buttons && count( $payment_methods ) > 0 ) {
+			$this->template_loader->load_template( 'product/payment-methods.php', [
+				'payment_methods' => $payment_methods,
+				'position'        => ! $position ? 'bottom' : $position
+			] );
+		}
 	}
 
 	public function render_express_buttons( $get_template = false ) {

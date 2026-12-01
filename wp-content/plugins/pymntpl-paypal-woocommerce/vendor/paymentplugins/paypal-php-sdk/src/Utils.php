@@ -47,7 +47,14 @@ class Utils {
 			'paypal_fee'                  => Money::class,
 			'net_amount'                  => Money::class,
 			'receivable_amount'           => Money::class,
-			'tracker_identifiers'         => Tracker::class
+			'tracker_identifiers'         => Tracker::class,
+			'payment_tokens'              => Token::class,
+			'customer'                    => Customer::class,
+			'processor_response'          => ProcessorResponse::class,
+			'card'                        => CreditCard::class,
+			'authentication_result'       => AuthenticationResult::class,
+			'bin_details'                 => BinDetails::class,
+			'three_d_secure'              => ThreeDSecure::class
 		);
 
 	public static function isList( $value ) {
@@ -116,8 +123,18 @@ class Utils {
 		return $args;
 	}
 
-	public static function convertResponseToObject( $clazz, $response, $params = null ) {
-		$object = new $clazz( $response );
+	public static function convertResponseToObject( $clazz, $response, $params = null, $environment = null ) {
+		if ( $clazz === \stdClass::class ) {
+			$object              = (object) self::convertToPayPalObject( $response );
+			$object->environment = $environment;
+		} else {
+			$object = new $clazz( $response );
+
+			if ( $object instanceof AbstractObject ) {
+				$object->setEnvironment( $environment );
+			}
+
+		}
 
 		return $object;
 	}

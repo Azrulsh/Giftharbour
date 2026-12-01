@@ -5,6 +5,7 @@ namespace PaymentPlugins\WooCommerce\PPCP\Rest\Routes;
 
 
 use PaymentPlugins\WooCommerce\PPCP\Payments\Gateways\AbstractGateway;
+use PaymentPlugins\WooCommerce\PPCP\Utils;
 
 /**
  * Route that handles requests to process the checkout.
@@ -36,7 +37,8 @@ class CartCheckout extends AbstractCart {
 				'callback' => [ $this, 'handle_request' ],
 				'args'     => [
 					'payment_method' => [
-						'required' => true
+						'required'          => true,
+						'validate_callback' => [ $this->validator, 'validate_payment_method' ]
 					]
 				]
 			]
@@ -45,7 +47,11 @@ class CartCheckout extends AbstractCart {
 
 	public function handle_post_request( \WP_REST_Request $request ) {
 		$this->request = $request;
+
 		$this->initialize();
+
+		$this->prepare_request_params( $request );
+
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing
 		$_POST = array_merge( $_POST, $request->get_json_params() );
 
@@ -55,7 +61,57 @@ class CartCheckout extends AbstractCart {
 		// set the checkout nonce so no exceptions are thrown.
 		$_REQUEST['_wpnonce'] = $_POST['_wpnonce'] = wp_create_nonce( 'woocommerce-process_checkout' );
 
+		$this->add_checkout_block_filters();
+
+		$this->remove_billing_address_requirements();
+
 		WC()->checkout()->process_checkout();
+	}
+
+	/**
+	 * PayPal doesn't return a billing address for the customer, and when shipping isn't required,
+	 * there's no shipping address to backfill billing with (see CheckoutFieldPopulator.populateShipping()'s
+	 * billing backfill, which only runs when shipping data is present). Relax the billing address
+	 * requirement for this express (cart/mini-cart/product page) request so it doesn't get sent back
+	 * to the checkout page over billing details PayPal never provided.
+	 *
+	 * @since 2.0.25
+	 */
+	private function remove_billing_address_requirements() {
+		// 'optional_billing_address' is only declared on PayPalGateway's form fields, so other
+		// gateways resolve to '' here and fall back to 'no' (see WC_Settings_API::get_option()).
+		if ( ! \wc_string_to_bool( $this->payment_method->get_option( 'optional_billing_address', 'no' ) ) ) {
+			return;
+		}
+		if ( ! WC()->cart || WC()->cart->needs_shipping() ) {
+			return;
+		}
+		add_filter( 'woocommerce_checkout_fields', function ( $fields ) {
+			foreach (
+				[
+					'billing_address_1',
+					'billing_address_2',
+					'billing_city',
+					'billing_state',
+					'billing_postcode',
+					'billing_country',
+					'billing_phone',
+				] as $field
+			) {
+				if ( isset( $fields['billing'][ $field ] ) ) {
+					$fields['billing'][ $field ]['required'] = false;
+				}
+			}
+
+			return $fields;
+		}, 100 );
+
+		// billing_address_1 empty means PayPal genuinely didn't provide an address (rather than
+		// this customer's checkout just lacking one) - don't let WC_Checkout::update_customer_data()
+		// overwrite a logged-in customer's saved billing address with these blank fields.
+		if ( empty( $_POST['billing_address_1'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing
+			add_filter( 'woocommerce_checkout_update_customer_data', '__return_false' );
+		}
 	}
 
 	public function handle_checkout_validation( $data, $errors ) {
@@ -113,6 +169,57 @@ class CartCheckout extends AbstractCart {
 		}
 		if ( wc_get_page_id( 'terms' ) > 0 ) {
 			$_POST['terms'] = 1;
+		}
+	}
+
+	/**
+	 * If the checkout page is a block, check to see if the billing phone is required. If not required, update the
+	 * WC checkout fields.
+	 *
+	 * @return void
+	 * @since 1.0.45
+	 */
+	private function add_checkout_block_filters() {
+		$checkout_page_id = wc_get_page_id( 'checkout' );
+		if ( function_exists( 'has_block' ) && $checkout_page_id && has_block( 'woocommerce/checkout', $checkout_page_id ) ) {
+			$post   = get_post( $checkout_page_id );
+			$result = parse_blocks( $post->post_content );
+			if ( $result ) {
+				foreach ( $result as $block ) {
+					if ( $block['blockName'] === 'woocommerce/checkout' ) {
+						if ( empty( $block['attrs']['requirePhoneField'] ) ) {
+							add_filter( 'woocommerce_checkout_fields', function ( $fields ) {
+								if ( isset( $fields['billing']['billing_phone'] ) ) {
+									$fields['billing']['billing_phone']['required'] = false;
+								}
+
+								return $fields;
+							} );
+						}
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	/**
+	 * @param \WP_REST_Request $request
+	 *
+	 * @return void
+	 */
+	private function prepare_request_params( $request ) {
+		$customer = WC()->customer;
+		if ( $customer && $customer->get_id() ) {
+			if ( empty( $request['billing_phone'] ) && $customer->get_billing_phone() ) {
+				$request['billing_phone'] = $customer->get_billing_phone();
+			}
+		}
+		if ( isset( $request['shipping_state'], $request['shipping_country'] ) ) {
+			$request['shipping_state'] = Utils::normalize_address_state( $request['shipping_state'], $request['shipping_country'] );
+		}
+		if ( isset( $request['billing_state'], $request['billing_country'] ) ) {
+			$request['billing_state'] = Utils::normalize_address_state( $request['billing_state'], $request['billing_country'] );
 		}
 	}
 

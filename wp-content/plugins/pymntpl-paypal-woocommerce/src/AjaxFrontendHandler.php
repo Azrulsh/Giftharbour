@@ -8,6 +8,10 @@ use PaymentPlugins\PayPalSDK\PayPalClient;
 use PaymentPlugins\WooCommerce\PPCP\Cache\CacheInterface;
 use PaymentPlugins\WooCommerce\PPCP\Payments\PaymentGateways;
 
+/**
+ * @deprecated 4.0.0 - This class is no longer needed since the plugin triggers the 'update_checkout' event client side
+ * to ensure the checkout fields get updated.
+ */
 class AjaxFrontendHandler {
 
 	private $client;
@@ -65,8 +69,8 @@ class AjaxFrontendHandler {
 				if ( $paypal_order->getPurchaseUnits()->count() > 0 ) {
 					$purchase_unit = $paypal_order->getPurchaseUnits()->get( 0 );
 				}
-				$address = $payer->getAddress();
-				if ( ! Utils::is_valid_address( $payer->getAddress() ) ) {
+				$address = $payer ? $payer->getAddress() : null;
+				if ( ! Utils::is_valid_address( $address ) ) {
 					if ( $purchase_unit && isset( $purchase_unit->shipping->address ) ) {
 						$address = $purchase_unit->getShipping()->getAddress();
 					}
@@ -98,7 +102,7 @@ class AjaxFrontendHandler {
 						$data["{$prefix}city"]           = $address->getAdminArea2();
 						$data["{$prefix}{$address_key}"] = $address->getAddressLine1();
 						$data["{$prefix}address_2"]      = $address->getAddressLine2();
-						if ( $processing_checkout && ! empty( $payer->phone->phone_number->national_number ) ) {
+						if ( $processing_checkout && $payer && ! empty( $payer->phone->phone_number->national_number ) ) {
 							$data["{$prefix}phone"] = $payer->phone->phone_number->national_number;
 						}
 					}
