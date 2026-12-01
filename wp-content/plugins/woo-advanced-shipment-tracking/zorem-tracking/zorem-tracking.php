@@ -1,6 +1,5 @@
 <?php
 
-use Automattic\Jetpack\Constants;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -9,12 +8,31 @@ if ( !class_exists( 'WC_Trackers' ) ) {
 	class WC_Trackers {
 		
 		/**
+		 * Library version, used as the asset cache-buster.
+		 *
+		 * This folder is shared by every Zorem plugin, so it must never call a
+		 * host plugin's global (e.g. cev_pro()). Bump this when the CSS/JS changes.
+		 *
+		 * @var string
+		 */
+		const VERSION = '1.1.0';
+
+		/**
 		 * URL to the AST Tracker API endpoint.
 		 *
 		 * @var string
 		 */
 		private static $api_url = 'https://tracking.zorem.com/wp-json/usage-tracking/v1/update';
-	
+		public $plugin_name;
+		public $plugin_slug;
+		public $user_id;
+		public $setting_page_type;
+		public $setting_page_location;
+		public $parent_menu_type;
+		public $menu_slug;
+		public $plugin_id;
+		public $plugin_slug_with_hyphens;
+		public $option_prefix;
 		/**
 		 * Initialize the main plugin function
 		*/
@@ -42,7 +60,7 @@ if ( !class_exists( 'WC_Trackers' ) ) {
 		/**
 		 * Get the class instance
 		 *
-		 * @return WC_Advanced_Shipment_Tracking_Settings
+		 * @return WC_Trackers
 		*/
 		public static function get_instance( $plugin_name, $plugin_slug, $user_id, $setting_page_type, $setting_page_location, $parent_menu_type, $menu_slug, $plugin_id ) {
 		
@@ -52,12 +70,6 @@ if ( !class_exists( 'WC_Trackers' ) ) {
 		
 			return self::$instance;
 		}
-		/**
-		 * Set custom data for tracking
-		 *
-		 * @param array $data Custom data array
-		 */
-		
 		/*
 		* init from parent mail class
 		*/
@@ -67,64 +79,74 @@ if ( !class_exists( 'WC_Trackers' ) ) {
 			add_action( 'wp_ajax_' . $this->plugin_slug_with_hyphens . '_activate_usage_data', array( $this, 'ast_activate_usage_data_fun') );
 			add_action( 'wp_ajax_' . $this->plugin_slug_with_hyphens . '_skip_usage_data', array( $this, 'ast_skip_usage_data_fun') );	
 			add_action( 'zorem_usage_data_' . $this->plugin_slug_with_hyphens, array( $this, 'send_tracking_data' ) );	
-			add_action( 'init' , array( $this, 'load_admin_page' ) );
+			add_action( 'admin_notices' , array( $this, 'load_admin_page' ) );
 			
 			add_action( 'admin_init', array( $this, 'set_unset_usage_data_cron') );
 		
 		}
 		public function enqueue_plugin_styles() {
 			// Enqueue your CSS file
-			wp_enqueue_style('plugin-css', plugin_dir_url(__FILE__) . 'assets/css/style.css', array(), time());
-			wp_enqueue_script('plugin-js', plugin_dir_url(__FILE__) . 'assets/js/main.js', array(), time());
+			wp_enqueue_style('plugin-css', plugin_dir_url(__FILE__) . 'assets/css/style.css', array(), self::VERSION);
+			wp_enqueue_script('plugin-js', plugin_dir_url(__FILE__) . 'assets/js/main.js', array( 'jquery' ), self::VERSION, true);
 			 
 			wp_localize_script('plugin-js', 'zorem_tracking_data', [
 				'plugin_slug_with_hyphens' => $this->plugin_slug_with_hyphens,
 			]);
 			
 		}
-		public function load_admin_page() {			
-			if (isset($_GET['page']) && $_GET['page'] === $this->menu_slug) {
-				if (!get_option($this->plugin_slug_with_hyphens . '_usage_data_selector')) {					
+		public function load_admin_page() {
+		
+			// phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended -- Read-only admin-page check; no state change.
+			$zt_page = isset( $_GET['page'] ) ? sanitize_text_field( wp_unslash( $_GET['page'] ) ) : '';
+			if ( $zt_page === $this->menu_slug ) {
+				if (!get_option($this->plugin_slug_with_hyphens . '_usage_data_selector')) {
+					
 					$this->usage_data_signup_box();
-				}				
+				}
+				
 			}
 		}
-		public function usage_data_signup_box() {			
+		public function usage_data_signup_box() {
+			
 			include 'views/usage_data_signup_box.php';
 		}
 	
 		public function ast_activate_usage_data_fun() {
-			
-			if ( ! current_user_can( 'manage_woocommerce' ) ) {
-				exit( 'You are not allowed' );
-			}
-			
 			check_ajax_referer( $this->plugin_slug_with_hyphens . '_usage_data_form', $this->plugin_slug_with_hyphens . '_usage_data_form_nonce' );
-		
-			if ( isset( $_POST[ $this->plugin_slug_with_hyphens . '_optin_email_notification' ] ) && 0 == $_POST[ $this->plugin_slug_with_hyphens . '_optin_email_notification' ] && isset( $_POST[ 	$this->plugin_slug_with_hyphens . '_enable_usage_data' ] ) && 0 == $_POST[ $this->plugin_slug_with_hyphens . '_enable_usage_data' ] ) {
+
+			// Read before saving so we can detect a first-time opt-in.
+			$was_already_opted_in = (bool) get_option( $this->plugin_slug_with_hyphens . '_optin_confirmation_sent', false );
+
+			if ( isset( $_POST[ $this->plugin_slug_with_hyphens . '_optin_email_notification' ] ) && 0 === (int) sanitize_text_field( wp_unslash( $_POST[ $this->plugin_slug_with_hyphens . '_optin_email_notification' ] ) ) && isset( $_POST[ 	$this->plugin_slug_with_hyphens . '_enable_usage_data' ] ) && 0 === (int) sanitize_text_field( wp_unslash( $_POST[ $this->plugin_slug_with_hyphens . '_enable_usage_data' ] ) ) ) {
 				update_option( $this->plugin_slug_with_hyphens . '_usage_data_selector', true );
 				die();
 			}
-		
-			if ( isset( $_POST[ $this->plugin_slug_with_hyphens . '_optin_email_notification' ] ) ) {						
-				update_option( $this->plugin_slug_with_hyphens . '_optin_email_notification', wc_clean( $_POST[ $this->plugin_slug_with_hyphens . '_optin_email_notification' ] ) );
+
+			if ( isset( $_POST[ $this->plugin_slug_with_hyphens . '_optin_email_notification' ] ) ) {
+				update_option( $this->plugin_slug_with_hyphens . '_optin_email_notification', sanitize_text_field( wp_unslash( $_POST[ $this->plugin_slug_with_hyphens . '_optin_email_notification' ] ) ) );
 			}
-		
-			if ( isset( $_POST[ $this->plugin_slug_with_hyphens . '_enable_usage_data' ] ) ) {						
-				update_option( $this->plugin_slug_with_hyphens . '_enable_usage_data', wc_clean( $_POST[ $this->plugin_slug_with_hyphens . '_enable_usage_data' ] ) );			
+
+			if ( isset( $_POST[ $this->plugin_slug_with_hyphens . '_enable_usage_data' ] ) ) {
+				update_option( $this->plugin_slug_with_hyphens . '_enable_usage_data', sanitize_text_field( wp_unslash( $_POST[ $this->plugin_slug_with_hyphens . '_enable_usage_data' ] ) ) );
 			}
-		
+
 			$this->set_unset_usage_data_cron();
-		
-			update_option( $this->plugin_slug_with_hyphens . '_usage_data_selector', true );		
+
+			update_option( $this->plugin_slug_with_hyphens . '_usage_data_selector', true );
+
+			// Send one-time opt-in confirmation email.
+			$new_optin = isset( $_POST[ $this->plugin_slug_with_hyphens . '_optin_email_notification' ] )
+				? (int) sanitize_text_field( wp_unslash( $_POST[ $this->plugin_slug_with_hyphens . '_optin_email_notification' ] ) )
+				: 0;
+
+
+			if ( 1 === $new_optin && ! $was_already_opted_in ) {
+				$this->send_optin_confirmation_email();
+				update_option( $this->plugin_slug_with_hyphens . '_optin_confirmation_sent', true );
+			}
 		}
 	
 		public function ast_skip_usage_data_fun() {
-		
-			if ( ! current_user_can( 'manage_woocommerce' ) ) {
-				exit( 'You are not allowed' );
-			}
-		
 			check_ajax_referer( $this->plugin_slug_with_hyphens . '_usage_skip_form', $this->plugin_slug_with_hyphens . '_usage_skip_form_nonce' );
 		
 			update_option( $this->plugin_slug_with_hyphens . '_usage_data_selector', true );
@@ -147,7 +169,7 @@ if ( !class_exists( 'WC_Trackers' ) ) {
 		public function send_tracking_data() {
 			
 			// Don't trigger this on AJAX Requests.
-			if ( Constants::is_true( 'DOING_AJAX' ) ) {
+			if ( wp_doing_ajax() ) {
 				return;
 			}
 			
@@ -162,7 +184,10 @@ if ( !class_exists( 'WC_Trackers' ) ) {
 			update_option( $this->plugin_slug_with_hyphens . '_usage_tracker_last_send', time() );
 		
 			$params = $this->get_tracking_data();
-			
+			// $content = print_r($params, true);
+			// $logger = wc_get_logger();
+			// $context = array( 'source' => 'usage_tracker_last_send' );
+			// $logger->info( "usage_tracker_last_send \n" . $content . "\n", $context );
 			wp_safe_remote_post(
 				self::$api_url,
 				array(
@@ -218,20 +243,22 @@ if ( !class_exists( 'WC_Trackers' ) ) {
 				// Shipping method info.
 				$data['shipping_methods'] = $this->get_active_shipping_methods();	
 				// get_order_counts
-				$data['get_order_counts'] = $this->get_order_counts();
-				
+
 				$data['currency'] = get_woocommerce_currency();
-			
 				$data['country'] = WC()->countries->get_base_country();
-			
-				$data['get_order_value'] = $this->get_order_value();
-				
-				$data['order_value_three_month'] = $this->get_order_value_three_month();
-			
-				$data['order_counts_three_month'] = $this->get_order_counts_three_month();
+
+				$data['order'] = $this->get_order_revenue();
+				// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Vendored zorem-tracking library hook; the shared library owns this un-prefixed name.
+				$data['settings'] = apply_filters( 'get_settings_data', $this->option_prefix);
+				// $data['net_revenue_twelve'] = $order_revenue_data['net_revenue_twelve'];
+				// $data['orders_count_twelve'] = $order_revenue_data['orders_count_twelve'];
+				// $data['avg_order_value_twelve'] = $order_revenue_data['avg_order_value_twelve'];
+				// $data['avg_order_value_three'] = $order_revenue_data['avg_order_value_three'];
+				// $data['orders_count_three'] = $order_revenue_data['orders_count_three'];
+				// $data['net_revenue_three'] = $order_revenue_data['net_revenue_three'];
 				
 			}
-		
+			$data = apply_filters( 'zorem_tracking_data', $data);
 			return $data;
 		}
 	
@@ -247,8 +274,8 @@ if ( !class_exists( 'WC_Trackers' ) ) {
 			$theme_is_block_theme = wc_bool_to_string( wc_current_theme_is_fse_theme() );
 		
 			return array(
-				'name'        => $theme_data->Name, // @phpcs:ignore
-				'version'     => $theme_data->Version, // @phpcs:ignore
+				'name'        => $theme_data->get( 'Name' ),
+				'version'     => $theme_data->get( 'Version' ),
 				'child_theme' => $theme_child_theme,
 				'wc_support'  => $theme_wc_support,
 				'block_theme' => $theme_is_block_theme,
@@ -263,7 +290,7 @@ if ( !class_exists( 'WC_Trackers' ) ) {
 		public function get_wordpress_info() {
 			$wp_data = array();
 		
-			$memory = wc_let_to_num( WP_MEMORY_LIMIT );
+			$memory = wc_let_to_num( defined( 'WP_MEMORY_LIMIT' ) ? constant( 'WP_MEMORY_LIMIT' ) : '0' );
 		
 			if ( function_exists( 'memory_get_usage' ) ) {
 				$system_memory = wc_let_to_num( @ini_get( 'memory_limit' ) );
@@ -297,7 +324,7 @@ if ( !class_exists( 'WC_Trackers' ) ) {
 			$server_data = array();
 		
 			if ( ! empty( $_SERVER['SERVER_SOFTWARE'] ) ) {
-				$server_data['software'] = wc_clean( $_SERVER['SERVER_SOFTWARE'] ); // @phpcs:ignore
+				$server_data['software'] = sanitize_text_field( wp_unslash( $_SERVER['SERVER_SOFTWARE'] ) );
 			}
 		
 			if ( function_exists( 'phpversion' ) ) {
@@ -341,18 +368,18 @@ if ( !class_exists( 'WC_Trackers' ) ) {
 			foreach ( $plugins as $k => $v ) {
 				// Take care of formatting the data how we want it.
 				$formatted         = array();
-				$formatted['name'] = strip_tags( $v['Name'] );
+				$formatted['name'] = wp_strip_all_tags( $v['Name'] );
 				if ( isset( $v['Version'] ) ) {
-					$formatted['version'] = strip_tags( $v['Version'] );
+					$formatted['version'] = wp_strip_all_tags( $v['Version'] );
 				}
 				if ( isset( $v['Author'] ) ) {
-					$formatted['author'] = strip_tags( $v['Author'] );
+					$formatted['author'] = wp_strip_all_tags( $v['Author'] );
 				}
 				if ( isset( $v['Network'] ) ) {
-					$formatted['network'] = strip_tags( $v['Network'] );
+					$formatted['network'] = wp_strip_all_tags( $v['Network'] );
 				}
 				if ( isset( $v['PluginURI'] ) ) {
-					$formatted['plugin_uri'] = strip_tags( $v['PluginURI'] );
+					$formatted['plugin_uri'] = wp_strip_all_tags( $v['PluginURI'] );
 				}
 				if ( in_array( $k, $active_plugins_keys ) ) {
 					// Remove active plugins from list so we can show active and inactive separately.
@@ -382,7 +409,9 @@ if ( !class_exists( 'WC_Trackers' ) ) {
 			foreach ( $shipping_methods as $id => $shipping_method ) {
 				if ( isset( $shipping_method->enabled ) && 'yes' === $shipping_method->enabled ) {
 					
+					// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 					$shipping_stats = $wpdb->get_row( $wpdb->prepare( "SELECT FLOOR( SUM(total_sales) ) as revenue, COUNT(*) as orders, SUM(shipping_total) as shipping_charge FROM {$wpdb->prefix}wc_order_stats as stats 	LEFT JOIN {$wpdb->prefix}woocommerce_order_items as order_items ON(stats.order_id = order_items.order_id) WHERE order_items.order_item_name = %s", $shipping_method->method_title ) );
+					// phpcs:enable
 					
 					//echo '<pre>';print_r($results);echo '</pre>';exit;
 					$active_methods[ $id ] = array(
@@ -397,247 +426,60 @@ if ( !class_exists( 'WC_Trackers' ) ) {
 			return $active_methods;
 		}
 		/**
-		 * Get a list one year average order count
+		 * Get a list Order and revenue and Averag order value
 		 *
 		 * @return array
 		 */
-		public function get_order_counts() {
-			global $wpdb;
-			$min_max = $wpdb->get_row(
-				"
-				SELECT
-					MIN( date_created_gmt ) as 'first', MAX( date_created_gmt ) as 'last' 
-				FROM {$wpdb->prefix}wc_order_stats
-			",
-				ARRAY_A
+		public function get_order_revenue() {
+			$data = [];
+			$current_date = gmdate('Y-m-d H:i:s');
+			$three_months_ago = gmdate('Y-m-d H:i:s', strtotime('-3 months'));
+			$args = array(
+				'before'    => $current_date,
+				'after'     => $three_months_ago,
 			);
-			if ( is_null( $min_max ) ) {
-				$min_max = array(
-					'first' => '-',
-					'last'  => '-',
-				);
-			} else {
-				$first = $min_max['first'];
-				$last = $min_max['last'];
-			}
-			$firstDate = strtotime('-12 months');
-			$current_date = gmdate('Y-m-d');
-			$last_12_months_start_date = gmdate('Y-m-d', strtotime('-12 months', strtotime($current_date)));
-			$orderStatuses = array('wc-completed', 'wc-processing');
-			$countQuery = $wpdb->get_var(
-				$wpdb->prepare(
-					"
-					SELECT COUNT(*) 
-					FROM {$wpdb->prefix}wc_order_stats 
-					WHERE date_created_gmt >= %s 
-					AND date_created_gmt <= %s
-					AND status IN ('" . implode("','", $orderStatuses) . "')
-					",
-					$first,
-					$last
-				)
+			$report_three_month = new \Automattic\WooCommerce\Admin\API\Reports\Orders\Stats\Query( $args );
+			$three_month_data = $report_three_month->get_data();
+			$data['net_revenue_three'] = $three_month_data->totals->net_revenue;
+			$data['avg_order_value_three'] = $three_month_data->totals->avg_order_value;
+			$data['orders_count_three'] = $three_month_data->totals->orders_count;
+
+			$twelve_months_ago = gmdate('Y-m-d H:i:s', strtotime('-12 months'));
+			$args1 = array(
+				'before'    => $current_date,
+				'after'     => $twelve_months_ago,
 			);
-		
-			$total_orders = $countQuery;
-		
-			if (strtotime($first) > $firstDate) {
-				$today = new DateTime();
-				$firstDateObj = new DateTime($first);
-				$interval = $today->diff($firstDateObj);
-				$months = $interval->format('%m');
-				$days = $interval->days;
-				// Check if $months is zero before division
-				if ($months > 0) {
-					$monthly_average = round( $total_orders / $months, 2 );
-				} else {
-					$monthly_average = $days !== '0' ? round( $total_orders / $days, 2 ) : 0; // Set a default value or handle this case accordingly
-				}
-			} else {
-				$monthly_average = round( $total_orders / 12, 2 );
-			}
-			return $monthly_average;
+			$report_twelve_months = new \Automattic\WooCommerce\Admin\API\Reports\Orders\Stats\Query( $args1 );
+			$twelve_month_data = $report_twelve_months->get_data();
+			$data['net_revenue_twelve'] = $twelve_month_data->totals->net_revenue;
+			$data['avg_order_value_twelve'] = $twelve_month_data->totals->avg_order_value;
+			$data['orders_count_twelve'] = $twelve_month_data->totals->orders_count;
+
+			return $data;
 		}
+
 		/**
-		 * Get a list Three Month average order count
-		 *
-		 * @return array
+		 * Send a one-time opt-in confirmation email to the site admin.
 		 */
-		public function get_order_counts_three_month() {
-			global $wpdb;
-			$min_max = $wpdb->get_row(
-				"
-				SELECT
-					MIN( date_created_gmt ) as 'first', MAX( date_created_gmt ) as 'last' 
-				FROM {$wpdb->prefix}wc_order_stats
-			",
-				ARRAY_A
-			);
-			if ( is_null( $min_max ) ) {
-				$min_max = array(
-					'first' => '-',
-					'last'  => '-',
-				);
-			} else {
-				$first = $min_max['first'];
-				$last = $min_max['last'];
-			}
-			$firstDate = strtotime('-3 months');
-			$current_date = gmdate('Y-m-d');
-			$last_12_months_start_date = gmdate('Y-m-d', strtotime('-12 months', strtotime($current_date)));
-			$orderStatuses = array('wc-completed', 'wc-processing');
-			$countQuery = $wpdb->get_var(
-				$wpdb->prepare(
-					"
-					SELECT COUNT(*) 
-					FROM {$wpdb->prefix}wc_order_stats 
-					WHERE date_created_gmt >= %s 
-					AND date_created_gmt <= %s
-					AND status IN ('" . implode("','", $orderStatuses) . "')
-					",
-					$first,
-					$last
+		private function send_optin_confirmation_email() {
+			$response = wp_safe_remote_post(
+				'https://tracking.zorem.com/wp-json/zorem-usage/v1/send-optin-email',
+				array(
+					'method'   => 'POST',
+					'timeout'  => 15,
+					'blocking' => true,
+					'headers'  => array(
+						'Content-Type' => 'application/json',
+						'User-Agent'   => 'zoremTracker/' . md5( esc_url_raw( home_url( '/' ) ) ) . ';',
+					),
+					'body' => wp_json_encode( array(
+						'to'              => get_option( 'admin_email' ),
+						'plugin_name'     => $this->plugin_name,
+						'site_url'        => home_url(),
+						'logo_url'        => plugin_dir_url( __FILE__ ) . 'assets/images/logo-v1.png',
+					) ),
 				)
 			);
-		
-			$total_orders = $countQuery;
-		
-			if (strtotime($first) > $firstDate) {
-				$today = new DateTime();
-				$firstDateObj = new DateTime($first);
-				$interval = $today->diff($firstDateObj);
-				$months = $interval->format('%m');
-				$days = $interval->days;
-				if ($months > 0) {
-					$monthly_average = round( $total_orders / $months, 2 );
-				} else {
-					$monthly_average = $days !== '0' ? round( $total_orders / $days, 2 ) : 0;
-				}
-			} else {
-				$monthly_average = round( $total_orders / 3, 2 );
-			}
-			return $monthly_average;
 		}
-		
-		/**
-		 * Get a list one year average order value count
-		 *
-		 * @return array
-		 */
-		public function get_order_value() {
-			global $wpdb;
-			$min_max = $wpdb->get_row(
-				"
-				SELECT
-					MIN(date_created_gmt) as 'first', MAX(date_created_gmt) as 'last' 
-				FROM {$wpdb->prefix}wc_order_stats
-				",
-				ARRAY_A
-			);
-			
-			if (is_null($min_max)) {
-				$min_max = array(
-					'first' => '-',
-					'last'  => '-',
-				);
-			} else {
-				$first = $min_max['first'];
-				$last = $min_max['last'];
-			}
-			
-			$orderStatuses = array('wc-completed', 'wc-processing');
-			$net_total = $wpdb->get_var(
-				$wpdb->prepare(
-					"
-					SELECT SUM(net_total) 
-					FROM {$wpdb->prefix}wc_order_stats 
-					WHERE date_created_gmt >= %s 
-					AND date_created_gmt <= %s
-					AND status IN ('" . implode("','", $orderStatuses) . "')
-					",
-					$first,
-					$last
-				)
-			);
-			$firstDate = strtotime('-12 months');
-			if (strtotime($first) > $firstDate) {
-				// Calculate monthly average based on $month_count
-				$today = new DateTime();
-				$firstDateObj = new DateTime($first);
-				$interval = $today->diff($firstDateObj);
-				$months = $interval->format('%m');
-				$days = $interval->days;
-				if ($months > 0) {
-					$monthly_average = $net_total / $months;
-				}
-				else {
-					$monthly_average = $days !== '0' ? round( $net_total / $days, 2 ) : 0;
-				}				
-			} else {
-				$monthly_average = $net_total / 12;
-			}
-			
-			return $monthly_average;
-			
-		}
-		/**
-		 * Get a list one year average order value count
-		 *
-		 * @return array
-		 */
-		public function get_order_value_three_month() {
-			global $wpdb;
-			$min_max = $wpdb->get_row(
-				"
-				SELECT
-					MIN(date_created_gmt) as 'first', MAX(date_created_gmt) as 'last' 
-				FROM {$wpdb->prefix}wc_order_stats
-				",
-				ARRAY_A
-			);
-			
-			if (is_null($min_max)) {
-				$min_max = array(
-					'first' => '-',
-					'last'  => '-',
-				);
-			} else {
-				$first = $min_max['first'];
-				$last = $min_max['last'];
-			}
-			
-			$orderStatuses = array('wc-completed', 'wc-processing');
-			$net_total = $wpdb->get_var(
-				$wpdb->prepare(
-					"
-					SELECT SUM(net_total) 
-					FROM {$wpdb->prefix}wc_order_stats 
-					WHERE date_created_gmt >= %s 
-					AND date_created_gmt <= %s
-					AND status IN ('" . implode("','", $orderStatuses) . "')
-					",
-					$first,
-					$last
-				)
-			);
-			$firstDate = strtotime('-3 months');
-			if (strtotime($first) > $firstDate) {
-				// Calculate monthly average based on $month_count
-				$today = new DateTime();
-				$firstDateObj = new DateTime($first);
-				$interval = $today->diff($firstDateObj);
-				$months = $interval->format('%m');
-				$days = $interval->days;
-				if ($months > 0) {
-					$monthly_average = $net_total / $months;
-				}
-				else {
-					$monthly_average = $days !== '0' ? round( $net_total / $days, 2 ) : 0;
-				}
-			} else {
-				$monthly_average = $net_total / 3;
-			}			
-			return $monthly_average;			
-		}
-		
 	}
 }

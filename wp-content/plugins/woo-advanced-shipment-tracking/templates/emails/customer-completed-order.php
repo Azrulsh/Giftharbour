@@ -12,12 +12,21 @@
  *
  * @see https://docs.woocommerce.com/document/template-structure/
  * @package WooCommerce\Templates\Emails
- * @version 3.7.0
+ * @version 11.0.0
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
+
+/*
+ * PHPCS / Plugin Check suppressions for this file.
+ *
+ * WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound: These are presentation variables
+ * local to this template, not true globals. The names are also part of the template contract for themes
+ * overriding this file.
+ */
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- These are presentation variables local to this template, not true globals.
 
 $ast_customizer = Ast_Customizer::get_instance();
 $ast = new WC_Advanced_Shipment_Tracking_Actions();

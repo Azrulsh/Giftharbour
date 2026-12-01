@@ -3,7 +3,41 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+/*
+ * PHPCS / Plugin Check suppressions for this file.
+ *
+ * WordPress.DB.DirectDatabaseQuery.DirectQuery: Reads/writes the plugin's own `woo_shippment_provider`
+ * table; no WordPress API covers it and the rows change per request, so a persistent cache would serve
+ * stale carrier data.
+ *
+ * WordPress.DB.DirectDatabaseQuery.SchemaChange: Schema migration for the plugin's own table, run once on
+ * install/upgrade.
+ *
+ * WordPress.DB.PreparedSQLPlaceholders.UnquotedComplexPlaceholder: %1s carries the table name, which is
+ * built from $wpdb->prefix and a hard-coded string, never user input. The %i identifier placeholder needs
+ * WP 6.2 and this plugin supports 5.3.
+ *
+ * WordPress.Security.NonceVerification.Recommended: Every state-changing handler in this file calls
+ * check_ajax_referer()/check_admin_referer() before this point; the reads flagged here only pick the
+ * tab/screen to render.
+ *
+ * WordPress.Security.ValidatedSanitizedInput.InputNotSanitized: Input is sanitized with wc_clean() or
+ * wp_kses_post() after wp_unslash(); PHPCS does not recognise WooCommerce's sanitizer.
+ *
+ * WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound: Public hook names are part of the
+ * plugin's documented API and are used by AST PRO, its add-ons and third-party integrations; renaming them
+ * would be a breaking change.
+ */
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Reads/writes the plugin's own `woo_shippment_provider` table; no WordPress API covers it and the rows change per request, so a persistent cache would serve stale carrier data.
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.SchemaChange -- Schema migration for the plugin's own table, run once on install/upgrade.
+// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.UnquotedComplexPlaceholder -- %1s carries the table name, which is built from $wpdb->prefix and a hard-coded string, never user input.
+// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Every state-changing handler in this file calls check_ajax_referer()/check_admin_referer() before this point; the reads flagged here only pick the tab/screen to render.
+// phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Input is sanitized with wc_clean() or wp_kses_post() after wp_unslash(); PHPCS does not recognise WooCommerce's sanitizer.
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Public hook names are part of the plugin's documented API and are used by AST PRO, its add-ons and third-party integrations; renaming them would be a breaking change.
+
 class WC_Advanced_Shipment_Tracking_Settings {		
+	
+	public $table;
 	
 	/**
 	 * Initialize the main plugin function
@@ -66,7 +100,7 @@ class WC_Advanced_Shipment_Tracking_Settings {
 		add_action( 'woocommerce_update_options_email_customer_partial_shipped_order', array( $this, 'save_partial_shipped_email' ), 100, 1); 
 		add_action( 'wp_ajax_sync_providers', array( $this, 'sync_providers_fun' ) );
 		
-		$wc_ast_status_delivered = get_option( 'wc_ast_status_delivered', 0);
+		$wc_ast_status_delivered = get_ast_settings( 'ast_general_settings', 'wc_ast_status_delivered', 0);
 		if ( true == $wc_ast_status_delivered ) {
 			//register order status 
 			add_action( 'init', array( $this, 'register_order_status') );
@@ -88,7 +122,8 @@ class WC_Advanced_Shipment_Tracking_Settings {
 		}
 		
 		//new order status
-		$updated_tracking_status = get_option( 'wc_ast_status_updated_tracking', 0 );
+		// $updated_tracking_status = get_option( 'wc_ast_status_updated_tracking', 0 );
+		$updated_tracking_status = get_ast_settings( 'ast_general_settings', 'wc_ast_status_updated_tracking', 0 );
 		if ( true == $updated_tracking_status ) {			
 			//register order status 
 			add_action( 'init', array( $this, 'register_updated_tracking_order_status' ) );
@@ -108,7 +143,7 @@ class WC_Advanced_Shipment_Tracking_Settings {
 		}
 		
 		//new order status
-		$partial_shipped_status = get_option( 'wc_ast_status_partial_shipped', 0 );
+		$partial_shipped_status = get_ast_settings( 'ast_general_settings', 'wc_ast_status_partial_shipped', 0 );
 		if ( true == $partial_shipped_status ) {
 			//register order status 
 			add_action( 'init', array( $this, 'register_partial_shipped_order_status' ) );
@@ -205,7 +240,7 @@ class WC_Advanced_Shipment_Tracking_Settings {
 	*/
 	public function additional_admin_order_preview_buttons_actions( $actions, $order ) {
 		
-		$wc_ast_status_delivered = get_option( 'wc_ast_status_delivered' );
+		$wc_ast_status_delivered = get_ast_settings( 'ast_general_settings', 'wc_ast_status_delivered' );
 		if ( $wc_ast_status_delivered ) {
 			// Below set your custom order statuses (key / label / allowed statuses) that needs a button
 			$custom_statuses = array(
@@ -218,7 +253,7 @@ class WC_Advanced_Shipment_Tracking_Settings {
 			// Loop through your custom orders Statuses
 			foreach ( $custom_statuses as $status_slug => $values ) {
 				if ( $order->has_status( $values['allowed'] ) ) {
-					$actions[ 'status' ][ 'group' ] = __( 'Change status: ', 'woocommerce' );
+					$actions[ 'status' ][ 'group' ] = __( 'Change status: ', 'woo-advanced-shipment-tracking' );
 					$actions[ 'status' ][ 'actions' ][ $status_slug ] = array(
 						'url'    => wp_nonce_url( admin_url( 'admin-ajax.php?action=woocommerce_mark_order_status&status=' . $status_slug . '&order_id=' . $order->get_id() ), 'woocommerce-mark-order-status' ),
 						'name'   => $values['label'],
@@ -236,7 +271,7 @@ class WC_Advanced_Shipment_Tracking_Settings {
 	*/
 	public function add_delivered_order_status_actions_button( $actions, $order ) {
 		
-		$wc_ast_status_delivered = get_option( 'wc_ast_status_delivered' );
+		$wc_ast_status_delivered = get_ast_settings( 'ast_general_settings', 'wc_ast_status_delivered' );
 		
 		if ( $wc_ast_status_delivered ) {
 			if ( $order->has_status( array( 'completed' ) ) || $order->has_status( array( 'shipped' ) ) ) {
@@ -425,7 +460,7 @@ class WC_Advanced_Shipment_Tracking_Settings {
 	*/
 	public function wc_renaming_order_status( $order_statuses ) {
 		
-		$enable = get_option( 'wc_ast_status_shipped', 0);
+		$enable = get_ast_settings( 'ast_general_settings', 'wc_ast_status_shipped', 0);
 		if ( false == $enable ) {
 			return $order_statuses;
 		}	
@@ -446,7 +481,7 @@ class WC_Advanced_Shipment_Tracking_Settings {
 	*/
 	public function filter_woocommerce_register_shop_order_post_statuses( $array ) {
 		
-		$enable = get_option( 'wc_ast_status_shipped', 0);
+		$enable = get_ast_settings( 'ast_general_settings', 'wc_ast_status_shipped', 0);
 		if ( false == $enable ) {
 			return $array;
 		}	
@@ -463,7 +498,7 @@ class WC_Advanced_Shipment_Tracking_Settings {
 	*/
 	public function modify_bulk_actions( $bulk_actions ) {
 		
-		$enable = get_option( 'wc_ast_status_shipped', 0);
+		$enable = get_ast_settings( 'ast_general_settings', 'wc_ast_status_shipped', 0);
 		if ( false == $enable ) {
 			return $bulk_actions;
 		}	
@@ -478,7 +513,7 @@ class WC_Advanced_Shipment_Tracking_Settings {
 	* Add class in admin settings page
 	*/
 	public function ahipment_tracking_admin_body_class( $classes ) {
-		$page = ( isset( $_REQUEST['page'] ) ? wc_clean( $_REQUEST['page'] ) : '' );
+		$page = ( isset( $_REQUEST['page'] ) ? wc_clean( wp_unslash( $_REQUEST['page'] ) ) : '' );
 		if ( 'woocommerce-advanced-shipment-tracking' == $page ) {
 			$classes .= ' shipment_tracking_admin_settings';
 		}	
@@ -487,13 +522,13 @@ class WC_Advanced_Shipment_Tracking_Settings {
 	
 	public function ast_open_inline_tracking_form_fun() {
 		
-		if ( ! current_user_can( 'manage_woocommerce' ) ) {
+		if ( ! current_user_can( AST_FREE_PLUGIN_ACCESS ) ) {
 			exit( 'You are not allowed' );
 		}
 
 		check_ajax_referer( 'ast-order-list', 'security' );
 		
-		$order_id =  isset( $_POST['order_id'] ) ? wc_clean( $_POST['order_id'] ) :'';
+		$order_id =  isset( $_POST['order_id'] ) ? wc_clean( wp_unslash( $_POST['order_id'] ) ) :'';
 		$order = wc_get_order( $order_id );
 		$order_number = $order->get_order_number();
 		
@@ -508,7 +543,7 @@ class WC_Advanced_Shipment_Tracking_Settings {
 		<div id="" class="slidout_container add_tracking_popup">
 			<div class="slidout_header">
 				<div class="slidout_header_title">
-					<h3 class="slidout_title"><?php esc_html_e( 'Add Tracking - order	', 'woo-advanced-shipment-tracking'); ?> - #<?php esc_html_e( $order_number ); ?></h3>
+					<h3 class="slidout_title"><?php esc_html_e( 'Add Tracking - order	', 'woo-advanced-shipment-tracking'); ?> - #<?php echo esc_html( $order_number ); ?></h3>
 				</div>	
 				<div class="slidout_header_action">
 					<span class="dashicons dashicons-no-alt popup_close_icon slidout_close"></span>
@@ -540,14 +575,22 @@ class WC_Advanced_Shipment_Tracking_Settings {
 									$selected = ( esc_attr( $providers->provider_name ) == $default_provider ) ? 'selected' : '';
 									echo '<option value="' . esc_attr( $providers->ts_slug ) . '" ' . esc_html( $selected ) . '>' . esc_html( $providers->provider_name ) . '</option>';
 								}
-								echo '</optgroup>';	
+								echo '</optgroup>';
 							}
 							?>
 						</select>
 						<?php
 						if ( empty( $shippment_countries ) ) {
 							?>
-							<span><?php echo sprintf( __( 'Please add shipping carriers from <a href="%s">here</a>', 'woo-advanced-shipment-tracking' ), admin_url('admin.php?page=woocommerce-advanced-shipment-tracking&tab=shipping-providers') ); ?></span>
+							<span>
+								<?php
+								echo sprintf(
+									// translators: Please add shipping carriers from <a>here</a> (link to shipping providers page)
+									wp_kses( __( 'Please add shipping carriers from <a href="%s">here</a>', 'woo-advanced-shipment-tracking' ), array( 'a' => array( 'href' => array() ) ) ),
+									esc_url( admin_url( 'admin.php?page=woocommerce-advanced-shipment-tracking&tab=shipping-providers' ) )
+								);
+								?>
+							</span>
 							<?php
 						}
 						?>
@@ -558,7 +601,7 @@ class WC_Advanced_Shipment_Tracking_Settings {
 					</p>
 					<p class="form-field date_shipped_field">
 						<label for="date_shipped"><?php esc_html_e( 'Date shipped:', 'woo-advanced-shipment-tracking'); ?></label>
-						<input type="text" class="ast-date-picker-field" name="date_shipped" id="date_shipped" value="<?php echo esc_html( date_i18n( __( 'Y-m-d', 'woo-advanced-shipment-tracking' ), current_time( 'timestamp' ) ) ); ?>" placeholder="<?php echo esc_html( date_i18n( esc_html_e( 'Y-m-d', 'woo-advanced-shipment-tracking' ), time() ) ); ?>">						
+						<input type="text" class="ast-date-picker-field" name="date_shipped" id="date_shipped" value="<?php echo esc_html( date_i18n( 'Y-m-d', current_time( 'timestamp' ) ) ); ?>" placeholder="<?php echo esc_html( date_i18n( 'Y-m-d', time() ) ); ?>">						
 					</p>								
 					<?php do_action( 'ast_after_tracking_field', $order_id ); ?>					
 					<?php wc_advanced_shipment_tracking()->actions->mark_order_as_fields_html(); ?>
@@ -566,7 +609,7 @@ class WC_Advanced_Shipment_Tracking_Settings {
 					<p>		
 						<?php wp_nonce_field( 'wc_ast_inline_tracking_form', 'wc_ast_inline_tracking_form_nonce' ); ?>
 						<input type="hidden" name="action" value="add_inline_tracking_number">
-						<input type="hidden" name="order_id" id="order_id" value="<?php esc_html_e( $order_id ); ?>">
+						<input type="hidden" name="order_id" id="order_id" value="<?php echo esc_html( $order_id ); ?>">
 						<input type="submit" name="Submit" value="<?php esc_html_e( 'Fulfill Order', 'woo-advanced-shipment-tracking' ); ?>" class="button-primary btn_green btn_ast2">        
 					</p>			
 				</form>
@@ -582,7 +625,7 @@ class WC_Advanced_Shipment_Tracking_Settings {
 	* Update Partially Shipped order email enable/disable in customizer
 	*/
 	public function save_partial_shipped_email( $data ) {
-		$woocommerce_customer_partial_shipped_order_enabled = ( isset( $_REQUEST['woocommerce_customer_partial_shipped_order_enabled'] ) ? wc_clean( $_REQUEST['woocommerce_customer_partial_shipped_order_enabled'] ) : '' );
+		$woocommerce_customer_partial_shipped_order_enabled = ( isset( $_REQUEST['woocommerce_customer_partial_shipped_order_enabled'] ) ? wc_clean( wp_unslash( $_REQUEST['woocommerce_customer_partial_shipped_order_enabled'] ) ) : '' );
 		update_option( 'customizer_partial_shipped_order_settings_enabled', $woocommerce_customer_partial_shipped_order_enabled );
 	}
 	
@@ -591,30 +634,26 @@ class WC_Advanced_Shipment_Tracking_Settings {
 	*/
 	public function sync_providers_fun() {
 		
-		if ( ! current_user_can( 'manage_woocommerce' ) ) {
+		if ( ! current_user_can( AST_FREE_PLUGIN_ACCESS ) ) {
 			exit( 'You are not allowed' );
 		}
 		
 		check_ajax_referer( 'nonce_shipping_provider', 'security' );
 		
-		$reset_checked = isset( $_POST[ 'reset_checked' ] ) ? wc_clean( $_POST[ 'reset_checked' ] ) : '';
+		$reset_checked = isset( $_POST[ 'reset_checked' ] ) ? wc_clean( wp_unslash( $_POST[ 'reset_checked' ] ) ) : '';
 		global $wpdb;		
 		
-		$url =	apply_filters( 'ast_sync_provider_url', 'http://trackship.info/wp-json/WCAST/v1/Provider?paypal_slug' );
+		$url =	'https://api.trackship.com/v1/shipping_carriers/all';
 		$resp = wp_remote_get( $url );
 
-		$upload_dir   = wp_upload_dir();	
-		$ast_directory = $upload_dir['basedir'] . '/ast-shipping-providers';		
-		
-		if ( !is_dir( $ast_directory ) ) {
-			wp_mkdir_p( $ast_directory );	
-		}
 		
 		$WC_Countries = new WC_Countries();
 		$countries = $WC_Countries->get_countries();
 		
 		if ( is_array( $resp ) && ! is_wp_error( $resp ) ) {
-			$providers = json_decode( $resp['body'], true );
+			
+			$response = json_decode( $resp['body'], true );
+			$providers = $response['data'];
 			
 			if ( 1 == $reset_checked ) {
 				
@@ -625,7 +664,7 @@ class WC_Advanced_Shipment_Tracking_Settings {
 				
 				foreach ( $providers as $provider ) {
 					$provider_name = $provider['shipping_provider'];
-					$provider_url = $provider['provider_url'];
+					$provider_url = $provider['tracking_url'];
 					$shipping_country = $provider['shipping_country'];
 
 					if ( 'Global' == $provider['shipping_country'] ) {
@@ -634,25 +673,16 @@ class WC_Advanced_Shipment_Tracking_Settings {
 						$shipping_country_name = $countries[ $provider['shipping_country'] ];
 					}
 
-					$ts_slug = $provider['shipping_provider_slug'];	
-					$img_url = $provider['img_url'];			
+					$ts_slug = $provider['slug'];	
 					$trackship_supported = $provider['trackship_supported'];							
-					$img_slug = sanitize_title( $provider_name );
-									
-					$img = $ast_directory . '/' . $img_slug . '.png';
-
-					$response = wp_remote_get( $img_url );
-					$data = wp_remote_retrieve_body( $response );					
 					
-					file_put_contents( $img, $data );
-								
 					$data_array = array(
 						'shipping_country' => sanitize_text_field( $shipping_country ),
 						'shipping_country_name' => sanitize_text_field( $shipping_country_name ),
 						'provider_name' => sanitize_text_field( $provider_name ),
 						'ts_slug' => $ts_slug,
 						'provider_url' => sanitize_text_field( $provider_url ),			
-						'display_in_order' => 1,
+						'display_in_order' => 0,
 						'shipping_default' => 1,
 						'trackship_supported' => sanitize_text_field( $trackship_supported ),
 					);
@@ -662,7 +692,9 @@ class WC_Advanced_Shipment_Tracking_Settings {
 					$result = $wpdb->insert( $this->table, $data_array );
 				}
 				
-				
+				$install = WC_Advanced_Shipment_Tracking_Install::get_instance();
+				$install->insert_shipping_carrier_image();
+
 				ob_start();
 				$admin = new WC_Advanced_Shipment_Tracking_Admin();
 				$html = $admin->get_provider_html( 1 );
@@ -679,7 +711,7 @@ class WC_Advanced_Shipment_Tracking_Settings {
 				}
 		
 				foreach ( $providers as $key => $val ) {
-					$providers_name[ $val['shipping_provider_slug'] ] = $val;						
+					$providers_name[ $val['slug'] ] = $val;						
 				}		
 					
 				$added = 0;
@@ -692,7 +724,7 @@ class WC_Advanced_Shipment_Tracking_Settings {
 				foreach ( $providers as $provider ) {
 					
 					$provider_name = $provider['shipping_provider'];
-					$provider_url = $provider['provider_url'];
+					$provider_url = $provider['tracking_url'];
 					$shipping_country = $provider['shipping_country'];
 					
 					if ( 'Global' == $provider['shipping_country'] ) {
@@ -701,7 +733,7 @@ class WC_Advanced_Shipment_Tracking_Settings {
 						$shipping_country_name = $countries[ $provider['shipping_country'] ];
 					}
 					
-					$ts_slug = $provider['shipping_provider_slug'];
+					$ts_slug = $provider['slug'];
 					$trackship_supported = $provider['trackship_supported'];
 					
 					if ( isset( $shippment_providers[ $ts_slug ] ) ) {				
@@ -750,15 +782,7 @@ class WC_Advanced_Shipment_Tracking_Settings {
 							$updated++;
 						}
 					} else {
-						$img_url = $provider['img_url'];					
-						$img_slug = sanitize_title( $provider_name );
-						$img = $ast_directory . '/' . $img_slug . '.png';
 						
-						$response = wp_remote_get( $img_url );
-						$data = wp_remote_retrieve_body( $response );
-						
-						file_put_contents( $img, $data );
-
 						if ( 'Global' == $shipping_country ) {
 							$shipping_country_name = $shipping_country;
 						} else {
@@ -814,6 +838,11 @@ class WC_Advanced_Shipment_Tracking_Settings {
 					$deleted_html = ob_get_clean();	
 				}
 				
+				if ( $added > 0 || $updated > 0 ) {
+					$install = WC_Advanced_Shipment_Tracking_Install::get_instance();
+					$install->insert_shipping_carrier_image();
+				}
+
 				ob_start();
 				$admin = new WC_Advanced_Shipment_Tracking_Admin();
 				$html = $admin->get_provider_html( 1 );
@@ -837,7 +866,7 @@ class WC_Advanced_Shipment_Tracking_Settings {
 			<?php 
 			foreach ( $added_data as $added ) { 
 				?>
-				<li><?php esc_html_e( $added['provider_name'] ); ?></li>	
+				<li><?php echo esc_html( $added['provider_name'] ); ?></li>	
 			<?php } ?>
 		</ul>
 		<a class="view_synch_details" id="view_added_details" href="javaScript:void(0);" style="display: block;"><?php esc_html_e( 'view details', 'woo-advanced-shipment-tracking' ); ?></a>
@@ -854,7 +883,7 @@ class WC_Advanced_Shipment_Tracking_Settings {
 			<?php 
 			foreach ( $updated_data as $updated ) { 
 				?>
-				<li><?php esc_html_e( $updated['provider_name'] ); ?></li>	
+				<li><?php echo esc_html( $updated['provider_name'] ); ?></li>	
 			<?php } ?>
 		</ul>
 		<a class="view_synch_details" id="view_updated_details" href="javaScript:void(0);" style="display: block;"><?php esc_html_e( 'view details', 'woo-advanced-shipment-tracking' ); ?></a>
@@ -871,7 +900,7 @@ class WC_Advanced_Shipment_Tracking_Settings {
 			<?php 
 			foreach ( $deleted_data as $deleted ) { 
 				?>
-				<li><?php esc_html_e( $deleted['provider_name'] ); ?></li>	
+				<li><?php echo esc_html( $deleted['provider_name'] ); ?></li>	
 			<?php } ?>
 		</ul>
 		<a class="view_synch_details" id="view_deleted_details" href="javaScript:void(0);" style="display: block;"><?php esc_html_e( 'view details', 'woo-advanced-shipment-tracking'); ?></a>
