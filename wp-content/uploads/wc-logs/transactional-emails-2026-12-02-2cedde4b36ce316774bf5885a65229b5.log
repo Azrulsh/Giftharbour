@@ -1,0 +1,1 @@
+2026-12-02T13:30:14+00:00 WARNING Email "cancelled_order" for order #399 failed to send: Could not instantiate mail function. CONTEXT: {"email_type":"cancelled_order","status":"failed","recipient":"Saumya","order":399}
