@@ -159,7 +159,7 @@ if ( ! class_exists( 'GetWooPlugins_Plugin_Deactivate_Feedback', false ) ) :
 			}
 
 			$response = wp_remote_post( esc_url_raw( $api_url ), array(
-				'sslverify' => false,
+				'sslverify' => true,
 				'timeout'   => 30,
 				'body'      => $request_body
 			) );

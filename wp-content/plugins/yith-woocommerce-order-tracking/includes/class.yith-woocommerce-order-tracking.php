@@ -704,15 +704,15 @@ if ( ! class_exists( 'YITH_WooCommerce_Order_Tracking' ) ) {
 			$order_tracking_code = $order->get_meta( 'ywot_tracking_code' );
 			$order_carrier_name  = $order->get_meta( 'ywot_carrier_name' );
 			$order_pick_up_date  = $order->get_meta( 'ywot_pick_up_date' );
-			$order_carrier_link  = $order->get_meta( 'ywot_carrier_url' );
-			$carrier_link        = ! empty( $order_carrier_link ) ? '<a href="' . esc_url( $order_carrier_link ) . '" target="_blank">' . wp_kses_post( $order_carrier_name ) . '</a>' : '<span>' . wp_kses_post( $order_carrier_name ) . '</span>';
+			$order_carrier_link  = esc_url_raw( $order->get_meta( 'ywot_carrier_url' ), array( 'http', 'https' ) );
+			$carrier_link        = ! empty( $order_carrier_link ) ? '<a href="' . esc_url( $order_carrier_link, array( 'http', 'https' ) ) . '" target="_blank" rel="noopener noreferrer">' . esc_html( $order_carrier_name ) . '</a>' : '<span>' . esc_html( $order_carrier_name ) . '</span>';
 
 			$message = str_replace(
 				array( '[carrier_name]', '[pickup_date]', '[track_code]', '[carrier_link]' ),
 				array(
-					$order_carrier_name,
-					date_i18n( get_option( 'date_format' ), strtotime( $order_pick_up_date ) ),
-					$order_tracking_code,
+					esc_html( $order_carrier_name ),
+					esc_html( date_i18n( get_option( 'date_format' ), strtotime( $order_pick_up_date ) ) ),
+					esc_html( $order_tracking_code ),
 					$carrier_link,
 				),
 				$pattern
@@ -735,12 +735,10 @@ if ( ! class_exists( 'YITH_WooCommerce_Order_Tracking' ) ) {
 			}
 
 			$message   = $this->get_picked_up_message( $order );
-			$track_url = $order->get_meta( 'ywot_carrier_url' );
-
-			$href = ! empty( $track_url ) ? 'href="' . $track_url . '" target="_blank"' : '';
+			$track_url = esc_url_raw( $order->get_meta( 'ywot_carrier_url' ), array( 'http', 'https' ) );
 
 			?>
-				<a class="button track-button <?php echo esc_attr( $css_class ); ?>" <?php echo wp_kses_post( $href ); ?> data-title="<?php echo esc_attr( $message ); ?>">
+				<a class="button track-button <?php echo esc_attr( $css_class ); ?>" <?php if ( ! empty( $track_url ) ) : ?>href="<?php echo esc_url( $track_url, array( 'http', 'https' ) ); ?>" target="_blank" rel="noopener noreferrer"<?php endif; ?> data-title="<?php echo esc_attr( $message ); ?>">
 					<span class="ywot-icon-delivery track-icon"></span>
 
 					<?php
@@ -796,7 +794,7 @@ if ( ! class_exists( 'YITH_WooCommerce_Order_Tracking' ) ) {
 				$tracking_code = isset( $_POST['ywot_tracking_code'] ) ? sanitize_text_field( wp_unslash( $_POST['ywot_tracking_code'] ) ) : '';
 				$pick_up_date  = isset( $_POST['ywot_pick_up_date'] ) ? sanitize_text_field( wp_unslash( $_POST['ywot_pick_up_date'] ) ) : '';
 				$carrier_name  = isset( $_POST['ywot_carrier_name'] ) ? sanitize_text_field( wp_unslash( $_POST['ywot_carrier_name'] ) ) : '';
-				$carrier_url   = isset( $_POST['ywot_carrier_url'] ) ? sanitize_text_field( wp_unslash( $_POST['ywot_carrier_url'] ) ) : '';
+				$carrier_url   = isset( $_POST['ywot_carrier_url'] ) ? esc_url_raw( wp_unslash( $_POST['ywot_carrier_url'] ), array( 'http', 'https' ) ) : '';
 				//phpcs:enable WordPress.Security.NonceVerification
 
 				$order->update_meta_data( 'ywot_picked_up', $picked_up );
