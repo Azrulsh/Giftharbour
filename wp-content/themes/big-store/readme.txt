@@ -1,16 +1,15 @@
 == Theme: Big Store ==
 Contributors: ThemeHunk
 Tags: wide-blocks, block-patterns, block-styles, editor-style, e-commerce, blog, block-patterns, grid-layout, one-column, two-columns, three-columns, four-columns, left-sidebar, right-sidebar, custom-background, custom-colors, custom-header, custom-logo, custom-menu, add_editor_style, featured-image-header, featured-images, footer-widgets, full-width-template, sticky-post, theme-options, threaded-comments, translation-ready.
-Requires at least: WordPress 5.0
-Requires PHP: 7.0
-Tested up to: 6.3
-Stable tag: 1.9.9
+Requires PHP: 5.5
+Tested up to: 7.1
+Stable tag: 2.1.9
 License: GPLv3 or later
 License URL: https://www.gnu.org/licenses/gpl-3.0.en.html
 
 
 == Description ==
-Big Store is an eCommerce WordPress theme specially made for shopping websites. You can create any type of online store website using it. Theme is best suited for Fashion & Clothing store, furniture, grocery, clothing, electronic, gadget store and decorative gifts stores. Theme option panel is so easy to use and theme is also fully responsive to each & every device like Mobile, ipads etc. Some theme features are Tabbed product carousel, Woo Category layouts, Header & Footer combinations, quick view, translation ready, Ajax search, shop with category, Top slider layouts, Product Filter, Product styles, Color & Background options etc. Theme is deeply integrated with WooCommerce plugin to sell your products online.  See demo here: https://themehunk.com/big-store-ecommerce-wordpress-theme/
+Big Store is an eCommerce WordPress theme specially made for shopping websites. You can create any type of online store website using it. Theme is best suited for Fashion & Clothing store, furniture, grocery, clothing, electronic, gadget store and decorative gifts stores. Theme option panel is so easy to use and theme is also fully responsive to each & every device like Mobile, ipads etc. Some theme features are Tabbed product carousel, Woo Category layouts, Header & Footer combinations, quick view, translation ready, Ajax search, shop with category, Top slider layouts, Product Filter, Product styles, Color & Background options etc. Theme is deeply integrated with WooCommerce plugin to sell your products online.  See demo here: https://wpthemes.themehunk.com/big-store-electro
 
 For more information about Theme https://www.themehunk.com
 
@@ -23,6 +22,110 @@ Yes our theme supports builder
 Yes, this theme is tested with latest version of WordPress, you can use it for your site.
 
 == Changelog ==
+
+= 2.1.9 =
+* Security: Shop infinite scroll / load more now accepts only public query vars and products.
+* Security: Sanitized cart remove and live search AJAX input; escaped search results.
+* Security: Escaped output in My Account link, customizer controls and theme options page.
+* Fix: Recommended plugin activation not working (AJAX action conflict with Lead Form Builder).
+* Fix: "Home Page Activated" status not showing after home page setup.
+* Update: Theme options page (Appearance > Big Store Options) redesigned.
+* Update: Header cart border radius matched with wishlist and account icons.
+
+= 2.1.8 =
+* Update: Style Improved.
+
+= 2.1.7 =
+* Update: Style updated.
+
+= 2.1.6 =
+* Update: Unused code removed.
+* Update: Style updated.
+* Update: Store One added.
+
+= 2.1.5 =
+* Update: $this remove from custom.js & woocommerce.js
+
+= 2.1.4 =
+* Update: Header style updated.
+* Update: Header and mobile icon changed.
+* Update: cart icon and design issue fixed.
+
+= 2.1.3 =
+* Fix: TH TOP Child theme error removed.
+* Child theme tested with current running version error free.
+
+= 2.1.2 =
+* Update:
+1. TH WISHLIST INETEGRATED.
+2. Style Improved
+5. No open code present (__load_text_domain error)
+6. TH Wishlist added in Option Panel.
+7. Hooks added at after & before of haeder and footer also class added in these tags.
+8. Product layouts style issue resolved.
+9. Update: Header implementation through hooks using do_action( 'big_store_header' );
+10. Update: Footer implementation through hooks using do_action( 'big_store_footer' );
+11. Update: Absolute path in th-icon issue resolved.
+12. th-icon fonts included through to remove Absolute path error.
+13. get_template_parts removed from init.php
+
+= 2.1.1 =
+* Update: Theme tested with WooCommerce 9.8.5. & style of breadcrumb and mobile menu updated.
+* Update: Woocommerce checkout page .woocommerce-checkout .thunk-content-wrap {
+    display: -webkit-flex;
+}
+* Update: Header Footer added.
+
+= 2.1.0 =
+* Update: _load_textdomain_just_in_time was called incorrectly issue resolved.
+
+= 2.0.9 =
+* Update: Patchstack issues resolved.
+* Update: Ajax function security added.
+
+
+= 2.0.8 =
+* Update: Banner notification updated.
+* Update: Warning oneclick deo import undefine error removed.
+* Update Search Icon issue resolved.
+
+= 2.0.7 =
+* Update: Banner notification added.
+* Fix: Security Issue Fixed.
+* Update: New Wishlist added.
+* New: Vayu Blocks added in recommended plugins.
+* New: big-store added in new imprter.
+* Update: Welcome tab style issue updated.
+* New: Twitter share button added. 
+* Update: Video tab removed.
+* Update: Theme tested with new importer.
+
+= 2.0.6 =
+* Update: Notification style improved.
+
+= 2.0.5 =
+* Update: One click demo import added in required plugins.
+* Update: Theme made compatible with WPML RTL.
+* Update: the admin notice style issue resolved.
+
+= 2.0.4 =
+* Update: Theme limitation added.
+
+= 2.0.3 =
+* New: Plugin Activation added.
+* Update: big_store_is_json() moved to admin-function.php.
+
+= 2.0.2 =
+* Update: New theme.json version 3 added.
+
+= 2.0.1 =
+* Update: Remove quantity button when only 1 product remaining in stock.
+
+= 2.0.0 =
+* Update: Single Product Style Improved.
+* Fixed: Image broken.
+* Update: Add child theme download link.
+* Remove : Facebook join group.
 
 = 1.9.9 =
 * Update: Style Improved.
@@ -256,8 +359,9 @@ Yes, this theme is tested with latest version of WordPress, you can use it for y
 Initial release
 
 == Upgrade Notice ==
-= 1.9.9 =
-* Update: Style Improved.
+
+= 2.1.1 =
+* Update: Theme tested with WooCommerce 9.8.5. & style of breadcrumb and mobile menu updated.
 
 == Resources ==
  

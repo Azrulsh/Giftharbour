@@ -2,36 +2,34 @@
 // BigStoreLib
 /**************/
 (function ($) {
+    var wpmlRtl = $('html').attr('dir');
     var BigStoreLib = {
-        init: function (){
-            this.bindEvents();
-        },
-        bindEvents: function (){
-              
-             var $this = this;
-             $this.sticky_header();
-             $this.sticky_sidebar_hide_toggle();
-             $this.sticky_product_search();
-             $this.pre_loader();
-             $this.CatMenu();
-             $this.DefaultMenu();
-             $this.MainMenu();
-             $this.StickMenu();
-             $this.AboveMenu();
-             $this.MobileMenuFunction();
-             $this.mobile_menu_with_woocat();
-             $this.Top2Slider();
-             $this.TopMultiSlide();
-             $this.TopFullSlide();
+         init: function () {
+             BigStoreLib.sticky_header();
+             BigStoreLib.sticky_sidebar_hide_toggle();
+             BigStoreLib.sticky_product_search();
+             BigStoreLib.pre_loader();
+             BigStoreLib.CatMenu();
+             BigStoreLib.DefaultMenu();
+             BigStoreLib.MainMenu();
+             BigStoreLib.StickMenu();
+             BigStoreLib.AboveMenu();
+             BigStoreLib.MobileMenuFunction();
+             BigStoreLib.mobile_menu_with_woocat();
+             BigStoreLib.Top2Slider();
+             BigStoreLib.TopMultiSlide();
+             BigStoreLib.TopFullSlide();
                 if(big_store.big_store_move_to_top_optn){
-                  $this.MoveToTop();
+                  BigStoreLib.MoveToTop();
                 }
              if($('.header__cat__item.dropdown').length!==0){
-             $this.cat_toggle();
+             BigStoreLib.cat_toggle();
              }
 
-             $this.MobilenavBar();
+             BigStoreLib.MobilenavBar();
+             BigStoreLib.CategoryFlyout();
         },
+        
         sticky_sidebar_hide_toggle: function () {
                if($('#sidebar-primary.bigstr-sticky-sidebar').length!==0){
                       var lastScrollTop = 0;
@@ -262,7 +260,7 @@
                 });
         },
         Top2Slider:function(){
-          if(big_store.big_store_rtl==true){
+          if(big_store.big_store_rtl==true || wpmlRtl == 'rtl'){
           var bgstr_rtl = true;
          }else{
           var bgstr_rtl = false;
@@ -337,7 +335,7 @@
                           
         },
         TopMultiSlide:function(){
-                if(big_store.big_store_rtl==true){
+               if(big_store.big_store_rtl==true || wpmlRtl == 'rtl'){
                   var bgstr_rtl = true;
                 }else{
                   var bgstr_rtl = false;
@@ -380,7 +378,7 @@
 
            },
            TopFullSlide:function(){
-                if(big_store.big_store_rtl==true){
+               if(big_store.big_store_rtl==true || wpmlRtl == 'rtl'){
                   var bgstr_rtl = true;
                 }else{
                   var bgstr_rtl = false;
@@ -423,7 +421,7 @@
 
            },
 
-            MoveToTop:function(){
+            MoveToTop:function(){ 
                       /**************************************************/
                       // Show-hide Scroll to top & move-to-top arrow
                       /**************************************************/
@@ -448,6 +446,76 @@
                      
                 },
                 
+                 CategoryFlyout:function(){
+
+                        function initCategoryFlyout(){
+
+        // Sirf desktop
+        if($(window).width() <= 1024){
+            $('.category-flyout').hide();
+            $('.product-cat-list > li').off('.flyout');
+            return;
+        }
+
+        $('.product-cat-list > li').off('.flyout');
+
+        const flyout = $('.category-flyout');
+
+        $('.product-cat-list > li').on('mouseenter.flyout', function(){
+
+            const submenu = $(this).children('.children');
+
+            if(!submenu.length){
+                flyout.hide();
+                return;
+            }
+
+            const rect = this.getBoundingClientRect();
+
+            flyout.html('');
+
+            flyout.append(
+                $('<ul>').append(
+                    submenu.children().clone(true)
+                )
+            );
+
+            flyout.css({
+                position: 'fixed',
+                top: rect.top,
+                left: rect.right,
+                display: 'block'
+            });
+
+        });
+
+        $('.menu-category-list, .category-flyout')
+            .off('mouseleave.flyout')
+            .on('mouseleave.flyout', function(){
+
+                setTimeout(function(){
+
+                    if(
+                        !$('.menu-category-list:hover').length &&
+                        !$('.category-flyout:hover').length
+                    ){
+                        flyout.hide();
+                    }
+
+                },100);
+
+            });
+    }
+
+    // Initial load
+    initCategoryFlyout();
+
+    // Window resize par re-check
+    $(window).on('resize', function(){
+        initCategoryFlyout();
+    });
+
+        },  
 
                MobilenavBar:function(){
                  //show ,hide

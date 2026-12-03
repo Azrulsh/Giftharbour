@@ -18,6 +18,13 @@ function openTab(evt, tabName) {
   // Show the current tab, and add an "active" class to the button that opened the tab
   document.getElementById(tabName).style.display = "block";
   evt.currentTarget.className += " active";
+
+  // Keep the open tab in the URL so reloads/back links land on it.
+  if (window.history && window.history.replaceState) {
+    var url = new URL(window.location.href);
+    url.searchParams.set('th-tab', tabName.toLowerCase());
+    window.history.replaceState(null, '', url.toString());
+  }
 }
 
 
@@ -25,7 +32,7 @@ function openTab(evt, tabName) {
 
     THoptionAdmin = {
         init: function(){
-            this.rPlugins = ['themehunk-customizer', 'one-click-demo-import', 'woocommerce','th-advance-product-search','th-all-in-one-woo-cart'];
+            this.rPlugins = ['themehunk-customizer'];
 
             this._bind();
             this._importActiveBtn();
@@ -42,7 +49,7 @@ function openTab(evt, tabName) {
             $class = jQuery('.default-home');
             THoptionAdmin._loaderActive($class,"Home Page Setup");
             var data = {
-                'action': 'default_home',
+                'action': 'big_store_default_home',
                 'home': 'saved',
                 'nonce': THAdmin.nonce,
             };
@@ -69,12 +76,11 @@ function openTab(evt, tabName) {
             rPlugins.forEach(element => {
                         const activeCheck = document.querySelector('.'+element+'.disabled');
                         if(activeCheck) {
-                            i++;
-                            if(i>5){
+                            
                                 var importdemo = jQuery( '.importdemo');
                                 importdemo.removeClass( 'disabled' ).attr('href',THAdmin.oneClickDemo);
                                 importdemo.addClass( 'ztabtn ' );
-                            };
+                            
                         }
                 });
         },
@@ -145,25 +151,36 @@ function openTab(evt, tabName) {
                 type : 'POST',
 
                 data : {
-                    action : 'th_activeplugin',
+                    action : 'big_store_activeplugin',
                     init   :  $init,
                     slug   :  $slug,
                     nonce  : THAdmin.nonce,
                 }
             }).done(function ( response ){
-            	if( response.success) {
-                 $message.removeClass( 'button-primary updating-message' )
+            	if( response && response.success) {
+                 $message.removeClass( 'activate-now button-primary updating-message' )
                 .addClass( 'disabled' )
-                .html( 'Activated');
+                .html( $message.data('activated') );
                     THoptionAdmin._pluginexists($slug); //import butoon check
 
 					} else {
-
-						$message.removeClass( 'updating-message' );
-
+						THoptionAdmin._activateFailed( $message, response && response.data ? response.data.message : '' );
 					}
 
+            }).fail(function ( xhr ){
+                THoptionAdmin._activateFailed( $message, xhr.statusText );
             });
+        },
+        /**
+         * Reset button so user can retry when activation fails.
+         */
+        _activateFailed: function( $message, error ){
+            $message.removeClass( 'updating-message disabled' )
+                .addClass( 'activate-now button-primary' )
+                .html( 'Activate Now' );
+            if ( error ) {
+                console.error( 'Plugin activation failed: ' + error );
+            }
         },
         /**
          * Plugin activation

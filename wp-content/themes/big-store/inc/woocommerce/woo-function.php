@@ -199,6 +199,12 @@ remove_action( 'woocommerce_after_shop_loop_item_title', 'woocommerce_template_l
 remove_action('woocommerce_init','th_compare_add_action_shop_list');
 //To disable th compare Pro button 
 remove_action('woocommerce_init', 'tpcp_add_action_shop_list');
+// To disable Wishlist button for loop button at shop page
+remove_action( 'wp', 'thwl_hook_wishlist_loop_button_position');
+
+// To disable Wishlist button for loop button at single page
+// remove_action( 'wp', 'thwl_hook_wishlist_single_button_position');
+
 /***************/
 // single page
 /***************/
@@ -289,12 +295,9 @@ return $plugin_version;
 /**********************/
 if ( ! function_exists('big_store_whish_list_both')){
  function big_store_whish_list_both($pid){
-      if( class_exists( 'YITH_WCWL' )){
-        big_store_whish_list($pid);
-    }
-    elseif( ( class_exists( 'WPCleverWoosw' ))){
-     echo do_shortcode('[woosw id='.$pid.']');
-    }
+  global $product;
+  $pid = $product->get_id();
+        big_store_whish_list($pid);  
 }
 }
 
@@ -341,13 +344,29 @@ function big_store_add_to_compare_fltr($pid){
  } 
 
   function big_store_whish_list($pid){
-       if( shortcode_exists( 'yith_wcwl_add_to_wishlist' ) ){
-        echo '<div class="thunk-wishlist">
-        <span class="thunk-wishlist-inner">'.do_shortcode('[yith_wcwl_add_to_wishlist  product_id='.$pid.' icon="th-icon th-icon-heart1" label="wishlist" already_in_wishslist_text="Already" browse_wishlist_text="Added"]' ).'</span></div>';
-     }
-     elseif( ( class_exists( 'WPCleverWoosw' ))){
-     echo do_shortcode('[woosw id='.$pid.']');
-    }
+     //   if( shortcode_exists( 'yith_wcwl_add_to_wishlist' ) ){
+     //    echo '<div class="thunk-wishlist">
+     //    <span class="thunk-wishlist-inner">'.do_shortcode('[yith_wcwl_add_to_wishlist  product_id='.$pid.' icon="th-icon th-icon-heart1" label="wishlist" already_in_wishslist_text="Already" browse_wishlist_text="Added"]' ).'</span></div>';
+     // }
+
+    if ( shortcode_exists( 'thwl_add_to_wishlist' ) ) { ?>
+            <div class="thunk-wishlist"><span class="thunk-wishlist-inner">
+              <?php echo do_shortcode('[thwl_add_to_wishlist 
+                product_id="' . esc_attr($pid) . '" 
+                add_icon="th-icon th-icon-heart1" 
+                add_text="" 
+                add_browse_icon="th-icon th-icon-favorite"
+                browse_text=""
+                theme_style="yes"
+                icon_style="icon_only_no_style"
+                custom_class="th-wishlist-integrated"
+              ]'); ?>
+              </span></div>
+      <?php  }
+      elseif( shortcode_exists( 'yith_wcwl_add_to_wishlist' ) ){?>
+        <div class="thunk-wishlist"><span class="thunk-wishlist-inner"><?php echo do_shortcode('[yith_wcwl_add_to_wishlist  product_id='.esc_attr($pid).' icon="th-icon th-icon-favorite" label='.__('wishlist','big-store').'
+         already_in_wishslist_text='.__('Already','big-store').' browse_wishlist_text='.__('Added','big-store').']' );?></span></div>
+      <?php  }
 
  } 
 
@@ -356,7 +375,13 @@ function big_store_add_to_compare_fltr($pid){
 /** wishlist url**/
 /**********************/
 function big_store_whishlist_url(){
-$wishlist_page_id =  get_option( 'yith_wcwl_wishlist_page_id' );
+$wishlist_page_id = '';
+  if (class_exists( 'THWL_Wishlist' )) {
+    $wishlist_page_id =  get_option( 'thwl_page_id' );
+  }
+  elseif( class_exists( 'YITH_WCWL' ) ){
+    $wishlist_page_id =  get_option( 'yith_wcwl_wishlist_page_id' );
+  }
 $wishlist_permalink = get_the_permalink( $wishlist_page_id );
 return $wishlist_permalink ;
 } 
@@ -364,23 +389,47 @@ return $wishlist_permalink ;
 /** My Account Menu **/
 function big_store_account(){
  if ( is_user_logged_in() ){
-  $return = '<a class="account" href="'.get_permalink( get_option('woocommerce_myaccount_page_id') ).'"><span class="th-icon th-icon-user"></span></a></a>';
+  $return = '<a class="account" href="'.esc_url( get_permalink( get_option('woocommerce_myaccount_page_id') ) ).'"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-user w-6 h-6 stroke-[1.5px]" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg></a>';
   } 
  else {
-  $return = '<a class="account" href="'.get_permalink( get_option('woocommerce_myaccount_page_id') ).'"><span class="th-icon th-icon-lock1"></a>';
+  $return = '<a class="account" href="'.esc_url( get_permalink( get_option('woocommerce_myaccount_page_id') ) ).'"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-user w-6 h-6 stroke-[1.5px]" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg></a>';
 }
  echo $return;
  }
 
  // Plus Minus Quantity Buttons @ WooCommerce Single Product Page
-add_action( 'woocommerce_before_add_to_cart_quantity', 'big_store_display_quantity_minus',10,2 );
+add_action( 'woocommerce_before_add_to_cart_quantity', 'big_store_display_quantity_minus', 10, 2 );
 function big_store_display_quantity_minus(){
-    echo '<div class="big-store-quantity"><button type="button" class="minus" >-</button>';
+    global $product;
+
+    // Get the product ID
+    $product_id = $product->get_id();
+
+    // Check if stock management is enabled
+    $manage_stock = get_post_meta( $product_id, '_manage_stock', true );
+
+    // Check if the product has stock management and the quantity is greater than 1
+    if ( ( $manage_stock === 'no' ) || ( $manage_stock === 'yes' && $product->get_stock_quantity() > 1 ) ) {
+        echo '<div class="big-store-quantity"><button type="button" class="minus" >-</button>';
+    }
 }
-add_action( 'woocommerce_after_add_to_cart_quantity', 'big_store_display_quantity_plus',10,2 );
+
+add_action( 'woocommerce_after_add_to_cart_quantity', 'big_store_display_quantity_plus', 10, 2 );
 function big_store_display_quantity_plus(){
-    echo '<button type="button" class="plus" >+</button></div>';
+    global $product;
+
+    // Get the product ID
+    $product_id = $product->get_id();
+
+    // Check if stock management is enabled
+    $manage_stock = get_post_meta( $product_id, '_manage_stock', true );
+
+    // Check if the product has stock management and the quantity is greater than 1
+    if ( ( $manage_stock === 'no' ) || ( $manage_stock === 'yes' && $product->get_stock_quantity() > 1 ) ) {
+        echo '<button type="button" class="plus" >+</button></div>';
+    }
 }
+
 
 //Woocommerce: How to remove page-title at the home/shop page but not category pages
 add_filter( 'woocommerce_show_page_title', 'big_store_not_a_shop_page' );
@@ -395,6 +444,14 @@ function big_store_product_list_categories( $args = '' ){
   if (!class_exists( 'WooCommerce' )) {
     return;
   }
+
+  $limit = '';
+  if (function_exists( 'big_store_pro_load_plugin' ) ){
+    $limit = '';
+  }
+  else{
+    $limit = 5;
+  }
 $term = get_theme_mod('big_store_exclde_category','');
 if(!empty($term[0])){
   $exclude_id = $term;
@@ -407,6 +464,7 @@ $defaults = array(
         'depth'               => 5,
         'echo'                => 0,
         'exclude'             => $exclude_id,
+        'number'              => $limit,
         'exclude_tree'        => '',
         'feed'                => '',
         'feed_image'          => '',

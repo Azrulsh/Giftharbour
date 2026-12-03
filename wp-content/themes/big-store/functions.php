@@ -5,13 +5,13 @@
  * @link https://developer.wordpress.org/themes/basics/theme-functions/
  *
  * @package Big Store
- * @since 1.0.0
+ * @since 2.0.0
  */
 /**
  * Theme functions and definitions
  */
 if ( ! function_exists( 'big_store_setup' ) ) :
-define( 'BIG_STORE_THEME_VERSION','1.0.0');
+define( 'BIG_STORE_THEME_VERSION','2.1.9');
 define( 'BIG_STORE_THEME_DIR', get_template_directory() . '/' );
 define( 'BIG_STORE_THEME_URI', get_template_directory_uri() . '/' );
 define( 'BIG_STORE_THEME_SETTINGS', 'big-store-settings' );
@@ -109,11 +109,21 @@ define( 'BIG_STORE_THEME_SETTINGS', 'big-store-settings' );
          // Recommend plugins
         add_theme_support( 'recommend-plugins', array(
 
+        	'th-store-one' => array(
+				'name' => esc_html__( 'TH Store One – A powerful all in one WooCommerce toolkit', 'big-store' ),
+				'img' => 'icon-128x128.png',
+				'active_filename' => 'th-store-one/th-store-one.php',
+				),
         	'themehunk-customizer' => array(
                 'name' => esc_html__( 'Themehunk Customizer (Highly Recommended)', 'big-store' ),
                  'img' => 'icon-128x128.png',
                 'active_filename' => 'themehunk-customizer/themehunk-customizer.php',
             ),
+            'vayu-blocks' => array(
+				'name' => esc_html__( 'Vayu blocks For Gutenberg', 'big-store' ),
+				'img' => 'icon-128x128.png',
+				'active_filename' => 'vayu-blocks/vayu-blocks.php',
+				),
             'th-advance-product-search' => array(
             'name' => esc_html__( 'TH Advance Product Search', 'big-store' ),
             'img' => 'icon-128x128.gif',
@@ -121,48 +131,34 @@ define( 'BIG_STORE_THEME_SETTINGS', 'big-store-settings' );
             ),
             'th-all-in-one-woo-cart' => array(
                  'name' => esc_html__( 'TH All In One Woo Cart', 'big-store' ),
-                  'img' => 'icon-128x128.png',
+                  'img' => 'icon-128x128.gif',
                  'active_filename' => 'th-all-in-one-woo-cart/th-all-in-one-woo-cart.php',
              ),
             'th-product-compare' => array(
                  'name' => esc_html__( 'TH Product Compare', 'big-store' ),
-                  'img' => 'icon-128x128.png',
+                  'img' => 'icon-128x128.gif',
                  'active_filename' => 'th-product-compare/th-product-compare.php',
              ),
-            'unlimited-blocks' => array(
-				'name' => esc_html__( 'Unlimited blocks For Gutenberg', 'big-store' ),
-				'img' => 'icon-128x128.png',
-				'active_filename' => 'unlimited-blocks/unlimited-blocks.php',
+             'th-wishlist' => array(
+				'name' => esc_html__( 'TH Wishlist for WooCommerce', 'big-store' ),
+				'img' => 'icon-128x128.gif',
+				'active_filename' => 'th-wishlist/th-wishlist.php',
 				),
-            'th-variation-swatches' => array(
+            'lead-form-builder' => array(
+                'name' => esc_html__( 'Lead Form Builder', 'big-store' ),
+                 'img' => 'icon-128x128.gif',
+                'active_filename' => 'lead-form-builder/lead-form-builder.php',
+            ),
+             'th-variation-swatches' => array(
                 'name' => esc_html__( 'TH Variation Swatches', 'big-store' ),
                  'img' => 'icon-128x128.gif',
                 'active_filename' => 'th-variation-swatches/th-variation-swatches.php',
-            ),
-            'lead-form-builder' => array(
-                'name' => esc_html__( 'Lead Form Builder', 'big-store' ),
-                 'img' => 'icon-128x128.png',
-                'active_filename' => 'lead-form-builder/lead-form-builder.php',
             ),
             'wp-popup-builder' => array(
                 'name' => esc_html__( 'WP Popup Builder – Popup Forms & Newsletter', 'big-store' ),
                  'img' => 'icon-128x128.png',
                 'active_filename' => 'wp-popup-builder/wp-popup-builder.php',
-            ), 
-            'woocommerce' => array(
-                'name' => esc_html__( 'Woocommerce', 'big-store' ),
-                 'img' => 'icon-128x128.png',
-                'active_filename' => 'woocommerce/woocommerce.php',
-            ),
-
-            'yith-woocommerce-wishlist' => array(
-                 'name' => esc_html__( 'YITH WooCommerce Wishlist', 'big-store' ),
-                  'img' => 'icon-128x128.jpg',
-                 'active_filename' => 'yith-woocommerce-wishlist/init.php',
-             ),
-            
-            
-
+            )
         ) );
 
         // Import Data Content plugins
@@ -173,32 +169,7 @@ define( 'BIG_STORE_THEME_SETTINGS', 'big-store-settings' );
                 'active_filename' => 'themehunk-customizer/themehunk-customizer.php',
             ),
 
-            'one-click-demo-import' => array(
-                'name' => esc_html__( 'One Click Demo Import', 'big-store' ),
-                'img' => 'icon-128x128.png',
-                'active_filename' => 'one-click-demo-import/one-click-demo-import.php',
-            ), 
-            'woocommerce' => array(
-                'name' => esc_html__( 'Woocommerce', 'big-store' ),
-                'img' => 'icon-128x128.png',
-                'active_filename' => 'woocommerce/woocommerce.php',
-            ),
-            
-            'th-advance-product-search' => array(
-            'name' => esc_html__( 'TH Advance Product Search', 'big-store' ),
-            'img' => 'icon-128x128.gif',
-            'active_filename' => 'th-advance-product-search/th-advance-product-search.php',
-            ),
-
-            'th-all-in-one-woo-cart' => array(
-                 'name' => esc_html__( 'TH All In One Woo Cart', 'big-store' ),
-                  'img' => 'icon-128x128.png',
-                 'active_filename' => 'th-all-in-one-woo-cart/th-all-in-one-woo-cart.php',
-             ),
-
         ));
-
-
 
         // Useful plugins
         add_theme_support( 'useful-plugins', array(
@@ -206,6 +177,15 @@ define( 'BIG_STORE_THEME_SETTINGS', 'big-store-settings' );
                 'name' => esc_html__( 'Megamenu plugin from Themehunk.', 'big-store' ),
                 'active_filename' => 'themehunk-megamenu-plus/themehunk-megamenu.php',
             ),
+        ) );
+
+        add_theme_support( 'lite-demo-plugins', array(
+
+        	'themehunk-customizer' => array(
+                'name' => esc_html__( 'Themehunk Customizer (Highly Recommended)', 'big-store' ),
+                 'img' => 'icon-128x128.png',
+                'active_filename' => 'themehunk-customizer/themehunk-customizer.php',
+            )
         ) );
 	}
 endif;
@@ -350,6 +330,7 @@ function big_store_scripts(){
 	}	
 	wp_enqueue_style( 'big-store-style', get_stylesheet_uri(), array(), BIG_STORE_THEME_VERSION );
 	wp_add_inline_style('big-store-style', big_store_custom_style());
+	wp_add_inline_style('big-store-style', '@font-face{font-family:"th-icon";src:url("' . esc_url(get_template_directory_uri() . '/third-party/fonts/th-icon/fonts/th-icon.ttf?k3xn19') . '") format("truetype");font-weight:normal;font-style:normal;font-display:block;}');
 	
     //enqueue js
     
