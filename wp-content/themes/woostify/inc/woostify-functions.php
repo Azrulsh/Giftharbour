@@ -724,6 +724,11 @@ if ( ! function_exists( 'woostify_wishlist_page_url' ) ) {
 		$shortcode = '[yith_wcwl_wishlist]';
 
 		if ( 'ti' === $options['shop_page_wishlist_support_plugin'] ) {
+			// Respect TI Wishlist's configured page or My Account endpoint.
+			if ( function_exists( 'tinv_url_wishlist_default' ) ) {
+				return tinv_url_wishlist_default();
+			}
+
 			$shortcode = '[ti_wishlistsview]';
 		}
 
