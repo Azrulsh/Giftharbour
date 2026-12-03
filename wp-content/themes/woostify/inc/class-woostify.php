@@ -115,7 +115,7 @@ if ( ! class_exists( 'Woostify' ) ) {
 			$atts['href']   = ! empty( $item->url ) ? $item->url : '';
 			$atts           = apply_filters( 'nav_menu_link_attributes', $atts, $item, $args, $depth );
 			$attributes     = '';
-
+			$href = $atts['href'];
 			foreach ( $atts as $attr => $value ) {
 				if ( ! empty( $value ) ) {
 					$value       = 'href' === $attr ? esc_url( $value ) : esc_attr( $value );
@@ -346,7 +346,7 @@ if ( ! class_exists( 'Woostify' ) ) {
 			 */
 
 			// Loads wp-content/languages/themes/woostify-it_IT.mo.
-			load_theme_textdomain( 'woostify', WP_LANG_DIR . '/themes/' );
+			load_theme_textdomain( 'woostify', trailingslashit(WP_LANG_DIR) . 'themes' );
 
 			// Loads wp-content/themes/child-theme-name/languages/it_IT.mo.
 			load_theme_textdomain( 'woostify', get_stylesheet_directory() . '/languages' );
@@ -659,30 +659,6 @@ if ( ! class_exists( 'Woostify' ) ) {
 				);
 			}
 
-			/**
-			 * Scripts
-			 */
-			// For IE.
-			if ( 'ie' === woostify_browser_detection() ) {
-				// Fetch API polyfill.
-				wp_enqueue_script(
-					'woostify-fetch-api-polyfill',
-					WOOSTIFY_THEME_URI . 'assets/js/fetch-api-polyfill' . woostify_suffix() . '.js',
-					array(),
-					woostify_version(),
-					true
-				);
-
-				// Foreach polyfill.
-				wp_enqueue_script(
-					'woostify-for-each-polyfill',
-					WOOSTIFY_THEME_URI . 'assets/js/for-each-polyfill' . woostify_suffix() . '.js',
-					array(),
-					woostify_version(),
-					true
-				);
-			}
-
 			// General script.
 			wp_enqueue_script(
 				'woostify-general',
@@ -923,7 +899,14 @@ if ( ! class_exists( 'Woostify' ) ) {
 					woostify_version(),
 					true
 				);
-			}
+
+			// Photoswipe video styles.
+			wp_enqueue_style(
+				'photoswipe-video',
+				WOOSTIFY_THEME_URI . 'assets/css/photoswipe-video.css',
+				array(),
+				woostify_version()
+			);			}
 
 			// Ajax single add to cart.
 			if ( $options['shop_single_ajax_add_to_cart'] ) {
@@ -942,6 +925,46 @@ if ( ! class_exists( 'Woostify' ) ) {
 					'woostify-sticky-footer-bar',
 					WOOSTIFY_THEME_URI . 'assets/js/sticky-footer-bar' . woostify_suffix() . '.js',
 					array(),
+					woostify_version(),
+					true
+				);
+			}
+
+			wp_enqueue_style(
+				'woostify-slick',
+				WOOSTIFY_THEME_URI . 'assets/libs/slick/slick.css',
+				array(),
+				woostify_version()
+			);
+
+			wp_enqueue_style(
+				'woostify-slick-theme',
+				WOOSTIFY_THEME_URI . 'assets/libs/slick/slick-theme.css',
+				array(),
+				woostify_version()
+			);
+
+			wp_register_script(
+				'woostify-slick',
+				WOOSTIFY_THEME_URI . 'assets/libs/slick/slick' . woostify_suffix() . '.js',
+				array('jquery'),
+				woostify_version(),
+				true
+			);
+
+			// Topbar Slider.
+			if ( $options['topbar_slider_display'] ) {
+
+				wp_enqueue_script(
+					'woostify-slick'
+				);
+				wp_enqueue_script(
+					'woostify-flickity'
+				);
+				wp_enqueue_script(
+					'woostify-topbar-slider',
+					WOOSTIFY_THEME_URI . 'assets/js/topbar-slider' . woostify_suffix() . '.js',
+					array('jquery','woostify-flickity','woostify-slick'),
 					woostify_version(),
 					true
 				);

@@ -102,13 +102,18 @@ if ( ! function_exists( 'woostify_ajax_update_quantity_in_mini_cart' ) ) {
 			}
 		}
 
+		if ( WC()->customer && ! WC()->customer->get_billing_country() ) {
+			WC()->customer->set_to_base();
+		}
+
 		WC()->cart->set_quantity( $cart_item_key, $product_qty );
+		WC()->cart->calculate_totals();
 
 		$count = WC()->cart->get_cart_contents_count();
 
 		ob_start();
 		$response['item']        = $count;
-		$response['total_price'] = WC()->cart->get_cart_total();
+		$response['total_price'] = WC()->cart->get_cart_subtotal();
 		if ( ( 'fst' === $top_content || 'fst' === $before_checkout_content || 'fst' === $after_checkout_content ) && $enabled_shipping_threshold ) {
 			$response['free_shipping_threshold'] = array();
 
@@ -148,11 +153,16 @@ if ( ! function_exists( 'woostify_ajax_get_curr_percent_shipping_threshold' ) ) 
 
 		$number_of_decimals = get_option( 'woocommerce_price_num_decimals', 0 );
 
+		if ( WC()->customer && ! WC()->customer->get_billing_country() ) {
+			WC()->customer->set_to_base();
+			WC()->cart->calculate_totals();
+		}
+
 		$count = WC()->cart->get_cart_contents_count();
 
 		ob_start();
 		$response['item']        = $count;
-		$response['total_price'] = WC()->cart->get_cart_total();
+		$response['total_price'] = WC()->cart->get_cart_subtotal();
 		$response['free_shipping_threshold']['active'] = false;
 		if ( ( 'fst' === $top_content || 'fst' === $before_checkout_content || 'fst' === $after_checkout_content ) && $enabled_shipping_threshold ) {
 			$response['free_shipping_threshold'] = array();
@@ -190,6 +200,8 @@ if ( ! function_exists( 'woostify_ajax_get_curr_percent_shipping_threshold_produ
 			wp_send_json_error();
 		}
 
+		$product_id = $_POST['product_id'];
+		$quantity = $_POST['qty'];
 		$options                    = woostify_options( false );
 		$response                   = array();
 		$top_content                = $options['mini_cart_top_content_select'];
@@ -199,20 +211,28 @@ if ( ! function_exists( 'woostify_ajax_get_curr_percent_shipping_threshold_produ
 
 		$number_of_decimals = get_option( 'woocommerce_price_num_decimals', 0 );
 
+		if ( WC()->customer && ! WC()->customer->get_billing_country() ) {
+			WC()->customer->set_to_base();
+			WC()->cart->calculate_totals();
+		}
+
 		$count = WC()->cart->get_cart_contents_count();
 
-		$product = wc_get_product( $_POST['product_id'] );
+		$product = wc_get_product( $product_id );
 		$product->get_regular_price();
 		$product->get_sale_price();
 		$product->get_price();
+
+		$product_total_price = (float) $product->get_price() * (int) $quantity;
 
 		ob_start();
 		$response['number_of_decimals'] = $number_of_decimals;
 		$response['product']['regular_price'] = $product->get_regular_price();
 		$response['product']['sale_price'] = $product->get_sale_price();
 		$response['product']['price'] = $product->get_price();
+		$response['product']['total_price'] = $product_total_price;
 		$response['item']        = $count;
-		$response['total_price'] = WC()->cart->get_cart_total();
+		$response['total_price'] = WC()->cart->get_cart_subtotal();
 		$response['free_shipping_threshold']['active'] = false;
 		if ( ( 'fst' === $top_content || 'fst' === $before_checkout_content || 'fst' === $after_checkout_content ) && $enabled_shipping_threshold ) {
 			$response['free_shipping_threshold'] = array();
@@ -266,6 +286,252 @@ if ( ! function_exists( 'woostify_update_quantity_mini_cart' ) ) {
 		if ( get_post_meta( $product_id, '_stock_status', true ) == 'onpreorder' ) {
 			$stock_quantity = get_post_meta( $product_id, '_onpreorder_maximum_order', true );
 		}
+
+		$step_quantity = 1;
+		$min_quantity  = $product->get_min_purchase_quantity();
+		$max_quantity  = $stock_quantity ? $stock_quantity : '';
+
+		if ( class_exists( 'WC_Min_Max_Quantities' ) ) {
+			$_product_id = $product->get_id();
+
+			if ( $product->is_type( 'variation' ) ) {
+				$variation_id       = $product->get_id();
+				$parent_variable_id = $product->get_parent_id();
+
+				$group_of_quantity = absint( get_post_meta( $parent_variable_id, 'group_of_quantity', true ) );
+				$minimum_quantity  = absint( get_post_meta( $parent_variable_id, 'minimum_allowed_quantity', true ) );
+				$maximum_quantity  = absint( get_post_meta( $parent_variable_id, 'maximum_allowed_quantity', true ) );
+				$allow_combination = 'yes' === get_post_meta( $parent_variable_id, 'allow_combination', true );
+				$min_max_rules     = get_post_meta( $variation_id, 'min_max_rules', true );
+
+				if ( 'no' === $min_max_rules || empty( $min_max_rules ) ) {
+					$min_max_rules = false;
+				} else {
+					$min_max_rules = true;
+				}
+
+				$variation_minimum_quantity  = absint( get_post_meta( $variation_id, 'variation_minimum_allowed_quantity', true ) );
+				$variation_maximum_quantity  = absint( get_post_meta( $variation_id, 'variation_maximum_allowed_quantity', true ) );
+				$variation_group_of_quantity = absint( get_post_meta( $variation_id, 'variation_group_of_quantity', true ) );
+
+				if ( $min_max_rules && ! $allow_combination && $variation_minimum_quantity ) {
+					$minimum_quantity = $variation_minimum_quantity;
+				}
+				if ( $min_max_rules && ! $allow_combination && $variation_maximum_quantity ) {
+					$maximum_quantity = $variation_maximum_quantity;
+				}
+				if ( $min_max_rules && ! $allow_combination && $variation_group_of_quantity ) {
+					$group_of_quantity = $variation_group_of_quantity;
+				}
+				if ( $allow_combination ) {
+					$group_of_quantity = 1;
+					$minimum_quantity  = 1;
+				}
+			} else {
+				$group_of_quantity = absint( get_post_meta( $_product_id, 'group_of_quantity', true ) );
+				$minimum_quantity  = absint( get_post_meta( $_product_id, 'minimum_allowed_quantity', true ) );
+				$maximum_quantity  = absint( get_post_meta( $_product_id, 'maximum_allowed_quantity', true ) );
+			}
+
+			$step_quantity = ( $group_of_quantity !== 0 ) ? $group_of_quantity : 1;
+
+			if ( isset( $minimum_quantity ) && $minimum_quantity !== 0 ) {
+				if ( $product->managing_stock() && ! $product->backorders_allowed() && absint( $minimum_quantity ) > $stock_quantity ) {
+					$min_quantity = $stock_quantity;
+				} else {
+					$min_quantity = $minimum_quantity;
+				}
+			} else {
+				$min_quantity = ( ! isset( $minimum_quantity ) || $minimum_quantity == 0 ) ? $group_of_quantity : 1;
+			}
+
+			if ( $maximum_quantity ) {
+				if ( $product->managing_stock() && $product->backorders_allowed() ) {
+					$max_quantity = $maximum_quantity;
+				} elseif ( $product->managing_stock() && absint( $maximum_quantity ) > $stock_quantity ) {
+					$max_quantity = $stock_quantity;
+				} else {
+					$max_quantity = $maximum_quantity;
+				}
+			}
+		}
+
+		if ( function_exists( 'tpt_initFreemius' ) ) {
+			$_product_id = $product->get_id();
+
+			$post_tpt_global_rule_id = 0;
+			$args = array(
+				'post_type' => 'tpt-global-rule',
+				'meta_query' => array(
+					array(
+						'key' => '_tpt_included_products',
+						'value' => $product_id,
+						'compare' => 'LIKE'
+					),
+				),
+				'posts_per_page' => 1,
+			);
+			$query = new WP_Query($args);
+			if ($query->have_posts()) {
+				while ($query->have_posts()) {
+					$query->the_post();
+					$post_tpt_global_rule_id = get_the_ID();
+				}
+			}
+			wp_reset_postdata();
+
+			if ( $product->is_type( 'variation' ) ) {
+				$variation_id = $product->get_id();
+				$parent_variable_id = $product->get_parent_id();
+
+				$group_of_quantity = absint( get_post_meta( $parent_variable_id, '_tiered_pricing_group_of_quantity', true ) );
+				$minimum_quantity  = absint( get_post_meta( $parent_variable_id, '_tiered_price_minimum_qty', true ) );
+				$maximum_quantity  = absint( get_post_meta( $parent_variable_id, '_tiered_pricing_maximum_quantity', true ) );
+
+				$variation_minimum_quantity  = absint( get_post_meta( $variation_id, '_tiered_price_minimum_qty', true ) );
+				$variation_maximum_quantity  = absint( get_post_meta( $variation_id, '_tiered_pricing_maximum_quantity', true ) );
+				$variation_group_of_quantity = absint( get_post_meta( $variation_id, '_tiered_pricing_group_of_quantity', true ) );
+
+				if ( $variation_minimum_quantity ) {
+					$minimum_quantity = $variation_minimum_quantity;
+				}
+				if ( $variation_maximum_quantity ) {
+					$maximum_quantity = $variation_maximum_quantity;
+				}
+				if ( $variation_group_of_quantity ) {
+					$group_of_quantity = $variation_group_of_quantity;
+				}
+
+				if ($post_tpt_global_rule_id) {
+					$min_quantity_rules = absint(get_post_meta( $post_tpt_global_rule_id, '_tpt_minimum', true ));
+					$group_of_quantity_rules = absint(get_post_meta( $post_tpt_global_rule_id, '_tiered_pricing_group_of_quantity', true ));
+					$max_quantity_rules = absint(get_post_meta( $post_tpt_global_rule_id, '_tiered_pricing_maximum_quantity', true ));
+
+					if ( $min_quantity_rules ) {
+						$minimum_quantity = $min_quantity_rules;
+					}
+					if ( $group_of_quantity_rules ) {
+						$group_of_quantity = $group_of_quantity_rules;
+					}
+					if ( $max_quantity_rules ) {
+						$maximum_quantity = $max_quantity_rules;
+					}
+				}
+			} else {
+				$group_of_quantity = absint( get_post_meta( $_product_id, '_tiered_pricing_group_of_quantity', true ) );
+				$minimum_quantity  = absint( get_post_meta( $_product_id, '_tiered_price_minimum_qty', true ) );
+				$maximum_quantity  = absint( get_post_meta( $_product_id, '_tiered_pricing_maximum_quantity', true ) );
+
+				if ($post_tpt_global_rule_id) {
+					$min_quantity_rules = absint(get_post_meta( $post_tpt_global_rule_id, '_tpt_minimum', true ));
+					$group_of_quantity_rules = absint(get_post_meta( $post_tpt_global_rule_id, '_tiered_pricing_group_of_quantity', true ));
+					$max_quantity_rules = absint(get_post_meta( $post_tpt_global_rule_id, '_tiered_pricing_maximum_quantity', true ));
+
+					if ( $min_quantity_rules ) {
+						$minimum_quantity = $min_quantity_rules;
+					}
+					if ( $group_of_quantity_rules ) {
+						$group_of_quantity = $group_of_quantity_rules;
+					}
+					if ( $max_quantity_rules ) {
+						$maximum_quantity = $max_quantity_rules;
+					}
+				}
+			}
+
+			$step_quantity = ($group_of_quantity !== 0) ? $group_of_quantity : 1;
+
+			if ( isset( $minimum_quantity ) && $minimum_quantity !== 0 ) {
+				if ( $product->managing_stock() && ! $product->backorders_allowed() && absint( $minimum_quantity ) > $stock_quantity ) {
+					$min_quantity = $stock_quantity;
+				} else {
+					$min_quantity = $minimum_quantity;
+				}
+			} else {
+				$min_quantity = ( ! isset( $minimum_quantity ) || $minimum_quantity == 0 ) ? $group_of_quantity : 1;
+			}
+
+			if ( $maximum_quantity ) {
+				if ( $product->managing_stock() && $product->backorders_allowed() ) {
+					$max_quantity = $maximum_quantity;
+				} elseif ( $product->managing_stock() && absint( $maximum_quantity ) > $stock_quantity ) {
+					$max_quantity = $stock_quantity;
+				} else {
+					$max_quantity = $maximum_quantity;
+				}
+			}
+		}
+
+		$_product_id = $product->get_id();
+		$wcmmq_min   = get_post_meta( $_product_id, '_wcmmq_min_qty', true );
+		if ( $wcmmq_min === '' || $wcmmq_min === false ) {
+			$wcmmq_min = get_post_meta( $_product_id, '_wcmmq_s_min_quantity', true );
+		}
+		$wcmmq_max   = get_post_meta( $_product_id, '_wcmmq_max_qty', true );
+		if ( $wcmmq_max === '' || $wcmmq_max === false ) {
+			$wcmmq_max = get_post_meta( $_product_id, '_wcmmq_s_max_quantity', true );
+		}
+		$wcmmq_step  = get_post_meta( $_product_id, '_wcmmq_step', true );
+		if ( $wcmmq_step === '' || $wcmmq_step === false ) {
+			$wcmmq_step = get_post_meta( $_product_id, '_wcmmq_s_product_step', true );
+			if ( $wcmmq_step === '' || $wcmmq_step === false ) {
+				$wcmmq_step = get_post_meta( $_product_id, '_wcmmq_s_step_quantity', true );
+			}
+		}
+
+		if ( $product->is_type( 'variation' ) ) {
+			$parent_variable_id = $product->get_parent_id();
+			if ( $wcmmq_min === '' || $wcmmq_min === false ) {
+				$wcmmq_min = get_post_meta( $parent_variable_id, '_wcmmq_min_qty', true );
+				if ( $wcmmq_min === '' || $wcmmq_min === false ) {
+					$wcmmq_min = get_post_meta( $parent_variable_id, '_wcmmq_s_min_quantity', true );
+				}
+			}
+			if ( $wcmmq_max === '' || $wcmmq_max === false ) {
+				$wcmmq_max = get_post_meta( $parent_variable_id, '_wcmmq_max_qty', true );
+				if ( $wcmmq_max === '' || $wcmmq_max === false ) {
+					$wcmmq_max = get_post_meta( $parent_variable_id, '_wcmmq_s_max_quantity', true );
+				}
+			}
+			if ( $wcmmq_step === '' || $wcmmq_step === false ) {
+				$wcmmq_step = get_post_meta( $parent_variable_id, '_wcmmq_step', true );
+				if ( $wcmmq_step === '' || $wcmmq_step === false ) {
+					$wcmmq_step = get_post_meta( $parent_variable_id, '_wcmmq_s_product_step', true );
+					if ( $wcmmq_step === '' || $wcmmq_step === false ) {
+						$wcmmq_step = get_post_meta( $parent_variable_id, '_wcmmq_s_step_quantity', true );
+					}
+				}
+			}
+		}
+
+		$is_wcmmq_active = ( $wcmmq_step !== '' && $wcmmq_step !== false && intval( $wcmmq_step ) > 0 ) || ( $wcmmq_min !== '' && $wcmmq_min !== false && intval( $wcmmq_min ) > 0 ) || ( $wcmmq_max !== '' && $wcmmq_max !== false && intval( $wcmmq_max ) > 0 );
+
+		if ( $is_wcmmq_active ) {
+			if ( $wcmmq_step !== '' && $wcmmq_step !== false && intval( $wcmmq_step ) > 0 ) {
+				$step_quantity = intval( $wcmmq_step );
+			}
+			if ( $wcmmq_min !== '' && $wcmmq_min !== false && intval( $wcmmq_min ) >= 0 ) {
+				if ( $product->managing_stock() && ! $product->backorders_allowed() && absint( $wcmmq_min ) > $stock_quantity ) {
+					$min_quantity = $stock_quantity;
+				} else {
+					$min_quantity = intval( $wcmmq_min );
+				}
+			}
+			if ( $wcmmq_max !== '' && $wcmmq_max !== false && intval( $wcmmq_max ) > 0 ) {
+				if ( $product->managing_stock() && $product->backorders_allowed() ) {
+					$max_quantity = intval( $wcmmq_max );
+				} elseif ( $product->managing_stock() && absint( $wcmmq_max ) > $stock_quantity ) {
+					$max_quantity = $stock_quantity;
+				} else {
+					$max_quantity = intval( $wcmmq_max );
+				}
+			}
+		}
+
+		$is_min_max_active = class_exists( 'WC_Min_Max_Quantities' );
+		$is_tpt_active     = function_exists( 'tpt_initFreemius' );
+		$bypass_filters    = $is_min_max_active || $is_tpt_active || $is_wcmmq_active;
+
 		ob_start();
 		?>
 		<span class="mini-cart-product-infor">
@@ -274,7 +540,22 @@ if ( ! function_exists( 'woostify_update_quantity_mini_cart' ) ) {
 				<?php Woostify_Icon::fetch_svg_icon( 'minus' ); ?>
 				</span>
 
-				<input type="number" data-cart_item_key="<?php echo esc_attr( $cart_item_key ); ?>" class="input-text qty" step="<?php echo esc_attr( apply_filters( 'woocommerce_quantity_input_step', 1, $product ) ); ?>" min="<?php echo esc_attr( apply_filters( 'woocommerce_quantity_input_min', $product->get_min_purchase_quantity(), $product ) ); ?>" max="<?php echo esc_attr( $stock_quantity ? $stock_quantity : '' ); ?>" value="<?php echo esc_attr( $cart_item['quantity'] ); ?>" inputmode="numeric">
+				<?php
+				if ( get_post_meta( $product_id, '_backorders', true ) != 'no' ) {
+					$input_step = $bypass_filters ? $step_quantity : apply_filters( 'woocommerce_quantity_input_step', $step_quantity, $product );
+					$input_min  = $bypass_filters ? $min_quantity : apply_filters( 'woocommerce_quantity_input_min', $min_quantity, $product );
+					?>
+					<input type="number" data-cart_item_key="<?php echo esc_attr( $cart_item_key ); ?>" class="input-text qty" step="<?php echo esc_attr( $input_step ); ?>" min="<?php echo esc_attr( $input_min ); ?>" max="" value="<?php echo esc_attr( $cart_item['quantity'] ); ?>" inputmode="numeric">
+					<?php
+				}else{
+					$input_step = $bypass_filters ? $step_quantity : apply_filters( 'woocommerce_quantity_input_step', $step_quantity, $product );
+					$input_min  = $bypass_filters ? $min_quantity : apply_filters( 'woocommerce_quantity_input_min', $min_quantity, $product );
+					$input_max  = $bypass_filters ? $max_quantity : apply_filters( 'woocommerce_quantity_input_max', $max_quantity, $product );
+					?>
+					<input type="number" data-cart_item_key="<?php echo esc_attr( $cart_item_key ); ?>" class="input-text qty" step="<?php echo esc_attr( $input_step ); ?>" min="<?php echo esc_attr( $input_min ); ?>" max="<?php echo esc_attr( $input_max ); ?>" value="<?php echo esc_attr( $cart_item['quantity'] ); ?>" inputmode="numeric">
+					<?php
+				}
+				?>
 
 				<span class="mini-cart-product-qty" data-qty="plus">
 				<?php Woostify_Icon::fetch_svg_icon( 'plus' ); ?>
@@ -404,6 +685,7 @@ if ( ! function_exists( 'woostify_mini_cart' ) ) {
 			return;
 		}
 
+
 		do_action( 'woocommerce_before_mini_cart' );
 
 		if ( ! WC()->cart->is_empty() ) {
@@ -427,10 +709,12 @@ if ( ! function_exists( 'woostify_mini_cart' ) ) {
 						$thumbnail         = apply_filters( 'woocommerce_cart_item_thumbnail', $_product->get_image(), $cart_item, $cart_item_key );
 						$product_price     = apply_filters( 'woocommerce_cart_item_price', WC()->cart->get_product_price( $_product ), $cart_item, $cart_item_key );
 						$product_permalink = apply_filters( 'woocommerce_cart_item_permalink', $_product->is_visible() ? $_product->get_permalink( $cart_item ) : '', $cart_item, $cart_item_key );
+						$variation_id = isset($cart_item['variation_id']) ? $cart_item['variation_id'] : '';
 						$stock_quantity    = $_product->get_stock_quantity();
 						if ( get_post_meta( $product_id, '_stock_status', true ) == 'onpreorder' ) {
 							$stock_quantity = get_post_meta( $product_id, '_onpreorder_maximum_order', true );
 						}
+
 						?>
 						<li class="woocommerce-mini-cart-item mini_cart_item <?php echo esc_attr( apply_filters( 'woocommerce_mini_cart_item_class', 'mini_cart_item', $cart_item, $cart_item_key ) ); ?>">
 							<?php
@@ -462,7 +746,324 @@ if ( ! function_exists( 'woostify_mini_cart' ) ) {
 									<?php Woostify_Icon::fetch_svg_icon( 'minus' ); ?>
 									</span>
 
-									<input type="number" data-cart_item_key="<?php echo esc_attr( $cart_item_key ); ?>" class="input-text qty" step="<?php echo esc_attr( apply_filters( 'woocommerce_quantity_input_step', 1, $_product ) ); ?>" min="<?php echo esc_attr( apply_filters( 'woocommerce_quantity_input_min', $_product->get_min_purchase_quantity(), $_product ) ); ?>" max="<?php echo esc_attr( $stock_quantity ? $stock_quantity : '' ); ?>" value="<?php echo esc_attr( $cart_item['quantity'] ); ?>" inputmode="numeric" <?php echo esc_attr( $_product->is_sold_individually() ? 'disabled' : '' ); ?>>
+									<?php
+									$step_quantity = 1;
+									$min_quantity = $_product->get_min_purchase_quantity();
+									$max_quantity = '';
+
+									if( class_exists( 'WC_Min_Max_Quantities' )  ){
+										$_product_id = $_product->get_id();
+
+										if( $_product->is_type( 'variation' ) ){
+											$variation_id = $_product->get_id();
+											$parent_variable_id = $_product->get_parent_id();
+
+											// Cast both 0 and empty values to zero, as we shouldn't do any adjustments for 0/empty values.
+											$group_of_quantity = absint( get_post_meta( $parent_variable_id, 'group_of_quantity', true ) );
+											$minimum_quantity  = absint( get_post_meta( $parent_variable_id, 'minimum_allowed_quantity', true ) );
+											$maximum_quantity  = absint( get_post_meta( $parent_variable_id, 'maximum_allowed_quantity', true ) );
+											$allow_combination = 'yes' === get_post_meta( $parent_variable_id, 'allow_combination', true );
+											$min_max_rules = get_post_meta( $variation_id, 'min_max_rules', true );
+
+											if ( 'no' === $min_max_rules || empty( $min_max_rules ) ) {
+												$min_max_rules = false;
+
+											} else {
+												$min_max_rules = true;
+
+											}
+
+											// Cast both 0 and empty values to zero, as we shouldn't do any adjustments for 0/empty values.
+											$variation_minimum_quantity  = absint( get_post_meta( $variation_id, 'variation_minimum_allowed_quantity', true ) );
+											$variation_maximum_quantity  = absint( get_post_meta( $variation_id, 'variation_maximum_allowed_quantity', true ) );
+											$variation_group_of_quantity = absint( get_post_meta( $variation_id, 'variation_group_of_quantity', true ) );
+
+											// Override product level.
+											if ( $min_max_rules && ! $allow_combination && $variation_minimum_quantity ) {
+												$minimum_quantity = $variation_minimum_quantity;
+											}
+
+											// Override product level.
+											if ( $min_max_rules && ! $allow_combination && $variation_maximum_quantity ) {
+												$maximum_quantity = $variation_maximum_quantity;
+											}
+
+											// Override product level.
+											if ( $min_max_rules && ! $allow_combination && $variation_group_of_quantity ) {
+												$group_of_quantity = $variation_group_of_quantity;
+											}
+
+											if( $allow_combination ){
+												$group_of_quantity = 1;
+												$minimum_quantity = 1;
+											}
+
+
+										}else{
+
+											$group_of_quantity = absint( get_post_meta( $_product_id, 'group_of_quantity', true ) );
+											$minimum_quantity  = absint( get_post_meta( $_product_id, 'minimum_allowed_quantity', true ) );
+											$maximum_quantity  = absint( get_post_meta( $_product_id, 'maximum_allowed_quantity', true ) );
+
+										}
+
+										$step_quantity = ($group_of_quantity !== 0) ? $group_of_quantity : 1;
+
+										if( isset( $minimum_quantity ) && $minimum_quantity !== 0 ){
+											if( $_product->managing_stock() && ! $_product->backorders_allowed() && absint( $minimum_quantity ) > $stock_quantity ){
+												$min_quantity = $stock_quantity;
+											}else{
+												$min_quantity = $minimum_quantity;
+											}
+										}else{
+											$min_quantity = (  ! isset( $minimum_quantity ) || $minimum_quantity == 0 )? $group_of_quantity : 1;
+										}
+
+										if( $maximum_quantity ){
+											if( $_product->managing_stock() && $_product->backorders_allowed() ){
+												$max_quantity = $maximum_quantity;
+											}elseif( $_product->managing_stock() && absint( $maximum_quantity ) > $stock_quantity ){
+												$max_quantity = $stock_quantity;
+											}else{
+												$max_quantity = $maximum_quantity;
+											}
+										}
+									}
+
+									if( function_exists( 'tpt_initFreemius' ) ){
+										$_product_id = $_product->get_id();
+
+										//start get id custom post type tpt-global-rule by product id
+											$post_tpt_global_rule_id = 0;
+											$args = array(
+											    'post_type' => 'tpt-global-rule',
+											    'meta_query' => array(
+											        array(
+											            'key' => '_tpt_included_products',
+											            'value' => $product_id,
+											            'compare' => 'LIKE'
+											        ),
+											    ),
+											    'posts_per_page' => 1,
+											);
+											$query = new WP_Query($args);
+											if ($query->have_posts()) {
+											    while ($query->have_posts()) {
+											        $query->the_post();
+											        $post_tpt_global_rule_id = get_the_ID();
+											    }
+											}
+											wp_reset_postdata();
+										// start get id custom post type tpt-global-rule by product id
+
+										if( $_product->is_type( 'variation' ) ){
+											$variation_id = $_product->get_id();
+											$parent_variable_id = $_product->get_parent_id();
+
+											$group_of_quantity = absint( get_post_meta( $parent_variable_id, '_tiered_pricing_group_of_quantity', true ) );
+											$minimum_quantity  = absint( get_post_meta( $parent_variable_id, '_tiered_price_minimum_qty', true ) );
+											$maximum_quantity  = absint( get_post_meta( $parent_variable_id, '_tiered_pricing_maximum_quantity', true ) );
+
+											$variation_minimum_quantity  = absint( get_post_meta( $variation_id, '_tiered_price_minimum_qty', true ) );
+											$variation_maximum_quantity  = absint( get_post_meta( $variation_id, '_tiered_pricing_maximum_quantity', true ) );
+											$variation_group_of_quantity = absint( get_post_meta( $variation_id, '_tiered_pricing_group_of_quantity', true ) );
+
+											if ( $variation_minimum_quantity ) {
+												$minimum_quantity = $variation_minimum_quantity;
+											}
+
+											if ( $variation_maximum_quantity ) {
+												$maximum_quantity = $variation_maximum_quantity;
+											}
+
+											if ( $variation_group_of_quantity ) {
+												$group_of_quantity = $variation_group_of_quantity;
+											}
+
+											// start check group of quantity rule
+											if($post_tpt_global_rule_id) {
+												$min_quantity_rules = absint(get_post_meta( $post_tpt_global_rule_id, '_tpt_minimum', true ));
+												$group_of_quantity_rules = absint(get_post_meta( $post_tpt_global_rule_id, '_tiered_pricing_group_of_quantity', true ));
+												$max_quantity_rules = absint(get_post_meta( $post_tpt_global_rule_id, '_tiered_pricing_maximum_quantity', true ));
+
+												if ( $min_quantity_rules ) {
+													$minimum_quantity = $min_quantity_rules;
+												}
+
+												if ( $group_of_quantity_rules ) {
+													$group_of_quantity = $group_of_quantity_rules;
+												}
+
+												if ( $max_quantity_rules ) {
+													$maximum_quantity = $max_quantity_rules;
+												}
+											}
+											// end check group of quantity rule
+
+										}else{
+											$group_of_quantity = absint( get_post_meta( $_product_id, '_tiered_pricing_group_of_quantity', true ) );
+											$minimum_quantity  = absint( get_post_meta( $_product_id, '_tiered_price_minimum_qty', true ) );
+											$maximum_quantity  = absint( get_post_meta( $_product_id, '_tiered_pricing_maximum_quantity', true ) );
+
+											// start check group of quantity rule
+											if($post_tpt_global_rule_id) {
+												$min_quantity_rules = absint(get_post_meta( $post_tpt_global_rule_id, '_tpt_minimum', true ));
+												$group_of_quantity_rules = absint(get_post_meta( $post_tpt_global_rule_id, '_tiered_pricing_group_of_quantity', true ));
+												$max_quantity_rules = absint(get_post_meta( $post_tpt_global_rule_id, '_tiered_pricing_maximum_quantity', true ));
+
+												if ( $min_quantity_rules ) {
+													$minimum_quantity = $min_quantity_rules;
+												}
+
+												if ( $group_of_quantity_rules ) {
+													$group_of_quantity = $group_of_quantity_rules;
+												}
+
+												if ( $max_quantity_rules ) {
+													$maximum_quantity = $max_quantity_rules;
+												}
+											}
+											// end check group of quantity rule
+										}
+
+										$step_quantity = ($group_of_quantity !== 0) ? $group_of_quantity : 1;
+
+										if( isset( $minimum_quantity ) && $minimum_quantity !== 0 ){
+											if( $_product->managing_stock() && ! $_product->backorders_allowed() && absint( $minimum_quantity ) > $stock_quantity ){
+												$min_quantity = $stock_quantity;
+											}else{
+												$min_quantity = $minimum_quantity;
+											}
+										}else{
+											$min_quantity = (  ! isset( $minimum_quantity ) || $minimum_quantity == 0 )? $group_of_quantity : 1;
+										}
+
+										if( $maximum_quantity ){
+											if( $_product->managing_stock() && $_product->backorders_allowed() ){
+												$max_quantity = $maximum_quantity;
+											}elseif( $_product->managing_stock() && absint( $maximum_quantity ) > $stock_quantity ){
+												$max_quantity = $stock_quantity;
+											}else{
+												$max_quantity = $maximum_quantity;
+											}
+										}
+									}
+
+									$_product_id = $_product->get_id();
+									$wcmmq_min   = get_post_meta( $_product_id, '_wcmmq_min_qty', true );
+									if ( $wcmmq_min === '' || $wcmmq_min === false ) {
+										$wcmmq_min = get_post_meta( $_product_id, '_wcmmq_s_min_quantity', true );
+									}
+									$wcmmq_max   = get_post_meta( $_product_id, '_wcmmq_max_qty', true );
+									if ( $wcmmq_max === '' || $wcmmq_max === false ) {
+										$wcmmq_max = get_post_meta( $_product_id, '_wcmmq_s_max_quantity', true );
+									}
+									$wcmmq_step  = get_post_meta( $_product_id, '_wcmmq_step', true );
+									if ( $wcmmq_step === '' || $wcmmq_step === false ) {
+										$wcmmq_step = get_post_meta( $_product_id, '_wcmmq_s_product_step', true );
+										if ( $wcmmq_step === '' || $wcmmq_step === false ) {
+											$wcmmq_step = get_post_meta( $_product_id, '_wcmmq_s_step_quantity', true );
+										}
+									}
+
+									if ( $_product->is_type( 'variation' ) ) {
+										$parent_variable_id = $_product->get_parent_id();
+										if ( $wcmmq_min === '' || $wcmmq_min === false ) {
+											$wcmmq_min = get_post_meta( $parent_variable_id, '_wcmmq_min_qty', true );
+											if ( $wcmmq_min === '' || $wcmmq_min === false ) {
+												$wcmmq_min = get_post_meta( $parent_variable_id, '_wcmmq_s_min_quantity', true );
+											}
+										}
+										if ( $wcmmq_max === '' || $wcmmq_max === false ) {
+											$wcmmq_max = get_post_meta( $parent_variable_id, '_wcmmq_max_qty', true );
+											if ( $wcmmq_max === '' || $wcmmq_max === false ) {
+												$wcmmq_max = get_post_meta( $parent_variable_id, '_wcmmq_s_max_quantity', true );
+											}
+										}
+										if ( $wcmmq_step === '' || $wcmmq_step === false ) {
+											$wcmmq_step = get_post_meta( $parent_variable_id, '_wcmmq_step', true );
+											if ( $wcmmq_step === '' || $wcmmq_step === false ) {
+												$wcmmq_step = get_post_meta( $parent_variable_id, '_wcmmq_s_product_step', true );
+												if ( $wcmmq_step === '' || $wcmmq_step === false ) {
+													$wcmmq_step = get_post_meta( $parent_variable_id, '_wcmmq_s_step_quantity', true );
+												}
+											}
+										}
+									}
+
+									$is_wcmmq_active = ( $wcmmq_step !== '' && $wcmmq_step !== false && intval( $wcmmq_step ) > 0 ) || ( $wcmmq_min !== '' && $wcmmq_min !== false && intval( $wcmmq_min ) > 0 ) || ( $wcmmq_max !== '' && $wcmmq_max !== false && intval( $wcmmq_max ) > 0 );
+
+									if ( $is_wcmmq_active ) {
+										if ( $wcmmq_step !== '' && $wcmmq_step !== false && intval( $wcmmq_step ) > 0 ) {
+											$step_quantity = intval( $wcmmq_step );
+										}
+										if ( $wcmmq_min !== '' && $wcmmq_min !== false && intval( $wcmmq_min ) >= 0 ) {
+											if ( $_product->managing_stock() && ! $_product->backorders_allowed() && absint( $wcmmq_min ) > $stock_quantity ) {
+												$min_quantity = $stock_quantity;
+											} else {
+												$min_quantity = intval( $wcmmq_min );
+											}
+										}
+										if ( $wcmmq_max !== '' && $wcmmq_max !== false && intval( $wcmmq_max ) > 0 ) {
+											if ( $_product->managing_stock() && $_product->backorders_allowed() ) {
+												$max_quantity = intval( $wcmmq_max );
+											} elseif ( $_product->managing_stock() && absint( $wcmmq_max ) > $stock_quantity ) {
+												$max_quantity = $stock_quantity;
+											} else {
+												$max_quantity = intval( $wcmmq_max );
+											}
+										}
+									}
+
+									$is_min_max_active = class_exists( 'WC_Min_Max_Quantities' );
+									$is_tpt_active     = function_exists( 'tpt_initFreemius' );
+									$bypass_filters    = $is_min_max_active || $is_tpt_active || $is_wcmmq_active;
+
+									if ( get_post_meta( $product_id, '_backorders', true ) != 'no' ) {
+										$input_step = $bypass_filters ? $step_quantity : apply_filters( 'woocommerce_quantity_input_step', $step_quantity, $_product );
+										$input_min  = $bypass_filters ? $min_quantity : apply_filters( 'woocommerce_quantity_input_min', $min_quantity, $_product );
+										?>
+										<input type="number"
+											data-cart_item_key="<?php echo esc_attr( $cart_item_key ); ?>"
+											class="input-text qty"
+											step="<?php echo esc_attr( $input_step ); ?>"
+											min="<?php echo esc_attr( $input_min ); ?>"
+											max="" value="<?php echo esc_attr( $cart_item['quantity'] ); ?>"
+											inputmode="numeric"
+											<?php echo esc_attr( $_product->is_sold_individually() ? 'disabled' : '' ); ?>
+										>
+										<?php
+									}else{
+										if ( $bypass_filters ) {
+											?>
+											<input type="number"
+												data-cart_item_key="<?php echo esc_attr( $cart_item_key ); ?>"
+												class="input-text qty"
+												step="<?php echo esc_attr( $step_quantity ); ?>"
+												min="<?php echo esc_attr( $min_quantity ); ?>"
+												max="<?php echo esc_attr( $max_quantity ); ?>"
+												value="<?php echo esc_attr( $cart_item['quantity'] ); ?>"
+												inputmode="numeric"
+												<?php echo esc_attr( $_product->is_sold_individually() ? 'disabled' : '' ); ?>
+											>
+											<?php
+										}else{
+											?>
+											<input type="number"
+												data-cart_item_key="<?php echo esc_attr( $cart_item_key ); ?>"
+												data-variation_id="<?php echo esc_attr( $variation_id ); ?>"
+												class="input-text qty"
+												step="<?php echo esc_attr( apply_filters( 'woocommerce_quantity_input_step', 1, $_product ) ); ?>"
+												min="<?php echo esc_attr( apply_filters( 'woocommerce_quantity_input_min', $_product->get_min_purchase_quantity(), $_product ) ); ?>"
+												max="<?php echo esc_attr( $stock_quantity ? $stock_quantity : '' ); ?>"
+												value="<?php echo esc_attr( $cart_item['quantity'] ); ?>"
+												inputmode="numeric" <?php echo esc_attr( $_product->is_sold_individually() ? 'disabled' : '' ); ?>
+											>
+											<?php
+										}
+
+									}
+									?>
 
 									<span class="mini-cart-product-qty" data-qty="plus">
 									<?php Woostify_Icon::fetch_svg_icon( 'plus' ); ?>
@@ -843,6 +1444,10 @@ if ( ! function_exists( 'woostify_change_sale_flash' ) ) {
 	 * Change sale flash
 	 */
 	function woostify_change_sale_flash() {
+		if ( defined( 'WOOSTIFY_PRO_PRODUCT_LABEL' ) ) {
+			return;
+		}
+
 		global $product;
 		if ( ! $product || ! is_object( $product ) || class_exists( 'BM_Price' ) ) {
 			return;
@@ -932,7 +1537,10 @@ if ( ! function_exists( 'woostify_product_video_button_play' ) ) {
 		$product_id = $product->get_id();
 		$video_url  = woostify_get_metabox( $product_id, 'woostify_product_video_metabox' );
 
-		if ( 'default' !== $video_url ) {
+	if ( 'default' !== $video_url ) {
+			if ( false !== strpos( $video_url, '/shorts/' ) ) {
+				$video_url = str_replace( '/shorts/', '/watch?v=', $video_url );
+			}
 			$output .= '<a rel="nofollow" href="' . esc_url( $video_url ) . '" data-lity class="woostify-lightbox-button">' . Woostify_Icon::fetch_svg_icon( 'control-play', false ) . '</a>';
 		}
 
@@ -1468,12 +2076,28 @@ if ( ! function_exists( 'woostify_modify_woocommerce_loop_add_to_cart_link' ) ) 
 	 */
 	function woostify_modify_woocommerce_loop_add_to_cart_link( $html, $product, $args ) {
 		$icon = apply_filters( 'woostify_add_to_cart_svg_icon_name', 'shopping-cart-2' );
+		$classes = isset( $args['class'] ) ? $args['class'] : 'button';
+		$url = $product->add_to_cart_url();
+		$custom_attributes = '';
+
+		global $woostify_is_mini_cart_recommendations;
+		if ( ! empty( $woostify_is_mini_cart_recommendations ) && $product->is_type( 'variable' ) ) {
+			if ( defined( 'WOOSTIFY_PRO_VERSION' ) ) {
+				$classes .= ' product-quick-view-btn quick-view-btn';
+				$url = 'javascript:void(0);';
+				$custom_attributes = 'data-pid="' . esc_attr( $product->get_id() ) . '"';
+			} else {
+				$url = $product->get_permalink();
+			}
+		}
+
 		return sprintf(
-			'<a href="%s" data-quantity="%s" class="%s" %s>%s</a>',
-			esc_url( $product->add_to_cart_url() ),
+			'<a href="%s" data-quantity="%s" class="%s" %s %s>%s</a>',
+			esc_url( $url ),
 			esc_attr( isset( $args['quantity'] ) ? $args['quantity'] : 1 ),
-			esc_attr( isset( $args['class'] ) ? $args['class'] : 'button' ),
+			esc_attr( $classes ),
 			isset( $args['attributes'] ) ? wc_implode_html_attributes( $args['attributes'] ) : '',
+			$custom_attributes,
 			Woostify_Icon::fetch_svg_icon( $icon, false ) . esc_html( $product->add_to_cart_text() )
 		);
 	}
@@ -1580,6 +2204,12 @@ if ( ! function_exists( 'woostify_override_woocommerce_account_navigation' ) ) {
 					case 'tinv_wishlist':
 						$icon = 'heart';
 						break;
+					case 'wishlist':
+						$icon = 'heart';
+						break;
+					case 'favorieten':
+						$icon = 'heart';
+						break;
 					case 'customer-logout':
 						$icon = 'pencil-alt';
 						break;
@@ -1617,17 +2247,17 @@ if ( ! function_exists( 'woostify_ajax_notices_register_account' ) ) {
 	 */
 	function woostify_ajax_notices_register_account() {
 		$nonce_value = isset( $_POST['_wpnonce'] ) ? wp_unslash( $_POST['_wpnonce'] ) : '';
-		$nonce_value = isset( $_POST['woocommerce-register-nonce'] ) ? wp_unslash( $_POST['woocommerce-register-nonce'] ) : $nonce_value; 
+		$nonce_value = isset( $_POST['woocommerce-register-nonce'] ) ? wp_unslash( $_POST['woocommerce-register-nonce'] ) : $nonce_value;
 
 		$mes = 'Please provide a valid email address.';
 		$successfully = false;
 		$wp_redirect = '';
 
 		if ( isset( $_POST['email'] ) && wp_verify_nonce( $nonce_value, 'woocommerce-register' ) ) {
-			$username = 'no' === get_option( 'woocommerce_registration_generate_username' ) && isset( $_POST['username'] ) ? wp_unslash( $_POST['username'] ) : ''; 
+			$username = 'no' === get_option( 'woocommerce_registration_generate_username' ) && isset( $_POST['username'] ) ? wp_unslash( $_POST['username'] ) : '';
 			$password = 'no' === get_option( 'woocommerce_registration_generate_password' ) && isset( $_POST['password'] ) ? $_POST['password'] : '';
 			$email = wp_unslash( $_POST['email'] );
-		
+
 			try {
 				$validation_error  = new WP_Error();
 				$validation_error  = apply_filters( 'woocommerce_process_registration_errors', $validation_error, $username, $password, $email );
@@ -1652,7 +2282,7 @@ if ( ! function_exists( 'woostify_ajax_notices_register_account' ) ) {
 				} else {
 					$mes = __( 'Your account was created successfully. Your login details have been sent to your email address.', 'woostify' );
 				}
-				
+
 				// Only redirect after a forced login - otherwise output a success notice.
 				if ( apply_filters( 'woocommerce_registration_auth_new_customer', true, $new_customer ) ) {
 					wc_set_customer_auth_cookie( $new_customer );
@@ -1666,7 +2296,7 @@ if ( ! function_exists( 'woostify_ajax_notices_register_account' ) ) {
 					}
 
 					$wp_redirect = wp_validate_redirect( apply_filters( 'woocommerce_registration_redirect', $redirect ), wc_get_page_permalink( 'myaccount' ) );
-		
+
 				}
 
 				if ( $new_customer ) {
@@ -1680,7 +2310,7 @@ if ( ! function_exists( 'woostify_ajax_notices_register_account' ) ) {
 			}
 		}
 
-		$notices = ( $successfully ) ? 
+		$notices = ( $successfully ) ?
 		'<div class="woocommerce-notices-wrapper">
 			<ul class="woocommerce-error" role="alert" style="background-color: #1346af;">
 				<li>'.$mes .'</li>
@@ -1708,7 +2338,7 @@ if ( ! function_exists( 'woostify_ajax_notices_login_account' ) ) {
 	*/
 	function woostify_ajax_notices_login_account() {
 		$nonce_value = isset( $_POST['_wpnonce'] ) ? wp_unslash( $_POST['_wpnonce'] ) : '';
-		$nonce_value = isset( $_POST['woocommerce-login-nonce'] ) ? wp_unslash( $_POST['woocommerce-login-nonce'] ) : $nonce_value; 
+		$nonce_value = isset( $_POST['woocommerce-login-nonce'] ) ? wp_unslash( $_POST['woocommerce-login-nonce'] ) : $nonce_value;
 
 		$mes = '';
 		$successfully = false;
@@ -1717,9 +2347,9 @@ if ( ! function_exists( 'woostify_ajax_notices_login_account' ) ) {
 		if ( isset( $_POST['username'], $_POST['password'] ) && wp_verify_nonce( $nonce_value, 'woocommerce-login' ) ) {
 			try {
 				$creds = array(
-					'user_login'    => trim( wp_unslash( $_POST['username'] ) ), // phpcs:ignore 
-					'user_password' => $_POST['password'], // phpcs:ignore 
-					'remember'      => isset( $_POST['rememberme'] ), // phpcs:ignore 
+					'user_login'    => trim( wp_unslash( $_POST['username'] ) ), // phpcs:ignore
+					'user_password' => $_POST['password'], // phpcs:ignore
+					'remember'      => isset( $_POST['rememberme'] ), // phpcs:ignore
 				);
 
 				$validation_error = new WP_Error();
@@ -1750,7 +2380,7 @@ if ( ! function_exists( 'woostify_ajax_notices_login_account' ) ) {
 				} else {
 
 					if ( ! empty( $_POST['redirect'] ) ) {
-						$redirect = wp_unslash( $_POST['redirect'] ); 
+						$redirect = wp_unslash( $_POST['redirect'] );
 					} elseif ( wc_get_raw_referer() ) {
 						$redirect = wc_get_raw_referer();
 					} else {
@@ -1760,7 +2390,7 @@ if ( ! function_exists( 'woostify_ajax_notices_login_account' ) ) {
 					$redirect = remove_query_arg( array( 'wc_error', 'password-reset' ), $redirect );
 
 					$wp_redirect = wp_validate_redirect( apply_filters( 'woocommerce_login_redirect', $redirect, $user ), wc_get_page_permalink( 'myaccount' ) ) ; // phpcs:ignore
-					
+
 					$successfully = true;
 				}
 			} catch ( Exception $e ) {
@@ -1768,7 +2398,7 @@ if ( ! function_exists( 'woostify_ajax_notices_login_account' ) ) {
 			}
 		}
 
-		$notices = ( $successfully ) ? 
+		$notices = ( $successfully ) ?
 		''
 		: '<div class="woocommerce-notices-wrapper">
 			<ul class="woocommerce-error" role="alert">
@@ -2055,7 +2685,7 @@ if ( ! function_exists( 'woostify_output_product_data_tabs_accordion' ) ) {
 				foreach ( $product_tabs as $key => $product_tab ) :
 					?>
 					<div class="woostify-tab-wrapper <?php echo ( $open_tab && 0 === $i ) ? esc_attr( 'active' ) : ''; ?>">
-						<a href="javascript:;" class="woostify-accordion-title">
+						<a href="javascript:;" class="woostify-accordion-title" data-tab="<?php echo $key; ?>">
 							<?php echo wp_kses_post( apply_filters( 'woocommerce_product_' . $key . '_tab_title', $product_tab['title'], $key ) ); ?>
 							<?php Woostify_Icon::fetch_svg_icon( 'angle-down', true ); ?>
 						</a>
@@ -2186,5 +2816,260 @@ if ( ! function_exists( 'woostify_cross_sell_display_columns' ) ) {
 		}
 
 		return $columns;
+	}
+}
+
+if ( ! function_exists( 'woostify_fix_cart_subtotal' ) ) {
+	/**
+	 * Fix cart subtotal to match tax display settings in cart
+	 *
+	 * @param string $cart_subtotal             Subtotal.
+	 * @param bool   $display_prices_including_tax Tax inclusion display status.
+	 * @param object $cart                      Cart object.
+	 */
+	function woostify_fix_cart_subtotal( $cart_subtotal, $display_prices_including_tax = null, $cart = null ) {
+		if ( ! $cart ) {
+			$cart = WC()->cart;
+		}
+		if ( ! $cart ) {
+			return $cart_subtotal;
+		}
+
+		$subtotal = 0;
+		foreach ( $cart->get_cart() as $item ) {
+			if ( $cart->display_prices_including_tax() ) {
+				$price = wc_get_price_including_tax( $item['data'] );
+			} else {
+				$price = wc_get_price_excluding_tax( $item['data'] );
+			}
+			$subtotal += $price * $item['quantity'];
+		}
+
+		return wc_price( $subtotal );
+	}
+}
+add_filter( 'woocommerce_cart_subtotal', 'woostify_fix_cart_subtotal', 10, 3 );
+
+if ( ! function_exists( 'woostify_default_customer_location' ) ) {
+	/**
+	 * Force default customer location to shop base address to ensure consistent tax calculation
+	 *
+	 * @param string $location Location.
+	 */
+	function woostify_default_customer_location( $location ) {
+		return 'base';
+	}
+}
+add_filter( 'woocommerce_customer_default_location', 'woostify_default_customer_location' );
+
+if ( ! function_exists( 'woostify_force_tax_location' ) ) {
+	/**
+	 * Force default tax location to shop base address when customer address is empty
+	 *
+	 * @param array  $location Location array.
+	 * @param string $source   Source.
+	 */
+	function woostify_force_tax_location( $location, $source = '' ) {
+		if ( empty( $location[0] ) ) {
+			$base_location = wc_get_base_location();
+			$location      = array(
+				$base_location['country'],
+				$base_location['state'],
+				'',
+				'',
+			);
+		}
+		return $location;
+	}
+}
+add_filter( 'woocommerce_get_tax_location', 'woostify_force_tax_location', 10, 2 );
+
+if ( ! function_exists( 'woostify_get_mini_cart_recommendations' ) ) {
+	/**
+	 * Get cross-sell, upsell, or related product IDs for the current cart items.
+	 *
+	 * @param string $type  Recommendation type (cross-sell, upsell, related).
+	 * @param int    $limit Max number of recommendations to return.
+	 * @return array List of product IDs.
+	 */
+	function woostify_get_mini_cart_recommendations( $type, $limit ) {
+		$product_ids = array();
+		$cart = WC()->cart;
+		if ( ! $cart || $cart->is_empty() ) {
+			return array();
+		}
+
+		if ( 'cross-sell' === $type ) {
+			$product_ids = $cart->get_cross_sells();
+		} elseif ( 'upsell' === $type ) {
+			foreach ( $cart->get_cart() as $cart_item_key => $cart_item ) {
+				$product_id = $cart_item['product_id'];
+				$product    = wc_get_product( $product_id );
+				if ( $product ) {
+					$upsells = $product->get_upsell_ids();
+					$product_ids = array_merge( $product_ids, $upsells );
+				}
+			}
+			$product_ids = array_unique( $product_ids );
+		} elseif ( 'related' === $type ) {
+			foreach ( $cart->get_cart() as $cart_item_key => $cart_item ) {
+				$product_id = $cart_item['product_id'];
+				$related_limit = ( $limit > 0 ) ? $limit : 10;
+				$related = wc_get_related_products( $product_id, $related_limit );
+				$product_ids = array_merge( $product_ids, $related );
+			}
+			$product_ids = array_unique( $product_ids );
+		}
+
+		// Remove product IDs that are already in the cart
+		$cart_product_ids = array();
+		foreach ( $cart->get_cart() as $cart_item ) {
+			$cart_product_ids[] = $cart_item['product_id'];
+			if ( isset( $cart_item['variation_id'] ) && $cart_item['variation_id'] ) {
+				$cart_product_ids[] = $cart_item['variation_id'];
+			}
+		}
+		$product_ids = array_diff( $product_ids, $cart_product_ids );
+
+		if ( empty( $product_ids ) ) {
+			return array();
+		}
+
+		if ( $limit > 0 ) {
+			$product_ids = array_slice( $product_ids, 0, $limit );
+		}
+
+		return $product_ids;
+	}
+}
+
+if ( ! function_exists( 'woostify_mini_cart_recommendations' ) ) {
+	/**
+	 * Render cross-sell / upsell recommended products in Mini Cart.
+	 */
+	function woostify_mini_cart_recommendations() {
+		if ( null === WC()->cart || WC()->cart->is_empty() ) {
+			return;
+		}
+
+		$options = woostify_options( false );
+		if ( ! isset( $options['mini_cart_cross_sell_upsell_enable'] ) || ! $options['mini_cart_cross_sell_upsell_enable'] ) {
+			return;
+		}
+
+		$type             = isset( $options['mini_cart_cross_sell_upsell_type'] ) ? $options['mini_cart_cross_sell_upsell_type'] : 'related';
+		$desktop_location = isset( $options['mini_cart_cross_sell_upsell_location'] ) ? $options['mini_cart_cross_sell_upsell_location'] : 'drawer';
+		$mobile_enable    = isset( $options['mini_cart_cross_sell_upsell_mobile_enable'] ) ? $options['mini_cart_cross_sell_upsell_mobile_enable'] : true;
+		$mobile_location  = isset( $options['mini_cart_cross_sell_upsell_mobile_location'] ) ? $options['mini_cart_cross_sell_upsell_mobile_location'] : 'footer';
+		$limit            = isset( $options['mini_cart_cross_sell_upsell_number_of_products'] ) ? intval( $options['mini_cart_cross_sell_upsell_number_of_products'] ) : 5;
+
+		$current_action = current_action();
+		$current_location = '';
+
+		if ( 'woocommerce_mini_cart_contents' === $current_action ) {
+			$current_location = 'after-cart-items';
+		} elseif ( 'woocommerce_widget_shopping_cart_after_buttons' === $current_action ) {
+			$current_location = 'footer';
+		} elseif ( 'woocommerce_after_mini_cart' === $current_action ) {
+			$current_location = 'drawer';
+		}
+
+		$is_desktop_placement = ( $desktop_location === $current_location );
+		$is_mobile_placement  = ( $mobile_enable && $mobile_location === $current_location );
+
+		if ( ! $is_desktop_placement && ! $is_mobile_placement ) {
+			return;
+		}
+
+		global $woostify_is_mini_cart_recommendations;
+		$woostify_is_mini_cart_recommendations = true;
+
+		$responsive_class = '';
+		if ( $is_desktop_placement && $is_mobile_placement ) {
+			$responsive_class = '';
+		} elseif ( $is_desktop_placement ) {
+			$responsive_class = ' woostify-recommendations-desktop-only';
+		} elseif ( $is_mobile_placement ) {
+			$responsive_class = ' woostify-recommendations-mobile-only';
+		}
+
+		$product_ids = woostify_get_mini_cart_recommendations( $type, $limit );
+		if ( empty( $product_ids ) ) {
+			return;
+		}
+
+		$title = isset( $options['mini_cart_cross_sell_upsell_title'] ) ? $options['mini_cart_cross_sell_upsell_title'] : '';
+		if ( empty( $title ) ) {
+			if ( 'cross-sell' === $type ) {
+				$title = __( 'You may be interested in...', 'woostify' );
+			} elseif ( 'upsell' === $type ) {
+				$title = __( 'You may also like...', 'woostify' );
+			} else {
+				$title = __( 'Related Products', 'woostify' );
+			}
+		}
+
+		$wrapper_class = 'woostify-mini-cart-recommendations recommendations-' . $current_location . $responsive_class;
+		if ( 'after-cart-items' === $current_location ) {
+			echo '<li class="' . esc_attr( $wrapper_class ) . '">';
+		} else {
+			echo '<div class="' . esc_attr( $wrapper_class ) . '">';
+		}
+
+		if ( 'drawer' === $current_location ) {
+			echo '<div class="recommendations-drawer-inner">';
+			echo '<div class="recommendations-drawer-header">';
+			echo '<h5 class="recommendations-title">' . esc_html( $title ) . '</h5>';
+			echo '</div>';
+		} else {
+			echo '<h5 class="recommendations-title">' . esc_html( $title ) . '</h5>';
+		}
+
+		echo '<ul class="recommendations-list">';
+
+		foreach ( $product_ids as $product_id ) {
+			$product = wc_get_product( $product_id );
+			if ( ! $product || ! $product->is_visible() ) {
+				continue;
+			}
+
+			$image = $product->get_image( array( 60, 60 ) );
+			$permalink = $product->get_permalink();
+			$name = $product->get_name();
+			$price = $product->get_price_html();
+
+			global $product;
+			$original_product = $product;
+			$product = wc_get_product( $product_id );
+
+			echo '<li class="recommendation-item">';
+			echo '<div class="recommendation-item-inner product-loop-wrapper">';
+			echo '<div class="recommendation-thumb"><a href="' . esc_url( $permalink ) . '">' . $image . '</a></div>';
+			echo '<div class="recommendation-info">';
+			echo '<a class="recommendation-name" href="' . esc_url( $permalink ) . '">' . esc_html( $name ) . '</a>';
+			echo '<span class="recommendation-price price">' . wp_kses_post( $price ) . '</span>';
+			echo '</div>';
+			echo '<div class="recommendation-action">';
+			woocommerce_template_loop_add_to_cart();
+			echo '</div>';
+			echo '</div>';
+			echo '</li>';
+
+			$product = $original_product;
+		}
+
+		echo '</ul>';
+
+		if ( 'drawer' === $current_location ) {
+			echo '</div>'; // close recommendations-drawer-inner
+		}
+
+		if ( 'after-cart-items' === $current_location ) {
+			echo '</li>';
+		} else {
+			echo '</div>';
+		}
+
+		$woostify_is_mini_cart_recommendations = false;
 	}
 }

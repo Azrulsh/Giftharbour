@@ -15,13 +15,19 @@
  * because product-page param is managed by InfiniteScroll lib
  */
 function removePageInUrl( url ){
-    var _url = new URL( url );
-    var urlParams = new URLSearchParams(_url.search);
-    if (urlParams.has('product-page')) {
-        urlParams.delete('product-page');
-        _url.search = urlParams.toString();
-    }
-    return _url.toString().replace('#', '');
+	var _url = new URL( url );
+	var urlParams = new URLSearchParams(_url.search);
+	if (urlParams.has('product-page')) {
+		urlParams.delete('product-page');
+		_url.search = urlParams.toString();
+	}
+
+	let match = _url.pathname.match(/page\/\w{1,}\/{0,}/);
+	if ( match ){
+		_url.pathname = _url.pathname.replace( match[0], '');
+	}
+
+	return _url.toString().replace('#', '');
 }
 function woostifyInfiniteScroll( addEventClick, infScrollPath ) {
     let container      = document.querySelector( '.site-main .products' ),
@@ -39,20 +45,19 @@ function woostifyInfiniteScroll( addEventClick, infScrollPath ) {
     }
 
     if ( ( null == view_more_btn_wrap || 'undefined' === typeof( view_more_btn_wrap ) ) ) {
-
         let options = {
             path: infScrollPath ? infScrollPath : '.prev.page-numbers',
             append: '.product.type-product',
             history: 'push',
             hideNav: '.woocommerce-pagination',
             loadOnScroll: false
-        }
+        };
 
         window.infScroll = new InfiniteScroll(
             container,
             options
-        )
-
+        );
+        
         var pagePrev      = woostify_woocommerce_general.paged - 1,
             page          = woostify_woocommerce_general.paged,
             listPage      = {};
@@ -111,9 +116,25 @@ function woostifyInfiniteScroll( addEventClick, infScrollPath ) {
                                 if ( !items || !items.length ) return;
 
                                 // get fragment if not provided
-                                let fragment = getItemsFragment( items );
+                                // let fragment = getItemsFragment( items );
 
-                                infScroll.element.insertBefore( fragment, infScroll.element.children[0] );
+                                // infScroll.element.insertBefore( fragment, infScroll.element.children[0] );
+                                // var scrollPages = infScroll.scrollPages;
+                                // var history = {
+                                //     top: 0,
+                                //     path: path,
+                                //     title: response.title
+                                // };
+                                // infScroll.scrollPages.unshift(history);
+                                // for (var i = 0; i < infScroll.scrollPages.length; i++) {
+                                //     // infScroll.scrollPages[i].top = infScroll.scrollPages[i].top + elementHeight;
+                                //     const pageEl = infScroll.element.children[i];
+                                //     infScroll.scrollPages[i].top += pageEl.offsetTop;
+                                // }
+                                let productSelector = infScroll.options.append;
+                                let beforeProducts = Array.from(infScroll.element.querySelectorAll(productSelector));
+                                let fragment = getItemsFragment(items);
+                                infScroll.element.insertBefore(fragment, infScroll.element.children[0]);
                                 var scrollPages = infScroll.scrollPages;
                                 var history = {
                                     top: 0,
@@ -121,8 +142,18 @@ function woostifyInfiniteScroll( addEventClick, infScrollPath ) {
                                     title: response.title
                                 };
                                 infScroll.scrollPages.unshift(history);
-                                for (var i = 1; i < infScroll.scrollPages.length; i++) {
-                                    infScroll.scrollPages[i].top = infScroll.scrollPages[i].top + elementHeight;
+                                requestAnimationFrame(() => {
+                                    let afterProducts = Array.from(infScroll.element.querySelectorAll(productSelector));
+                                    let newItems = afterProducts.slice(0, afterProducts.length - beforeProducts.length);
+                                    let totalHeight = newItems.reduce((acc, el) => acc + el.offsetHeight, 0);
+                                    let scrollPages = infScroll.scrollPages;
+                                    for (let i = 1; i < scrollPages.length; i++) {
+                                        scrollPages[i].top += totalHeight;
+                                    }
+                                });
+                                if (items.length > 0 && jQuery( '.result-first' )) {
+                                    let first_num = jQuery( '.result-first' )[0].innerHTML;
+                                    jQuery( '.result-first' )[0].innerHTML = parseInt(first_num) - items.length;
                                 }
                             } );
                         } )
@@ -190,17 +221,22 @@ function woostifyInfiniteScroll( addEventClick, infScrollPath ) {
             this.element.appendChild( fragment );
         };
 
-        /**
-         * InfiniteScroll: Check the conditions before append content of next page
-         * new data will not appended if this function return false
-         * @param infScrollObj The InfiniteScroll object
-         * @param args The InfiniteScroll data (items, fragment), prepare to appended
-         * @return boolean | Will data appended or not
-         */ 
-        InfiniteScroll.prototype.conditionBeforeAppend = function( infScrollObj, args ) {
-            let beforeUrl = removePageInUrl(woostify_woocommerce_general.currentUrl);
-            let afterUrl = removePageInUrl(window.location.href);
-            return beforeUrl == afterUrl;
+		/**
+		 * InfiniteScroll: Check the conditions before append content of next page
+		 * new data will not appended if this function return false
+		 * @param infScrollObj The InfiniteScroll object
+		 * @param args The InfiniteScroll data (items, fragment), prepare to appended
+		 * @return boolean | Will data appended or not
+		 */ 
+		InfiniteScroll.prototype.conditionBeforeAppend = function( infScrollObj, args ) {
+			// let beforeUrl = removePageInUrl(woostify_woocommerce_general.currentUrl);
+			// let afterUrl = removePageInUrl(window.location.href);
+			// if(beforeUrl != afterUrl) {
+			// 	console.warn( 'Before', woostify_woocommerce_general.currentUrl, beforeUrl);
+			// 	console.warn( 'After ' , window.location.href, afterUrl);
+			// }
+			// return beforeUrl == afterUrl;
+			return infScroll.continue && (woostifyEvent.ajax_call||0) != 1;
 
         }
 
@@ -211,19 +247,25 @@ function woostifyInfiniteScroll( addEventClick, infScrollPath ) {
 
         infScroll.loadCount = 0;
 
-        infScroll.on(
-            'request',
-            function( path, fetchPromise ) {
-                if ( 'button' === loading_type ) {
-                    view_more_btn.classList.add( 'circle-loading' )
-                } else {
-                    loading_status.style.display = 'inline-block'
-                }
-                let infScrollPathelm = document.querySelector(options.path);
-                let currentUrl = infScrollPathelm ? infScrollPathelm.href : '';
-                woostify_woocommerce_general.currentUrl = currentUrl;
-            }
-        )
+		infScroll.on(
+			'request',
+			function( path, fetchPromise ) {
+				if ( 'button' === loading_type ) {
+					view_more_btn.classList.add( 'circle-loading' )
+				} else {
+					loading_status.style.display = 'inline-block'
+				}
+				let infScrollPathelm = document.querySelector(options.path);
+				let currentUrl = infScrollPathelm ? infScrollPathelm.href : '';
+				woostify_woocommerce_general.currentUrl = currentUrl;
+
+				infScroll.continue = 1;
+				if( woostifyEvent.ajax_call||0 ) {
+					infScroll.continue = 0;
+				}
+                
+			}
+		)
 
         infScroll.on(
             'load',
@@ -280,6 +322,16 @@ function woostifyInfiniteScroll( addEventClick, infScrollPath ) {
                     let loading_status = view_more_btn_wrap.querySelector( '.woostify-loading-status' );
                     loading_status.style.display = 'none'
                 }
+
+                // Re-init valid quantity add to cart button
+                if ( 'function' === typeof( woostifyValidLoopItemAddToCartButton ) ) {
+                    woostifyValidLoopItemAddToCartButton();
+                }
+
+                // Re-init ajax add to cart button
+                if ( 'function' === typeof( woostifyAjaxAddToCartButton ) ) {
+                    woostifyAjaxAddToCartButton();
+                }
                 // Re-init quick view.
                 if ( 'function' === typeof( woostifyQuickView ) ) {
                     woostifyQuickView();
@@ -310,6 +362,11 @@ function woostifyInfiniteScroll( addEventClick, infScrollPath ) {
                             jQuery( this ).wc_variation_form();
                         }
                     );
+                }
+
+                if (items.length > 0 && jQuery( '.result-end' )) {
+                    let end_num = jQuery( '.result-end' )[0].innerHTML;
+                    jQuery( '.result-end' )[0].innerHTML = parseInt(end_num) + items.length;
                 }
             }
         )
@@ -406,9 +463,25 @@ function loadPreviewPage(infScroll, pagePrev, listPage ) {
                 if ( !items || !items.length ) return;
 
                 // get fragment if not provided
-                let fragment = getItemsFragment( items );
+                // let fragment = getItemsFragment( items );
 
-                infScroll.element.insertBefore( fragment, infScroll.element.children[0] );
+                // infScroll.element.insertBefore( fragment, infScroll.element.children[0] );
+                // var scrollPages = infScroll.scrollPages;
+                // var history = {
+                //     top: 0,
+                //     path: path,
+                //     title: response.title
+                // };
+                // infScroll.scrollPages.unshift(history);
+                // for (var i = 0; i < infScroll.scrollPages.length; i++) {
+                //     // infScroll.scrollPages[i].top = infScroll.scrollPages[i].top + elementHeight;
+                //     const pageEl = infScroll.element.children[i];
+                //     infScroll.scrollPages[i].top += pageEl.offsetTop;
+                // }
+                let productSelector = infScroll.options.append;
+                let beforeProducts = Array.from(infScroll.element.querySelectorAll(productSelector));
+                let fragment = getItemsFragment(items);
+                infScroll.element.insertBefore(fragment, infScroll.element.children[0]);
                 var scrollPages = infScroll.scrollPages;
                 var history = {
                     top: 0,
@@ -416,8 +489,18 @@ function loadPreviewPage(infScroll, pagePrev, listPage ) {
                     title: response.title
                 };
                 infScroll.scrollPages.unshift(history);
-                for (var i = 1; i < infScroll.scrollPages.length; i++) {
-                    infScroll.scrollPages[i].top = infScroll.scrollPages[i].top + elementHeight;
+                requestAnimationFrame(() => {
+                    let afterProducts = Array.from(infScroll.element.querySelectorAll(productSelector));
+                    let newItems = afterProducts.slice(0, afterProducts.length - beforeProducts.length);
+                    let totalHeight = newItems.reduce((acc, el) => acc + el.offsetHeight, 0);
+                    let scrollPages = infScroll.scrollPages;
+                    for (let i = 1; i < scrollPages.length; i++) {
+                        scrollPages[i].top += totalHeight;
+                    }
+                });
+                if (items.length > 0 && jQuery( '.result-first' )) {
+                    let first_num = jQuery( '.result-first' )[0].innerHTML;
+                    jQuery( '.result-first' )[0].innerHTML = parseInt(first_num) - items.length;
                 }
             } );
         } )
@@ -453,6 +536,7 @@ function cartSidebarOpen() {
         return;
     }
 
+    onTouchStart();
     document.documentElement.classList.add( 'cart-sidebar-open' );
 }
 
@@ -531,7 +615,7 @@ var progressBarConfetti = function( progress_bar, percent ) {
         if ( curr_progress_bar.length ) {
             curr_percent = parseInt( curr_progress_bar[0].getAttribute( 'data-progress' ) );
         }
-
+        
         // Effect.
         if ( ( !progress_bar.length && curr_percent >= 100 ) || ( percent < curr_percent && curr_percent >= 100 ) ) {
 
@@ -834,10 +918,10 @@ function woostifyAjaxAddToCartButton() {
 	buttons.forEach(
 		function( ele ) {
 			ele.onclick = function( e ) {
-
+                
 				var product_id = ele.getAttribute('data-product_id');
-				var product_qty = ele.getAttribute('data-product_id');
-
+				var product_qty = ele.getAttribute('data-quantity');
+               
 				var request = new Request(
 					woostify_woocommerce_general.ajax_url,
 					{
@@ -851,7 +935,7 @@ function woostifyAjaxAddToCartButton() {
 						)
 					}
 				);
-
+                
 				// Fetch API.
 				fetch( request )
 				.then(
@@ -882,24 +966,27 @@ function woostifyAjaxAddToCartButton() {
 						var total_percent = data.free_shipping_threshold.total_percent;
 						var curr_percent = data.free_shipping_threshold.percent;
 						var product_price = data.product.price;
-
+                        var product_total_price = data.product.total_price;
+                        
 						if ( woostify_woocommerce_general.shipping_threshold.enabled_shipping_threshold && woostify_woocommerce_general.shipping_threshold.enabled_shipping_threshold_effect ) {
 							var progress_bar = document.querySelectorAll( '.free-shipping-progress-bar' ),
 							percent          = 0;
 							if ( progress_bar.length ) {
 								percent = parseInt( progress_bar[0].getAttribute( 'data-progress' ) );
 							}
-	
+
 							if ( progress_bar.length == 0 ) {
-								if( product_price >= goal_amount ){
-									total_percent = ( product_price / goal_amount ) * 100;
+                                
+                                product_total_price = product_total_price.toFixed();
+                                if( product_total_price >= goal_amount ){
+									total_percent = ( product_total_price / goal_amount ) * 100;
 									curr_percent = total_percent >= 100 ? 100 : total_percent.toFixed(number_of_decimals );
 								}
-								
+
 								// Effect.
 								if ( ( !progress_bar.length && curr_percent >= 100 ) || ( percent < curr_percent && curr_percent >= 100 ) ) {
-
-									let confetti_canvas = document.createElement( 'canvas' );
+									
+                                    let confetti_canvas = document.createElement( 'canvas' );
 						
 									confetti_canvas.className = 'confetti-canvas';
 									
@@ -911,8 +998,8 @@ function woostifyAjaxAddToCartButton() {
 											resize: true,
 											}
 									);
-						
-									confettiSnowEffect( wConfetti, 5000 )
+
+									confettiSnowEffect( wConfetti, 5000 );
 						
 									setTimeout(
 										function() {
@@ -1003,8 +1090,8 @@ function shippingThresholdCurrPercent() {
                         resize: true,
                     }
                 );
-
-                confettiSnowEffect( wConfetti, 5000 )
+                
+                confettiSnowEffect( wConfetti, 5000 );
 
                 setTimeout(
                     function() {
@@ -1205,6 +1292,92 @@ var woostifyProductsCarousel = function( selector ) {
     );
 }
 
+// Init mini cart recommendations.
+var initMiniCartRecommendations = function() {
+    var sidebar = document.getElementById( 'shop-cart-sidebar' );
+    if ( ! sidebar ) {
+        return;
+    }
+
+    // If cart is empty, remove any existing recommendations
+    if ( document.querySelector( '.woocommerce-mini-cart__empty-message' ) ) {
+        var existingRecs = sidebar.querySelectorAll( '.woostify-mini-cart-recommendations' );
+        if ( existingRecs.length ) {
+            existingRecs.forEach( function( el ) {
+                el.remove();
+            } );
+        }
+        return;
+    }
+
+    // 1. Move recommendations drawer to direct child of shop-cart-sidebar to prevent overflow clipping
+    var recDrawer = document.querySelector( '.woostify-mini-cart-recommendations.recommendations-drawer' );
+    if ( recDrawer ) {
+        if ( recDrawer.parentNode !== sidebar ) {
+            sidebar.appendChild( recDrawer );
+        }
+
+        // 2. Check if sidebar is on the left of screen
+        var sidebarStyle = window.getComputedStyle( sidebar );
+        if ( sidebarStyle.left === '0px' || sidebarStyle.right === 'auto' ) {
+            recDrawer.classList.add( 'sidebar-at-left' );
+        } else {
+            recDrawer.classList.remove( 'sidebar-at-left' );
+        }
+
+        // 3. Set initial active state based on html class
+        if ( window.woostifyMiniCartRecommendationsAnimated ) {
+            recDrawer.classList.add( 'is-active', 'has-animated' );
+            document.body.classList.add( 'recommendations-has-animated' );
+        } else if ( document.documentElement.classList.contains( 'cart-sidebar-open' ) ) {
+            setTimeout( function() {
+                if ( document.documentElement.classList.contains( 'cart-sidebar-open' ) ) {
+                    recDrawer.classList.add( 'is-active' );
+                    setTimeout( function() {
+                        if ( recDrawer.classList.contains( 'is-active' ) ) {
+                            recDrawer.classList.add( 'has-animated' );
+                            window.woostifyMiniCartRecommendationsAnimated = true;
+                            document.body.classList.add( 'recommendations-has-animated' );
+                        }
+                    }, 1000 );
+                }
+            }, 100 );
+        } else {
+            recDrawer.classList.remove( 'is-active' );
+        }
+    }
+
+    // 5. Initialize Tiny Slider for footer and after-cart-items sliders
+    var carousels = document.querySelectorAll( '.woostify-mini-cart-recommendations:not(.recommendations-drawer) .recommendations-list' );
+    if ( carousels.length && typeof( tns ) === 'function' ) {
+        carousels.forEach( function( carousel ) {
+            if ( carousel.classList.contains( 'tns-slider' ) ) {
+                return;
+            }
+            tns( {
+                container: carousel,
+                items: 1,
+                slideBy: 'page',
+                autoplay: false,
+                loop: false,
+                rewind: true,
+                mouseDrag: true,
+                controls: true,
+                nav: true,
+                navPosition: 'bottom',
+                controlsText: [
+                    '<span class="woostify-svg-icon icon-angle-left"><svg version="1.1" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 17 17"><path d="M5.207 8.471l7.146 7.147-0.707 0.707-7.853-7.854 7.854-7.853 0.707 0.707-7.147 7.146z" fill="#000000" /></svg></span>',
+                    '<span class="woostify-svg-icon icon-angle-right"><svg version="1.1" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 17 17"><path d="M11.793 8.471l-7.146 7.147 0.707 0.707 7.853-7.854-7.854-7.853-0.707 0.707 7.147 7.146z" fill="#000000" /></svg></span>'
+                ]
+            } );
+        } );
+    }
+
+    if ( typeof( woostifyQuickView ) === 'function' ) {
+        woostifyQuickView();
+    }
+}
+
 // Show an element.
 var woostiftToggleShow = function (elem) {
 
@@ -1267,6 +1440,15 @@ var woostifyToggleSlide = function (elem, timing) {
 
 };
 
+var productReviewLink = function () {
+    jQuery('.woocommerce-review-link').click(function(){
+        var woostifyAccordionTitleReview = jQuery('.woostify-accordion-title[data-tab="reviews"]');
+        if ( !woostifyAccordionTitleReview.parent().hasClass('active') ) {
+            woostifyAccordionTitleReview.trigger('click');    
+        }
+    });
+}
+
 var productDataTabsAccordion = function() {
     var wcTabs = document.querySelectorAll( '.woocommerce-tabs.layout-accordion' );
 
@@ -1280,9 +1462,9 @@ var productDataTabsAccordion = function() {
             if ( ! tabTitles.length ) {
                 return;
             }
-
+      
             var tabsWrapper = wcTab.querySelectorAll( '.woostify-tab-wrapper' );
-
+     
             tabTitles.forEach(
                 function( tabTitle, tabTitleIdx ) {
                     tabTitle.onclick = function() {
@@ -1312,6 +1494,8 @@ var productDataTabsAccordion = function() {
             )
         }
     )
+
+    productReviewLink();
 }
 
 // Sticky order review.
@@ -1554,11 +1738,91 @@ var woostifyCheckoutFormFieldAnimation = function() {
     }
 }
 
+// listen for cart updates on Cart Block pages
+function woostifyCartBlockUpdates() {    
+    if ( !document.body.classList.contains('woocommerce-cart') ) {
+        return;
+    }
+
+    if (typeof wp === 'undefined') {
+        return;
+    }
+
+    if ( typeof wp.data === 'undefined' ) {
+        return;
+    }
+
+    if( typeof wp?.data?.select('wc/store/cart') === 'undefined' ){
+        return;
+    }
+
+    if ( typeof wp.data.subscribe !== 'function' ) {
+        return;
+    }
+
+    let previousCart = null;
+
+    wp.data.subscribe( () => {
+		const store = wp.data.select( 'wc/store/cart' );
+		if ( ! store ) return;
+
+		const cart = store.getCartData();
+		if ( ! cart ) return;
+
+        if ( JSON.stringify( cart ) !== JSON.stringify( previousCart ) ) {
+            var cartCountContainer = document.querySelector( '.shopping-bag-button .shop-cart-count, .boostify-count-product' );
+            if ( cartCountContainer ) {
+                let itemCount = cart.itemsCount || 0;
+                cartCountContainer.textContent = itemCount;
+            }
+            previousCart = cart;
+        }
+    } );
+}
+
+// Fix WooCommerce catalog ordering when sidebar or filter widgets are not present.
+function woostifySorting() {
+    var orderingForms = document.querySelectorAll( 'form.woocommerce-ordering' );
+    if ( ! orderingForms.length ) {
+        return;
+    }
+
+    orderingForms.forEach( function( orderingForm ) {
+        var orderbySelect = orderingForm.querySelector( 'select.orderby' );
+        if ( ! orderbySelect ) {
+            return;
+        }
+
+        var submitted = false;
+        var submitForm = function() {
+            if ( submitted ) {
+                return;
+            }
+            var hasFilter = document.querySelector( '.w-product-filter[data-type]' );
+            if ( ! hasFilter ) {
+                submitted = true;
+                HTMLFormElement.prototype.submit.call( orderingForm );
+            }
+        };
+
+        orderbySelect.addEventListener( 'change', submitForm );
+
+        document.body.addEventListener( 'filtered', function() {
+            submitForm();
+        } );
+
+        window.addEventListener( 'pageshow', function() {
+            submitted = false;
+        } );
+    } );
+}
+
 document.addEventListener(
     'DOMContentLoaded',
     function() {
 
         shoppingBag();
+        woostifySorting();
 		woostifyAjaxAddToCartButton();
         woostifyQuantityMiniCart();
         woostifyProductsCarousel( '.related.products ul.products' );
@@ -1566,6 +1830,60 @@ document.addEventListener(
         woostifyProductsCarousel( '.woostify-product-recently-viewed-section ul.products' );
 
         productDataTabsAccordion();
+
+        woostifyCartBlockUpdates();
+        initMiniCartRecommendations();
+
+        // Observe cart-sidebar-open class on html tag to trigger drawer transition
+        if ( 'MutationObserver' in window ) {
+            var observer = new MutationObserver( function( mutations ) {
+                mutations.forEach( function( mutation ) {
+                    if ( mutation.attributeName === 'class' ) {
+                        var html = document.documentElement;
+                        var recDrawer = document.querySelector( '.woostify-mini-cart-recommendations.recommendations-drawer' );
+                        if ( recDrawer ) {
+                            if ( html.classList.contains( 'cart-sidebar-open' ) ) {
+                                if ( window.woostifyMiniCartRecommendationsAnimated ) {
+                                    recDrawer.classList.add( 'is-active', 'has-animated' );
+                                    document.body.classList.add( 'recommendations-has-animated' );
+                                } else {
+                                    setTimeout( function() {
+                                        if ( html.classList.contains( 'cart-sidebar-open' ) ) {
+                                            recDrawer.classList.add( 'is-active' );
+                                            // Mark as animated after the 1.5s delay transition is done (e.g. 2s)
+                                            setTimeout( function() {
+                                                if ( recDrawer.classList.contains( 'is-active' ) ) {
+                                                    recDrawer.classList.add( 'has-animated' );
+                                                    window.woostifyMiniCartRecommendationsAnimated = true;
+                                                    document.body.classList.add( 'recommendations-has-animated' );
+                                                }
+                                            }, 1000 );
+                                        }
+                                    }, 100 );
+                                }
+                            } else {
+                                recDrawer.classList.remove( 'is-active' );
+                            }
+                        }
+                    }
+                } );
+            } );
+            observer.observe( document.documentElement, { attributes: true, attributeFilter: ['class'] } );
+        }
+
+        // Prevent redirection for Select Option buttons in recommendations drawer and close mini cart (only if Quick View is enabled)
+        window.addEventListener( 'click', function( e ) {
+            var target = e.target && e.target.closest && e.target.closest( '.woostify-mini-cart-recommendations .product-quick-view-btn' );
+            if ( target ) {
+                if ( typeof woostifyQuickView === 'function' ) {
+                    e.preventDefault();
+                    document.documentElement.classList.remove( 'cart-sidebar-open' );
+                    if ( typeof onTouchStart === 'function' ) {
+                        onTouchStart( false );
+                    }
+                }
+            }
+        }, false );
 
         window.addEventListener(
             'load',
@@ -1590,6 +1908,7 @@ document.addEventListener(
             function( e, fragments, cart_hash, $button ) {
 
                 woostifyQuantityMiniCart();
+                initMiniCartRecommendations();
 
 				setTimeout(() => {
 					shippingThresholdCurrPercent();
@@ -1641,7 +1960,7 @@ document.addEventListener(
             function() {
                 woostifyQuantityMiniCart();
                 updateHeaderCartPrice();
-				
+                initMiniCartRecommendations();
 
                 if ( woostify_woocommerce_general.shipping_threshold.enabled_shipping_threshold && woostify_woocommerce_general.shipping_threshold.enabled_shipping_threshold_effect ) {
                     var progress_bar = document.querySelectorAll( '.free-shipping-progress-bar' );
@@ -1693,7 +2012,7 @@ document.addEventListener(
                 'init_checkout updated_checkout payment_method_selected',
                 function( event, data  ) {
                     // Clear old notifications before displaying new ones.
-                    jQuery( '.woostify-woocommerce-NoticeGroup' ).html( '' );
+                    // jQuery( '.woostify-woocommerce-NoticeGroup' ).html( '' );
 
                     jQuery( 'form.checkout' ).arrive(
                         'form.checkout_coupon',
@@ -1764,6 +2083,27 @@ document.addEventListener(
 
             checkoutOrder();
             stickyOrderReview();
+
+            jQuery( document.body ).on(
+				'click',
+				'a.woocommerce-terms-and-conditions-link',
+				function (e) {
+                    var target = document.querySelector('#order_review');
+                    if (target) {
+                        // Watch DOM changes
+                        new MutationObserver(mutations => {
+                            mutations.forEach(m => {
+                                stickyOrderReview();
+                            });
+                        }).observe(target, {
+                            attributes: true,
+                            childList: true,
+                            subtree: true,
+                            characterData: true
+                        });
+                    }
+                }
+			);
 
             window.onscroll = function() {
                 if ( ! resized ) {

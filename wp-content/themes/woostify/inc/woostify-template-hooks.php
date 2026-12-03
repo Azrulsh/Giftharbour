@@ -13,8 +13,8 @@ defined( 'ABSPATH' ) || exit;
 add_action( 'woostify_sidebar', 'woostify_get_sidebar', 10 );
 
 // Head tag.
-add_action( 'wp_head', 'woostify_meta_charset', 0 );
 add_action( 'wp_head', 'woostify_meta_viewport', 220 );
+add_action( 'wp_head', 'woostify_meta_charset', 0 );
 add_action( 'wp_head', 'woostify_rel_profile', 230 );
 add_action( 'wp_head', 'woostify_facebook_social', 240 );
 add_action( 'wp_head', 'woostify_pingback', 250 );
@@ -29,6 +29,7 @@ add_action( 'woostify_theme_header', 'woostify_template_header' );
 add_action( 'woostify_theme_header', 'woostify_after_header', 100 );
 
 // Header template part.
+add_action( 'woostify_template_part_header', 'woostify_topbar_slider', 10 );
 add_action( 'woostify_template_part_header', 'woostify_topbar', 20 );
 add_action( 'woostify_template_part_header', 'woostify_site_header', 30 );
 add_action( 'woostify_template_part_header', 'woostify_view_open', 40 ); // Open #view.

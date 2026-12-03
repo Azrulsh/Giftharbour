@@ -6,10 +6,10 @@
  */
 
 // Define constants.
-define( 'WOOSTIFY_VERSION', '2.2.6' );
-define( 'WOOSTIFY_PRO_MIN_VERSION', '1.7.2' );
-define( 'WOOSTIFY_THEME_DIR', get_template_directory() . '/' );
-define( 'WOOSTIFY_THEME_URI', get_template_directory_uri() . '/' );
+define('WOOSTIFY_VERSION', '2.6.2');
+define('WOOSTIFY_PRO_MIN_VERSION', '1.7.2');
+define('WOOSTIFY_THEME_DIR', get_template_directory() . '/');
+define('WOOSTIFY_THEME_URI', get_template_directory_uri() . '/');
 
 // Woostify svgs icon.
 require_once WOOSTIFY_THEME_DIR . 'inc/class-woostify-icon.php';
@@ -30,20 +30,19 @@ require_once WOOSTIFY_THEME_DIR . 'inc/class-woostify.php';
 require_once WOOSTIFY_THEME_DIR . 'inc/customizer/class-woostify-customizer.php';
 
 // Woostify woocommerce.
-if ( woostify_is_woocommerce_activated() ) {
+if (woostify_is_woocommerce_activated()) {
 	require_once WOOSTIFY_THEME_DIR . 'inc/woocommerce/class-woostify-woocommerce.php';
 	require_once WOOSTIFY_THEME_DIR . 'inc/woocommerce/class-woostify-adjacent-products.php';
 	require_once WOOSTIFY_THEME_DIR . 'inc/woocommerce/woostify-woocommerce-template-functions.php';
 	require_once WOOSTIFY_THEME_DIR . 'inc/woocommerce/woostify-woocommerce-archive-product-functions.php';
 	require_once WOOSTIFY_THEME_DIR . 'inc/woocommerce/woostify-woocommerce-single-product-functions.php';
 	require_once WOOSTIFY_THEME_DIR . 'inc/woocommerce/woostify-woocommerce-query-update.php';
+	require_once WOOSTIFY_THEME_DIR . 'inc/admin/class-woostify-product-video.php';
 }
 
 // Woostify admin.
-if ( is_admin() ) {
-	require_once WOOSTIFY_THEME_DIR . 'inc/admin/class-woostify-admin.php';
-	require_once WOOSTIFY_THEME_DIR . 'inc/admin/class-woostify-meta-boxes.php';
-}
+require_once WOOSTIFY_THEME_DIR . 'inc/admin/class-woostify-admin.php';
+require_once WOOSTIFY_THEME_DIR . 'inc/admin/class-woostify-meta-boxes.php';
 
 // Compatibility.
 require_once WOOSTIFY_THEME_DIR . 'inc/compatibility/class-woostify-divi-builder.php';

@@ -70,7 +70,7 @@ window.addEventListener(
 function renderSlider( element, _options ) {
 	if( !element ) return false;
 	if( element.classList.contains('flickity-enabled') ) {
-		return false
+		return false;
 	}
 	var items = element.querySelectorAll( _options.cellSelector);
 	if( items.length < 2 ) {
@@ -98,6 +98,7 @@ class WoostifyGallery {
 		gallery.thumbOptions = { ...options.thumb}; // Shallow clone object.
 		
 		gallery.init();
+
 		return gallery;
 
 	}
@@ -134,7 +135,7 @@ class WoostifyGallery {
 					gallery.calculateVerticalSliderHeight( );
 				}
 			}
-
+			
 			gallery.imageCarousel = gallery.renderSlider( gallery.sliderOptions.container, gallery.sliderOptions );
 			gallery.galleryThumbnailCarousel();
 
@@ -166,6 +167,23 @@ class WoostifyGallery {
 	// Carousel widget.
 	renderSlider( element, _options ) {
 		if( !element ) return false;
+
+		setTimeout( function(){
+			if( element.classList.contains('flickity-enabled') ) {
+				var flickityButton = element.querySelectorAll('.flickity-button');
+				if (flickityButton && flickityButton.length != 0) {
+					var items = element.querySelectorAll( _options.cellSelector );
+					if( items.length < 2 ) {
+						element.querySelector('.flickity-button.previous').style.display = 'none';
+						element.querySelector('.flickity-button.next').style.display = 'none';
+					}else{
+						element.querySelector('.flickity-button.previous').style.display = 'block';
+						element.querySelector('.flickity-button.next').style.display = 'block';
+					}
+				}
+			}
+		}, 25);
+
 		return new Flickity( element, _options );
 	}
 
@@ -206,17 +224,18 @@ class WoostifyGallery {
 	woostifyGalleryCarouselMobile(){
 		var gallery = this;
 		var galleryElement = gallery.el;
-		var mobileGallery = galleryElement.querySelector( '.has-gallery-list-layout .product-gallery.has-product-thumbnails' );
-		if ( ! mobileGallery || window.innerWidth > 991 ) {
+		
+		if ( window.innerWidth > 991 && !galleryElement.classList.contains('.has-product-thumbnails') ) {
 			return;
 		}
+		
 		gallery.sliderOptions.on   = {
 			ready: function() {
 				gallery.changeImageCarouselButtonIcon( );
 			}
 		}
 		gallery.mobileSlider = new Flickity( galleryElement.querySelector('.product-images-container'), gallery.sliderOptions );
-
+		
 	}
 
 	/**
@@ -374,8 +393,11 @@ class WoostifyGallery {
 		gallery.nextBtn.classList.add( 'thumb-btn', 'thumb-next-btn', 'next' );
 		gallery.nextBtn.innerHTML = gallery.options.vertical_next_icon;
 
-		productThumbnailsWrapper.appendChild( gallery.prevBtn );
-		productThumbnailsWrapper.appendChild( gallery.nextBtn )
+		if ( productThumbnailsWrapper ) {
+			productThumbnailsWrapper.appendChild( gallery.prevBtn );
+			productThumbnailsWrapper.appendChild( gallery.nextBtn );
+		}		
+
 		
 		gallery.displayThumbButtons();
 		gallery.changeImageCarouselButtonEvents();
@@ -462,19 +484,20 @@ class WoostifyGallery {
 		}
 	}
 
-	updateGallery( data, reset, variationId  ){
+	updateGallery( data, reset, variationId, imgSrc = false ){
 		var gallery = this;
 		var galleryElement = gallery.el;
-
+		
 		if ( ! data.length || document.documentElement.classList.contains( 'quick-view-open' ) ) {
 			return;
 		}
+		
 		var images     = '',
 			thumbnails = '',
 			imageCarousel = gallery.imageCarousel||{},
 			thumbCarousel = gallery.thumbCarousel||{},
 			mobileSlider = gallery.mobileSlider||{};
-
+		
 		for ( var i = 0, j = data.length; i < j; i++ ) {
 			if ( reset ) {
 				// For reset variation.
@@ -499,7 +522,7 @@ class WoostifyGallery {
 				}
 			}
 		}
-		console.log( imageCarousel );
+		
 		if ( imageCarousel && imageCarousel.slider ) {
 			imageCarousel.destroy();
 		}
@@ -512,9 +535,11 @@ class WoostifyGallery {
 			mobileSlider.destroy();
 		}
 
+		var productImages = galleryElement.querySelector( '.product-images' );
+		
 		// Append new markup html.
-		if ( images && galleryElement.querySelector( '.product-images' ) ) {
-			galleryElement.querySelector( '.product-images' ).querySelector( '.product-images-container' ).innerHTML = images;
+		if ( images && productImages ) {
+			productImages.querySelector( '.product-images-container' ).innerHTML = images;
 		}
 
 		if ( galleryElement.querySelector( '.product-thumbnail-images' ) ) {
@@ -525,6 +550,7 @@ class WoostifyGallery {
 					productThumbnailsWrapper = document.createElement( 'div' );
 					productThumbnailsWrapper.classList.add('product-thumbnail-images-container' );
 				}
+				
 				productThumbnailsWrapper.classList.remove('flickity-enabled');
 				galleryElement.querySelector( '.product-thumbnail-images' ).innerHTML = '';
 				galleryElement.querySelector( '.product-thumbnail-images' ).appendChild( productThumbnailsWrapper ).innerHTML = thumbnails;
@@ -541,7 +567,35 @@ class WoostifyGallery {
 			}
 		}
 
-		gallery.initSlider();
+		var img = new Image();
+		if ( imgSrc ) {
+			var productThumbnail = galleryElement.querySelector( '.product-thumbnail-images-container' );
+			if (!productThumbnail) {
+				return;
+			}
+			var imageWrapper = ( productThumbnail && productThumbnail.length != 0 )? productImages.querySelector( '.image-item' ) : productImages.querySelector( '.image-item.is-selected' ); // is-selected
+			if (imageWrapper) {
+				img.onload = function () {
+					var image       = imageWrapper ? imageWrapper.querySelector( 'img' ) : false;
+					let imgHeight = image.height;
+					var classesToCheck = ['column-style', 'grid-style'];
+					var hasAllClasses = classesToCheck.some(className => galleryElement.classList.contains(className));
+					if ( productImages != null && !hasAllClasses ) {					
+						productImages.style.height = imgHeight + 'px';		
+					}
+					imageWrapper.classList.add( 'image-loading' );
+					setTimeout(() => {
+						imageWrapper.classList.remove( 'image-loading' );
+						gallery.initSlider();
+					}, 50);
+				}
+				img.src = imgSrc;
+			}
+		}else{
+			setTimeout(() => {
+				gallery.initSlider();				
+			}, 50);
+		}
 
 	}
 	//END RENDER FUNCTIONS
@@ -630,6 +684,7 @@ class WoostifyGallery {
 			'found_variation',
 			function( e, variation ) {
 				if ( 'undefined' !== typeof( woostify_variation_gallery ) && woostify_variation_gallery.length ) {
+					
 					gallery.updateGallery( woostify_variation_gallery, false, variation.variation_id );
 				}else{
 					// check if Woostify_Variation_Swatches_Frontend is exists
@@ -639,7 +694,9 @@ class WoostifyGallery {
 						// Neu chi co 1 image trong gallery và image nay trung voi product variation image thi coi nhu k co.
 						var has_gallery = ( ( variation.variation_gallery_images.length > 1 ) || (variation.variation_gallery_images.length && variation.image && variation.variation_gallery_images[0]['full_src'] != variation.image['full_src'] ) );
 						if( has_gallery ) {
-							gallery.updateGallery(variation.variation_gallery_images, true, variation.variation_id );
+								var imgSrc  = variation.image.src;
+								gallery.updateGallery(variation.variation_gallery_images, true, variation.variation_id, imgSrc );
+
 							if( thumbs ) {
 								thumbs.classList.add( 'variation-gallery' );
 							}
@@ -666,6 +723,23 @@ class WoostifyGallery {
 						}
 					}
 				}
+
+				var thumbCarousel = gallery.thumbCarousel;
+				var imageCarousel = gallery.imageCarousel;
+
+				if( galleryElement.classList.contains('horizontal-style') ){
+					if ( imageCarousel && imageCarousel.slider ) {
+						imageCarousel.select( 0 );
+					}
+			
+					if ( thumbCarousel && thumbCarousel.slider ) {
+						thumbCarousel.select( 0 );
+					}
+					
+					
+				}
+
+				
 			}
 		);
 		gallery.listEvents.found_variation = 1;
@@ -681,7 +755,7 @@ class WoostifyGallery {
 		jQuery( '.reset_variations' ).on(
 			'click',
 			function(){
-				if ( 'undefined' !== typeof( woostify_default_gallery ) && woostify_default_gallery.length ) {
+				if ( 'undefined' !== typeof( woostify_default_gallery ) && woostify_default_gallery.length ) {					
 					gallery.updateGallery( woostify_default_gallery, true );
 					if( galleryElement.querySelector( '.product-thumbnail-images' ) ) {
 						galleryElement.querySelector( '.product-thumbnail-images').classList.remove( 'variation-gallery' );
@@ -712,60 +786,56 @@ class WoostifyGallery {
 
 } // End Class
 
-function renderSlideLayoutColumnGrid() {
-	//has-gallery-layout-column
-	//has-gallery-layout-grid
-	var body = document.querySelector('body');
-	var elem = document.querySelector('.product-images .product-images-container');
-	
-	if ( !elem ) {
+function setHeightProductImages() {
+	var productGallery = document.querySelector('.product-gallery');
+	if ( !productGallery ) {
+		return;
+	}	
+	var classesToCheck = ['column-style', 'grid-style'];
+	var hasAllClasses = classesToCheck.some(className => productGallery.classList.contains(className));
+	if ( hasAllClasses ) {
 		return;
 	}
+	var productImages = productGallery.querySelector('.product-images');	
+	if ( productImages && productImages.length != 0 ) {
+		let width = productImages.offsetWidth;
+		productImages.style.height = width + 'px';	
+		
+		var imageItem = productImages.querySelector('.image-item');
+		var imageItemisSelected = productImages.querySelector('.image-item.is-selected');
 
-	if ( body.classList.contains('has-gallery-layout-column') || body.classList.contains('has-gallery-layout-grid') ) {
-		// options
-		var options = {
-			contain: true,
-			freeScroll: true,
-			wrapAround: true,
-		}
-		var flkty = new Flickity( elem, options);
-		
-		var isFlickity = false;
-
-		var flickity_buttons = elem.querySelectorAll('.flickity-button');
-		if (flickity_buttons.length != 0) {
-			var next_icon = woostify_product_images_slider_options.next_icon;
-			var prev_icon = woostify_product_images_slider_options.prev_icon;
-		
-			flickity_buttons.forEach(function (button) {
-		
-				if (button.classList.contains('previous')) {
-					button.innerHTML = prev_icon;
+		if (imageItem.length != 0) {
+			var image = imageItem.querySelector('img');
+			var imgSrc = image.getAttribute('src');
+			if ( imageItemisSelected ) {
+				var imageSelected = imageItemisSelected.querySelector('img');
+				let imgHeight = imageSelected.height;
+				productImages.style.height = imgHeight + 'px';	
+			}else{
+				var img = new Image();
+				if ( imgSrc ) {
+					img.onload = function () {
+						let imgHeight = image.height;	
+						productImages.style.height = imgHeight + 'px';
+					}
 				}
-				if (button.classList.contains('next')) {
-					button.innerHTML = next_icon;
-				}
-			})
-		}
-	
-		if ( !window.matchMedia("(max-width: 991px)").matches) {
-			isFlickity = true;
-		}
+				img.scr = imgSrc;	
+			}		
 
-		if ( isFlickity ) {
-			flkty.destroy();
-		}else{
-			flkty = new Flickity( elem, options);
 		}
-		
 	}
 	
 }
 
-window.addEventListener('resize', function () {
-	renderSlideLayoutColumnGrid();
-});
+window.addEventListener(
+	'resize',
+	function(){
+		if ( jQuery('body').hasClass('has-variation-swatches') ) {
+			setHeightProductImages();
+		}
+		
+	}
+);
 
 var woostifyGalleries = [];
 document.addEventListener(
@@ -773,13 +843,12 @@ document.addEventListener(
 	function(){
 		if( (woostifyEvent.productImagesReady||0 ) ){
 			return;
-		}
+		}	
+
 		galleries.forEach( function( galleryElement, index ){
 			var gallery = new WoostifyGallery( galleryElement, woostify_product_images_slider_options);
 			woostifyGalleries.push( gallery );
 		});
-
-		renderSlideLayoutColumnGrid();
 
 		// For Elementor Preview Mode.
 		if ( 'function' === typeof( onElementorLoaded ) ) {

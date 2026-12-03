@@ -53,6 +53,40 @@ function onElementorLoaded( callback ) {
 	callback();
 }
 
+function getScrollbarWidth() {
+    return window.innerWidth - document.documentElement.clientWidth;
+}
+
+function onTouchStart( isCartSidebarOpen = true ) {
+
+	var on_touch_start = false;
+	var scrollbar_width = getScrollbarWidth();
+
+    if (
+		'ontouchstart' in window ||
+		navigator.maxTouchPoints > 0 ||
+		window.matchMedia( '(pointer:coarse)' ).matches
+	){
+        on_touch_start = true;
+    }
+	
+	if (isCartSidebarOpen) {
+		if (on_touch_start) {
+			Object.assign(document.body.style, {
+				paddingRight: 0 + 'px',
+			});
+		}else{
+			Object.assign(document.body.style, {
+				paddingRight: scrollbar_width + 'px',
+			});
+		}
+	}else{
+		Object.assign(document.body.style, {
+			paddingRight: '',
+		});
+	}
+}
+
 // Disable popup/sidebar/menumobile.
 function closeAll() {
 	// Use ESC key.
@@ -61,6 +95,7 @@ function closeAll() {
 		function( e ) {
 			if ( 27 === e.keyCode ) {
 				document.documentElement.classList.remove( 'cart-sidebar-open' );
+				onTouchStart(false);
 			}
 		}
 	);
@@ -73,6 +108,7 @@ function closeAll() {
 			'click',
 			function() {
 				document.documentElement.classList.remove( 'cart-sidebar-open' );
+				onTouchStart(false);
 			}
 		);
 	}
@@ -85,6 +121,7 @@ function closeAll() {
 			'click',
 			function() {
 				document.documentElement.classList.remove( 'cart-sidebar-open', 'sidebar-menu-open' );
+				onTouchStart(false);
 			}
 		);
 	}
@@ -122,6 +159,11 @@ function dialogPopup( targetClickClass, popupTarget, type ) {
 
 		// Field must not empty.
 		searchField.setAttribute( 'required', 'required' );
+
+		// clear text search
+		window.addEventListener("load", (event) => {
+			searchField.value = "";		
+		});
 	}
 
 	if ( 'account' === type ) {
@@ -356,6 +398,8 @@ function noticesLoginRegisterAccout() {
 	var wc_form_register = woocommerce_account.querySelector('.woocommerce-form-register');
 
 	if( wc_form_register ){
+		var wc_form_register_role = wc_form_register.querySelector('input[name="role"]'); // for Dokan
+		var wc_form_register_shopurl = wc_form_register.querySelector('input[name="shopurl"]'); // for Dokan
 		var wc_form_register_username = wc_form_register.querySelector('input[name="username"]');
 		var wc_form_register_email = wc_form_register.querySelector('input[type="email"]');
 		var wc_form_register_password = wc_form_register.querySelector('input[type="password"]');
@@ -366,6 +410,8 @@ function noticesLoginRegisterAccout() {
 		wc_form_register_submit.addEventListener('click', function (e) {
 			e.preventDefault();
 
+			var role = wc_form_register_role ? wc_form_register_role.value : ''; // for Dokan
+			var shopurl = wc_form_register_shopurl ? wc_form_register_shopurl.value : ''; // for Dokan
 			var username = wc_form_register_username ? wc_form_register_username.value : '';
 			var email = wc_form_register_email.value;
 			var password = wc_form_register_password ? wc_form_register_password.value : '';
@@ -378,6 +424,8 @@ function noticesLoginRegisterAccout() {
 				'email' : email,
 				'password' : password,
 				'redirect' : redirect,
+				'role' : role,
+				'shopurl' : shopurl,
 			};
 
 			jQuery.ajax({

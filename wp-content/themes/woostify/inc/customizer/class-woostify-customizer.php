@@ -31,6 +31,43 @@ if ( ! class_exists( 'Woostify_Customizer' ) ) :
 			add_action( 'wp_ajax_woostify_reset_dynamic_stylesheet_folder', array( $this, 'reset_dynamic_stylesheet_folder' ) );
 
 			add_action( 'customize_preview_init', array( $this, 'woocommerce_init_action' ) );
+			add_action( 'init', array( $this, 'woostify_load_default_values' ) );
+			add_action( 'after_switch_theme', array( $this, 'woostify_update_default_values' ) );
+		}
+
+		/**
+		 * Load default values first time
+		 */
+		public function woostify_load_default_values() {
+
+		$default_setting_values = self::woostify_get_woostify_default_setting_values();
+		$current  = get_option( 'woostify_default_values' );
+		// Only add if not exists
+		if ( false === $current ) {
+			add_option( 'woostify_default_values', $default_setting_values );
+		} else {
+			if ( $current !== $default_setting_values ) {
+				update_option( 'woostify_default_values', $default_setting_values );
+			}
+		}
+
+		}
+
+		/**
+		 * Update default values after switch theme actived
+		 */
+		public function woostify_update_default_values() {
+
+		$default_setting_values = self::woostify_get_woostify_default_setting_values();
+		$current  = get_option( 'woostify_default_values' );
+		if ( false === $current ) {
+			add_option( 'woostify_default_values', $default_setting_values );
+		}else{
+			if ( $current !== $default_setting_values ) {
+				update_option( 'woostify_default_values', $default_setting_values );
+			}
+		}
+
 		}
 
 		/**
@@ -248,6 +285,39 @@ if ( ! class_exists( 'Woostify_Customizer' ) ) :
 		 * @return array
 		 */
 		public static function woostify_get_woostify_default_setting_values() {
+			$slider_items = array(
+				array(
+					'type'    => 'text',
+					'name'    => __('Sign up & enjoy 10% off','woostify'),
+					'woostify',
+				),
+				array(
+					'type'    => 'text',
+					'name'    => __('Free shipping on all U.S. orders $50+','woostify'),
+					'woostify',
+				),
+				array(
+					'type'    => 'text',
+					'name'    => __('Welcome to Woostify','woostify'),
+					'woostify',
+				),
+				array(
+					'type'    => 'text',
+					'name'    => __('Sign up & enjoy 10% off','woostify'),
+					'woostify',
+				),
+				array(
+					'type'    => 'text',
+					'name'    => __('Free shipping on all U.S. orders $50+','woostify'),
+					'woostify',
+				),
+				array(
+					'type'    => 'text',
+					'name'    => __('Welcome to Woostify','woostify'),
+					'woostify',
+				),
+			);
+
 			$product_data_tabs_items = array(
 				array(
 					'type'    => 'description',
@@ -362,6 +432,17 @@ if ( ! class_exists( 'Woostify_Customizer' ) ) :
 				'topbar_left'                              => '',
 				'topbar_center'                            => '',
 				'topbar_right'                             => '',
+				'topbar_slider_display'                    => false,
+				'topbar_slider_type'                       => 'text-scroll',
+				'topbar_slider_slide_to_show'            => 1,
+				'topbar_slider_button'                     => false,
+				'topbar_slider_autoplay'                   => true,
+				'topbar_slider_autoplay_speed'             => 3000,
+				'topbar_slider_items'      				   => wp_json_encode( $slider_items ),
+				'topbar_slider_text_color'                 => '#ffffff',
+				'topbar_slider_background_color'           => '#292f34',
+				'topbar_slider_space'                      => 5,
+				'topbar_slider_button_color'               => '#222222',
 				// HEADER.
 				'header_layout'                            => 'layout-1',
 				'header_background_color'                  => '#ffffff',
@@ -625,6 +706,13 @@ if ( ! class_exists( 'Woostify_Customizer' ) ) :
 				'mini_cart_empty_message'                  => 'No products in the cart.',
 				'mini_cart_empty_enable_button'            => true,
 				'mini_cart_top_content_select'             => '',
+				'mini_cart_cross_sell_upsell_enable'       => false,
+				'mini_cart_cross_sell_upsell_title'        => 'Products you may like',
+				'mini_cart_cross_sell_upsell_type'         => 'related',
+				'mini_cart_cross_sell_upsell_location'     => 'drawer',
+				'mini_cart_cross_sell_upsell_number_of_products' => 5,
+				'mini_cart_cross_sell_upsell_mobile_enable' => true,
+				'mini_cart_cross_sell_upsell_mobile_location' => 'footer',
 				'mini_cart_top_content_custom_html'        => '',
 				'mini_cart_before_checkout_button_content_select' => '',
 				'mini_cart_before_checkout_button_content_custom_html' => '',

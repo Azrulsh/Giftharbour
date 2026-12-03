@@ -8,6 +8,15 @@
 
 'use strict'
 
+// Clear WooCommerce fragments cache in Customizer preview to force fresh HTML rendering
+if ( typeof sessionStorage !== 'undefined' ) {
+	for ( var key in sessionStorage ) {
+		if ( key.indexOf( 'wc_fragments' ) !== -1 || key.indexOf( 'wc_cart_hash' ) !== -1 ) {
+			sessionStorage.removeItem( key );
+		}
+	}
+}
+
 // Remove class with prefix.
 jQuery.fn.removeClassPrefix = function ( prefix ) {
 	this.each(
@@ -208,7 +217,6 @@ function woostify_unit_live_update( id, selector, property, unit, fullId ) {
 		) ? unit : 'px',
 		setting = fullId ? id : 'woostify_setting[' + id + ']'
 
-	// Wordpress customize.
 	wp.customize(
 		setting,
 		function ( value ) {
@@ -680,7 +688,11 @@ document.addEventListener(
 		woostify_html_live_update( 'topbar_left', '.topbar .topbar-left' )
 		woostify_html_live_update( 'topbar_center', '.topbar .topbar-center' )
 		woostify_html_live_update( 'topbar_right', '.topbar .topbar-right' )
-
+		// Topbar Slider.
+		woostify_colors_live_update( 'topbar_slider_text_color', '.topbar-slider *', 'color' )
+		woostify_colors_live_update( 'topbar_slider_background_color', '.topbar-slider', 'background-color' )
+		woostify_range_slider_update( ['topbar_slider_space'], '.topbar-slider .slider-wrapper', 'padding', 'px 0' )
+		woostify_colors_live_update( 'topbar_slider_button_color', '.topbar-slider .flickity-prev-next-button svg, .topbar-slider .slick-slider svg', 'fill' )
 		// HEADER.
 		// Header background.
 		woostify_colors_live_update( 'header_background_color', '.site-header-inner, .has-header-layout-7 .sidebar-menu', 'background-color' )
@@ -1252,5 +1264,23 @@ document.addEventListener(
 				'color',
 			],
 		)
+
+		// Auto-open/close cart sidebar when mini-cart section is active in Customizer
+		wp.customize.previewer.bind( 'woostify-section-active', function( sectionId ) {
+			if ( 'woostify_mini_cart' === sectionId ) {
+				if ( typeof cartSidebarOpen === 'function' ) {
+					cartSidebarOpen();
+				}
+			}
+		} );
+
+		wp.customize.previewer.bind( 'woostify-section-inactive', function( sectionId ) {
+			if ( 'woostify_mini_cart' === sectionId ) {
+				document.documentElement.classList.remove( 'cart-sidebar-open' );
+				if ( typeof onTouchStart === 'function' ) {
+					onTouchStart( false );
+				}
+			}
+		} );
 	},
 )

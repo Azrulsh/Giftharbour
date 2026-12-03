@@ -182,7 +182,7 @@
 									if ( ! arr || arr[1] !== wp.customize.control( arr[0] ).setting.get() ) {
 										return
 									}
-
+									
 									if ( operator ) {
 										if ( value === setting.get() ) {
 											control.container.removeClass( 'hide' )
@@ -286,6 +286,64 @@
 						'woostify_setting[topbar_right]',
 					],
 					false,
+				)
+
+				// Topbar Slider.
+				condition(
+					'woostify_setting[topbar_slider_display]',
+					[
+						'woostify_setting[topbar_slider_type]',
+						'woostify_setting[topbar_slider_slide_to_show]',
+						'woostify_setting[topbar_slider_button]',
+						'woostify_setting[topbar_slider_autoplay]',
+						'woostify_setting[topbar_slider_autoplay_speed]',
+						'woostify_setting[topbar_slider_items]',
+						'woostify_setting[topbar_slider_text_color]',
+						'woostify_setting[topbar_slider_background_color]',
+						'woostify_setting[topbar_slider_space]',
+						'woostify_setting[topbar_slider_button_color]',
+					],
+					false,
+				)
+
+				subCondition(
+					'woostify_setting[topbar_slider_autoplay]',
+					[
+						'woostify_setting[topbar_slider_autoplay_speed]',
+					],
+					false,
+					false,
+					[
+						'woostify_setting[topbar_slider_display]',
+						true,
+					],
+				)
+
+				wp.customize(
+					'woostify_setting[topbar_slider_type]',
+					function( setting ) {
+						var curr_val = setting.get();
+						var sliderSlideShow = jQuery('#customize-control-woostify_setting-topbar_slider_slide_to_show');
+						var selectEL = jQuery('#customize-control-woostify_setting-topbar_slider_type').find('select');
+						
+						if (curr_val == 'text-scroll' || selectEL.val() == 'text-scroll' ) {
+							sliderSlideShow.addClass( 'hide' );
+						}else{
+							sliderSlideShow.removeClass( 'hide' );
+						}
+						
+						setting.bind(
+							function( newval ) {
+								if ( newval ) {
+									if ( newval == 'text-scroll' ) {
+										sliderSlideShow.addClass( 'hide' );
+									}else{
+										sliderSlideShow.removeClass( 'hide' );
+									}
+								}
+							},
+						)
+					},
 				)
 
 				// Shopping cart icon.
@@ -740,15 +798,61 @@
 					true,
 				)
 
+				// Mini cart cross sell / upsell.
+				condition(
+					'woostify_setting[mini_cart_cross_sell_upsell_enable]',
+					[
+						'woostify_setting[mini_cart_cross_sell_upsell_title]',
+						'woostify_setting[mini_cart_cross_sell_upsell_mobile_enable]',
+						'woostify_setting[mini_cart_cross_sell_upsell_type]',
+						'woostify_setting[mini_cart_cross_sell_upsell_location]',
+						'woostify_setting[mini_cart_cross_sell_upsell_mobile_location]',
+						'woostify_setting[mini_cart_cross_sell_upsell_number_of_products]',
+					],
+				)
+				subCondition(
+					'woostify_setting[mini_cart_cross_sell_upsell_mobile_enable]',
+					[
+						'woostify_setting[mini_cart_cross_sell_upsell_mobile_location]',
+					],
+					false,
+					false,
+					[
+						'woostify_setting[mini_cart_cross_sell_upsell_enable]',
+						true,
+					],
+				)
+
 				// And trigger if parent control update.
 				/* hideTabLayout( 'woostify_setting[header_show_categories_menu_on_mobile]', 'woostify_setting[mobile_menu_context_tabs]' ) */
 				hideTabLayout( 'woostify_setting[sticky_footer_bar_enable]', 'woostify_setting[sticky_footer_bar_context_tabs]' )
 				hideTabLayout( 'woostify_setting[topbar_display]', 'woostify_setting[topbar_context_tabs]' )
+				hideTabLayout( 'woostify_setting[topbar_slider_display]', 'woostify_setting[topbar_slider_context_tabs]' )
 				hideTabLayout( 'woostify_setting[scroll_to_top]', 'woostify_setting[scroll_to_top_context_tabs]' )
 				hideTabLayout( 'woostify_setting[page_header_display]', 'woostify_setting[page_header_context_tabs]' )
 				hideTabLayout( 'woostify_setting[footer_display]', 'woostify_setting[footer_context_tabs]' )
 				hideTabLayout( 'woostify_setting[header_transparent]', 'woostify_setting[header_transparent_context_tabs]' )
 				hideTabLayout( 'woostify_setting[shipping_threshold_enabled]', 'woostify_setting[shipping_threshold_context_tabs]' )
+
+				// Auto-open mini cart when mini cart section is expanded
+				if ( api.section( 'woostify_mini_cart' ) ) {
+					api.section( 'woostify_mini_cart', function( section ) {
+						section.expanded.bind( function( isExpanded ) {
+							if ( isExpanded ) {
+								api.previewer.send( 'woostify-section-active', 'woostify_mini_cart' );
+							} else {
+								api.previewer.send( 'woostify-section-inactive', 'woostify_mini_cart' );
+							}
+						} );
+					} );
+				}
+
+				// Send message on preview-ready if section is already expanded
+				api.previewer.bind( 'ready', function() {
+					if ( api.section( 'woostify_mini_cart' ) && api.section( 'woostify_mini_cart' ).expanded() ) {
+						api.previewer.send( 'woostify-section-active', 'woostify_mini_cart' );
+					}
+				} );
 			},
 		)
 

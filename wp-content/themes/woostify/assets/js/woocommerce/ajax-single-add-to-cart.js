@@ -22,6 +22,7 @@ function woostifyAjaxSingleHandleError( button ) {
 }
 
 function woostifyAjaxSingleUpdateFragments( button ) {
+	
 	if ( woostify_woocommerce_general.shipping_threshold.enabled_shipping_threshold && woostify_woocommerce_general.shipping_threshold.enabled_shipping_threshold_effect ) {
 		var progress_bar = document.querySelectorAll( '.free-shipping-progress-bar' ),
 		percent          = 0;
@@ -66,9 +67,10 @@ function woostifyAjaxSingleUpdateFragments( button ) {
 			// Handle.
 			woostifyAjaxSingleHandleError( button );
 
+			progressBarConfetti( progress_bar, percent );
+
 			jQuery( document.body ).trigger( 'added_to_cart' );
 
-			progressBarConfetti( progress_bar, percent );
 		}
 	);
 }
@@ -90,12 +92,14 @@ function woostifyAjaxSingleAddToCartButton() {
 
 				e.preventDefault();
 				let input = form.querySelector( 'input.qty' );
+				let variation_input = form.querySelector( 'input.variation_id' );
 
 				if ( null == input ) {
 					input = form.querySelector( 'input[name="quantity"]' );
 				}
 
 				let inputValue = input ? Number( input.value.trim() ) : false;
+				let variationValue = variation_input ? Number( variation_input.value.trim() ) : false;
 
 				if ( ! inputValue || isNaN( inputValue ) || inputValue <= 0 ) {
 					alert( woostify_woocommerce_general.qty_warning );
@@ -118,6 +122,14 @@ function woostifyAjaxSingleAddToCartButton() {
 						}
 
 					});
+
+					if (variationValue) {
+						cart_item_count = 0;
+						let variation_cart_item = cart_content.querySelector( 'input[data-variation_id="' + variationValue + '"]' );
+						if (variation_cart_item) {
+							cart_item_count = Number( variation_cart_item.value.trim() );
+						}
+					}
 					var product_max_quantity = parseInt(input.getAttribute('max'));			
 					var total_count          = cart_item_count+inputValue;
 					if( product_max_quantity||0 ){
@@ -145,11 +157,11 @@ function woostifyAjaxSingleAddToCartButton() {
 				if ( 'function' === typeof( closeAll ) ) {
 					closeAll();
 				}
-
+				
 				jQuery( document.body ).on(
 					'added_to_cart',
 					function() {
-						if ( 'function' === typeof( cartSidebarOpen ) ) {
+						if ( 'function' === typeof( cartSidebarOpen ) ) {														
 							cartSidebarOpen();
 						}
 					}
@@ -166,14 +178,19 @@ function woostifyAjaxSingleAddToCartButton() {
 					}
 				).then(
 					function( res ) {
-						console.log( res);
+						// console.log( res);
 						if ( ! res ) {
 							return;
 						}
 
+						if (res.status == 200) {
+							if ( 'function' === typeof( cartSidebarOpen ) ) {														
+								cartSidebarOpen();
+							}
+						}
+
 						var res_json = res.json();
-
-
+						
 						if ( res_json.error && res_json.product_url ) {
 							window.location = res_json.product_url;
 							return;
@@ -195,7 +212,7 @@ function woostifyAjaxSingleAddToCartButton() {
 				).then(
 					function ( result ) {
 
-						console.log( result) 
+						// console.log( result) 
 						// Add loading.
 						document.documentElement.classList.remove( 'mini-cart-updating' );
 

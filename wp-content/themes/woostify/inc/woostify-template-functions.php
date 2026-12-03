@@ -309,7 +309,7 @@ if ( ! function_exists( 'woostify_credit' ) ) {
 				$footer_text = woostify_replace_text( $options['footer_custom_text'] );
 				?>
 				<div class="site-infor-col">
-					<?php echo do_shortcode( $footer_text ); ?>
+					<?php echo wp_kses_post( do_shortcode( $footer_text ) ); ?>
 				</div>
 			<?php } ?>
 
@@ -525,10 +525,10 @@ if ( ! function_exists( 'woostify_mobile_menu_tab' ) ) {
 			$categories_menu_tab_title = $options['mobile_menu_categories_menu_tab_title'];
 			?>
 			<ul class="mobile-nav-tab">
-				<li class="mobile-tab-title mobile-main-nav-tab-title active" data-menu="categories">
+				<li class="mobile-tab-title mobile-main-nav-tab-title active" data-menu="main">
 					<a href="javascript:;" class="mobile-nav-tab-item"><?php echo esc_html( $primary_menu_tab_title ); ?></a>
 				</li>
-				<li class="mobile-tab-title mobile-categories-nav-tab-title" data-menu="main">
+				<li class="mobile-tab-title mobile-categories-nav-tab-title" data-menu="categories">
 					<a href="javascript:;" class="mobile-nav-tab-item"><?php echo esc_html( $categories_menu_tab_title ); ?></a>
 				</li>
 			</ul>
@@ -558,7 +558,7 @@ if ( ! function_exists( 'woostify_primary_navigation' ) ) {
 			<?php do_action( 'woostify_before_main_nav' ); ?>
 
 			<?php if ( $header_primary_menu && ( has_nav_menu( 'mobile' ) || has_nav_menu( 'primary' ) ) ) { ?>
-				<nav class="main-navigation" aria-label="<?php esc_attr_e( 'Primary navigation', 'woostify' ); ?>">
+				<nav class="main-navigation" data-menu="main" aria-label="<?php esc_attr_e( 'Primary navigation', 'woostify' ); ?>">
 					<?php
 					if ( has_nav_menu( 'mobile' ) ) {
 						$mobile = array(
@@ -588,7 +588,7 @@ if ( ! function_exists( 'woostify_primary_navigation' ) ) {
 			<?php } ?>
 
 			<?php if ( $show_categories_menu_on_mobile && has_nav_menu( 'mobile_categories' ) ) { ?>
-				<nav class="categories-navigation" aria-label="<?php esc_attr_e( 'Categories Menu', 'woostify' ); ?>">
+				<nav class="categories-navigation" data-menu="categories" aria-label="<?php esc_attr_e( 'Categories Menu', 'woostify' ); ?>">
 					<?php
 					$categories_menu = array(
 						'theme_location' => 'mobile_categories',
@@ -1123,9 +1123,13 @@ if ( ! function_exists( 'woostify_get_post_title' ) ) {
 		}
 
 		$title  = '<' . esc_attr( $title_tag ) . ' class="entry-header-item alpha entry-title">';
-		$title .= '<a href="' . esc_url( get_permalink() ) . '" rel="bookmark">';
-		$title .= get_the_title();
-		$title .= '</a>';
+		if ( is_single() ) {
+			$title .= get_the_title();
+		}else{
+			$title .= '<a href="' . esc_url( get_permalink() ) . '" rel="bookmark">';
+			$title .= get_the_title();
+			$title .= '</a>';
+		}
 		$title .= '</' . esc_attr( $title_tag ) . '>';
 
 		if ( $echo ) {
@@ -1508,7 +1512,7 @@ if ( ! function_exists( 'woostify_post_meta_author' ) ) {
 	function woostify_post_meta_author( $echo = true ) {
 		$author = '<span class="post-meta-item vcard author">';
 		if ( ! get_the_author() ) {
-			$author .= esc_html_e( 'by Unknown author', 'woostify' );
+			$author .= esc_html__( 'by Unknown author', 'woostify' );
 		} else {
 			$author .= '<span class="label">' . esc_html__( 'by', 'woostify' ) . '</span>';
 			$author .= sprintf(
@@ -1722,6 +1726,106 @@ if ( ! function_exists( 'woostify_topbar' ) ) {
 	}
 }
 
+if ( ! function_exists( 'woostify_topbar_slider' ) ) {
+	/**
+	 * Display topbar slider
+	 */
+	function woostify_topbar_slider() {
+		$options = woostify_options( false );
+		$display = $options['topbar_slider_display'];
+		$topbar  = woostify_get_metabox( false, 'site-topbar' );
+
+		if ( 'disabled' === $topbar ) {
+			$display = false;
+		}
+
+		if ( ! $display ) {
+			return;
+		}
+		$slide_type = $options['topbar_slider_type'];
+		$slide_to_show = $options['topbar_slider_slide_to_show'];
+		$button = $options['topbar_slider_button'];
+		$autoplay = $options['topbar_slider_autoplay'];
+		$autoplay_speed = isset( $options['topbar_slider_autoplay_speed'] ) ? $options['topbar_slider_autoplay_speed'] : 3000;
+		$topbar_slider_items = json_decode($options['topbar_slider_items']);
+
+		if( empty( $topbar_slider_items ) ){
+			return;
+		}
+
+		$setting = array();
+		if( $slide_type == 'text-scroll' ){
+			$setting = array(
+				'prevNextButtons' => $button,
+			);
+	
+			if( $autoplay ){
+				$setting['autoPlay'] = false;
+			}
+
+			if ( is_rtl() ) {
+				$setting['rightToLeft'] = true;
+			}
+
+		}else{
+			$setting = array(
+				'slidesToShow' => $slide_to_show,
+			);
+
+			if( $button ){
+				$setting['arrows'] = true;
+				$setting['prevArrow'] = '<button class="slick-prev slick-arrow"><svg class="flickity-button-icon" viewBox="0 0 100 100"><path d="M 10,50 L 60,100 L 70,90 L 30,50  L 70,10 L 60,0 Z" class="arrow"></path></svg></button>';
+				$setting['nextArrow'] = '<button class="slick-next slick-arrow"><svg class="flickity-button-icon" viewBox="0 0 100 100"><path d="M 10,50 L 60,100 L 70,90 L 30,50  L 70,10 L 60,0 Z" class="arrow" transform="translate(100, 100) rotate(180) "></path></svg></button>';
+			}
+
+			if( $autoplay ){
+				$setting['autoplay'] = true;
+				$setting['autoplaySpeed'] = $autoplay_speed;
+			}
+
+			if ( is_rtl() ) {
+				$setting['rtl'] = true;
+			}
+		}
+
+
+
+		?>
+	
+		<div class="topbar-slider">
+			<div class="slider-wrapper">
+				<?php if( $slide_type == 'text-scroll' ): ?>
+					<div class="slider marquee-slider" 
+						data-setting="<?php echo esc_attr(json_encode($setting)); ?>" 
+						data-autoplay="<?php echo esc_attr(json_encode($autoplay)); ?>"
+					>
+						<?php foreach ($topbar_slider_items as $key => $item) {
+							$content = isset($item->name)? $item->name : ''; 
+						?>
+							<div class="slider-item">
+								<div class="text-scroll"><?php echo do_shortcode($content); ?></div>
+							</div>
+						<?php
+						} ?>
+					</div>
+				<?php else: ?>
+					<div class="slider slick-slider" data-slick="<?php echo esc_attr(json_encode($setting)); ?>">
+						<?php foreach ($topbar_slider_items as $key => $item) {
+							$content = isset($item->name)? $item->name : ''; 
+						?>
+							<div class="slider-item">
+								<div class="text-scroll"><?php echo do_shortcode($content); ?></div>
+							</div>
+						<?php
+						} ?>
+					</div>
+				<?php endif;?>
+			</div>
+		</div>
+		<?php
+	}
+}
+
 if ( ! function_exists( 'woostify_search' ) ) {
 	/**
 	 * Display Product Search
@@ -1923,6 +2027,9 @@ if ( ! function_exists( 'woostify_sidebar_class' ) ) {
 		} elseif ( is_singular( 'post' ) ) {
 			// Post page.
 			$sidebar = woostify_get_sidebar_id( 'sidebar', $sidebar_blog_single, $sidebar_default );
+		} elseif ( is_home() ) {
+			// Blog page.
+			$sidebar = woostify_get_sidebar_id( 'sidebar', $sidebar_blog, $sidebar_default );
 		} else {
 			// Other page.
 			$sidebar = woostify_get_sidebar_id( 'sidebar', $sidebar_default, $sidebar_default );
@@ -2116,8 +2223,10 @@ if ( ! function_exists( 'woostify_header_action' ) ) {
 				$logout_url = str_replace( 'http:', 'https:', $logout_url );
 			}
 
-			$count     = $woocommerce->cart->cart_contents_count;
-			$sub_total = $woocommerce->cart->get_cart_subtotal();
+			if ( function_exists( 'WC' ) && WC()->cart ) {
+				$count     = WC()->cart->get_cart_contents_count();
+			    $sub_total = WC()->cart->get_cart_subtotal();
+			}
 
 		}
 
