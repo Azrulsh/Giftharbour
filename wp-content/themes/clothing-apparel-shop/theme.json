@@ -8,6 +8,131 @@
             "wideSize": "1170px"
         },
         "color": {
+            "gradients": [
+                {
+                  "gradient": "linear-gradient(to bottom,var(--wp--preset--color--heading) 0%,var(--wp--preset--color--base) 100%)",
+                  "name": "Vertical heading to base",
+                  "slug": "vertical-heading-to-base"
+                },
+                {
+                  "gradient": "linear-gradient(to bottom,var(--wp--preset--color--base) 0%,var(--wp--preset--color--heading) 100%)",
+                  "name": "Vertical base to heading",
+                  "slug": "vertical-base-to-heading"
+                },
+                {
+                  "gradient": "linear-gradient(135deg,var(--wp--preset--color--heading) 0%,var(--wp--preset--color--base) 100%)",
+                  "name": "Heading to base",
+                  "slug": "heading-to-base"
+                },
+                {
+                  "gradient": "linear-gradient(135deg,var(--wp--preset--color--base) 0%,var(--wp--preset--color--heading) 100%)",
+                  "name": "Base to heading",
+                  "slug": "base-to-heading"
+                },
+                {
+                  "gradient": "linear-gradient(to bottom left,var(--wp--preset--color--heading) 50%,var(--wp--preset--color--base) 50%)",
+                  "name": "Diagonal heading to base left",
+                  "slug": "diagonal-heading-to-base-left"
+                },
+                {
+                  "gradient": "linear-gradient(to top right,var(--wp--preset--color--heading) 50%,var(--wp--preset--color--base) 50%)",
+                  "name": "Diagonal heading to base right",
+                  "slug": "diagonal-heading-to-base-right"
+                },
+                {
+                  "gradient": "linear-gradient(to bottom right,var(--wp--preset--color--base) 50%,var(--wp--preset--color--heading) 50%)",
+                  "name": "Diagonal base to heading",
+                  "slug": "diagonal-base-to-heading"
+                },
+                {
+                  "gradient": "linear-gradient(to bottom right,var(--wp--preset--color--heading) 50%,var(--wp--preset--color--base) 50%)",
+                  "name": "Diagonal heading to base",
+                  "slug": "diagonal-heading-to-base"
+                },
+
+                {
+                  "gradient": "linear-gradient(to bottom,var(--wp--preset--color--secondary) 0%,var(--wp--preset--color--primary) 100%)",
+                  "name": "Vertical secondary to primary",
+                  "slug": "vertical-secondary-to-primary"
+                },
+                {
+                  "gradient": "linear-gradient(to bottom,var(--wp--preset--color--primary) 0%,var(--wp--preset--color--secondary) 100%)",
+                  "name": "Vertical primary to secondary",
+                  "slug": "vertical-primary-to-secondary"
+                },
+                {
+                  "gradient": "linear-gradient(135deg,var(--wp--preset--color--secondary) 0%,var(--wp--preset--color--primary) 100%)",
+                  "name": "secondary to primary",
+                  "slug": "secondary-to-primary"
+                },
+                {
+                  "gradient": "linear-gradient(135deg,var(--wp--preset--color--primary) 0%,var(--wp--preset--color--secondary) 100%)",
+                  "name": "Primary to secondary",
+                  "slug": "primary-to-secondary"
+                },
+                {
+                  "gradient": "linear-gradient(to bottom left,var(--wp--preset--color--secondary) 50%,var(--wp--preset--color--primary) 50%)",
+                  "name": "Diagonal secondary to primary left",
+                  "slug": "diagonal-secondary-to-primary-left"
+                },
+                {
+                  "gradient": "linear-gradient(to top right,var(--wp--preset--color--secondary) 50%,var(--wp--preset--color--primary) 50%)",
+                  "name": "Diagonal secondary to primary right",
+                  "slug": "diagonal-secondary-to-primary-right"
+                },
+                {
+                  "gradient": "linear-gradient(to bottom right,var(--wp--preset--color--primary) 50%,var(--wp--preset--color--secondary) 50%)",
+                  "name": "Diagonal primary to secondary",
+                  "slug": "diagonal-primary-to-secondary"
+                },
+                {
+                  "gradient": "linear-gradient(to bottom right,var(--wp--preset--color--secondary) 50%,var(--wp--preset--color--primary) 50%)",
+                  "name": "Diagonal secondary to primary",
+                  "slug": "diagonal-secondary-to-primary"
+                },
+
+                {
+                  "gradient": "linear-gradient(to bottom,var(--wp--preset--color--button) 0%,var(--wp--preset--color--ternary) 100%)",
+                  "name": "Vertical button to ternary",
+                  "slug": "vertical-button-to-ternary"
+                },
+                {
+                  "gradient": "linear-gradient(to bottom,var(--wp--preset--color--ternary) 0%,var(--wp--preset--color--button) 100%)",
+                  "name": "Vertical ternary to button",
+                  "slug": "vertical-ternary-to-button"
+                },
+                {
+                  "gradient": "linear-gradient(135deg,var(--wp--preset--color--ternary) 0%,var(--wp--preset--color--button) 100%)",
+                  "name": "Ternary to button",
+                  "slug": "ternary-to-button"
+                },
+                {
+                  "gradient": "linear-gradient(135deg,var(--wp--preset--color--button) 0%,var(--wp--preset--color--ternary) 100%)",
+                  "name": "button to ternary",
+                  "slug": "button-to-ternary"
+                },
+                {
+                  "gradient": "linear-gradient(to bottom left,var(--wp--preset--color--button) 50%,var(--wp--preset--color--ternary) 50%)",
+                  "name": "Diagonal button to ternary left",
+                  "slug": "diagonal-button-to-ternary-left"
+                },
+                {
+                  "gradient": "linear-gradient(to top right,var(--wp--preset--color--button) 50%,var(--wp--preset--color--ternary) 50%)",
+                  "name": "Diagonal button to ternary right",
+                  "slug": "diagonal-button-to-ternary-right"
+                },
+                {
+                  "gradient": "linear-gradient(to bottom right,var(--wp--preset--color--ternary) 50%,var(--wp--preset--color--button) 50%)",
+                  "name": "Diagonal ternary to button",
+                  "slug": "diagonal-ternary-to-button"
+                },
+                {
+                  "gradient": "linear-gradient(to bottom right,var(--wp--preset--color--button) 50%,var(--wp--preset--color--ternary) 50%)",
+                  "name": "Diagonal button to ternary",
+                  "slug": "diagonal-button-to-ternary"
+                }
+                
+            ],
             "palette": [
                 {
                     "color": "#fbfbfb",
@@ -15,34 +140,140 @@
                     "slug": "base"
                 },
                 {
-                    "color": "#616161",
-                    "name": "Body Text",
-                    "slug": "body-text"
-                },
-                {
-                    "color": "#f8f8f8",
-                    "name": "Section Background",
-                    "slug": "section-bg"
-                },
-                {
-                    "color": "#111110",
-                    "name": "Headings",
-                    "slug": "heading"
-                },
-                {
                     "color": "#ab7aff",
                     "name": "Primary",
                     "slug": "primary"
                 },
                 {
-                    "color": "#111111",
+                    "color": "#9b51e0",
+                    "name": "Ternary",
+                    "slug": "ternary"
+                },
+                {
+                    "color": "#F2EBFF",
+                    "name": "Primary Light",
+                    "slug": "primary-light"
+                },
+                {
+                    "color": "#6622da",
+                    "name": "Button",
+                    "slug": "button"
+                },
+                {
+                    "color": "#222222",
+                    "name": "Headings",
+                    "slug": "heading"
+                },
+                {
+                    "color": "#132c3b",
                     "name": "Secondary",
                     "slug": "secondary"
-                }
+                },
+                {
+                    "color": "#616161",
+                    "name": "Body Text",
+                    "slug": "body-text"
+                },
+                {
+                    "color": "#f9f9f9",
+                    "name": "Section Background",
+                    "slug": "section-bg"
+                },
+                {
+                    "color": "#ffffff",
+                    "name": "Background",
+                    "slug": "background"
+                },
+                {
+                    "color": "#000000",
+                    "name": "Foreground",
+                    "slug": "foreground"
+                },
+                {
+                    "color":"#132c3b",
+                    "name": "Footer Bg",
+                    "slug": "footer-Bg"
+                },
+                {
+                    "color":"#dfdfdf",
+                    "name": "Border Color",
+                    "slug": "border-color"
+                },
+                {
+                    "color":"#a7aaad",
+                    "name": "Sidebar Shadow Color",
+                    "slug": "sidebar-shadow-color"
+                }  
             ]
         },
         "typography": {
             "fontFamilies": [
+                {
+                    "fontFamily": "\"Figtree\", sans-serif",
+                    "name": "Figtree",
+                    "slug": "figtree",
+                    "fontFace": [
+                        {
+                            "fontFamily": "Figtree",
+                            "fontStretch": "normal",
+                            "fontStyle": "normal",
+                            "fontWeight": "300 900",
+                            "src": [
+                                "file:./assets/fonts/figtree/Figtree-VariableFont_wght.ttf"
+                            ]
+                        },
+                        {
+                            "fontFamily": "Figtree",
+                            "fontStretch": "normal",
+                            "fontStyle": "italic",
+                            "fontWeight": "300 900",
+                            "src": [
+                                "file:./assets/fonts/figtree/Figtree-Italic-VariableFont_wght.ttf"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "fontFamily": "\"Outfit\", sans-serif",
+                    "name": "Outfit",
+                    "slug": "outfit",
+                    "fontFace": [
+                        {
+                            "fontFamily": "Outfit",
+                            "fontStretch": "normal",
+                            "fontStyle": "normal",
+                            "fontWeight": "100 900",
+                            "src": [
+                                "file:./assets/fonts/outfit/Outfit-VariableFont_wght.ttf"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "fontFamily": "\"Lora\", serif",
+                    "name": "Lora",
+                    "slug": "lora",
+                    "fontFace": [
+                        {
+                            "fontFamily": "Lora",
+                            "fontStretch": "normal",
+                            "fontStyle": "normal",
+                            "fontWeight": "400 700",
+                            "src": [
+                                "file:./assets/fonts/lora/Lora-VariableFont_wght.ttf"
+                            ]
+                        },
+                        {
+                            "fontFamily": "Lora",
+                            "fontStretch": "normal",
+                            "fontStyle": "italic",
+                            "fontWeight": "400 700",
+                            "src": [
+                                "file:./assets/fonts/lora/Lora-Italic-VariableFont_wght.ttf"
+                            ]
+                        }
+                    ]
+                },
                 {
                     "fontFamily": "\"Inter\", sans-serif",
                     "name": "Inter",
@@ -50,38 +281,20 @@
                     "fontFace": [
                         {
                             "fontFamily": "Inter",
-                            "fontWeight": "400",
+                            "fontStretch": "normal",
                             "fontStyle": "normal",
-                            "fontStretch": "",
+                            "fontWeight": "100 900",
                             "src": [
-                                "file:./assets/fonts/Inter/static/Inter-Regular.ttf"
+                                "file:./assets/fonts/inter/Inter-VariableFont_opsz,wght.ttf"
                             ]
                         },
                         {
                             "fontFamily": "Inter",
-                            "fontWeight": "500",
-                            "fontStyle": "normal",
-                            "fontStretch": "",
+                            "fontStretch": "normal",
+                            "fontStyle": "italic",
+                            "fontWeight": "100 900",
                             "src": [
-                                "file:./assets/fonts/Inter/static/Inter-Medium.ttf"
-                            ]
-                        },
-                        {
-                            "fontFamily": "Inter",
-                            "fontWeight": "600",
-                            "fontStyle": "normal",
-                            "fontStretch": "",
-                            "src": [
-                                "file:./assets/fonts/Inter/static/Inter-SemiBold.ttf"
-                            ]
-                        },
-                        {
-                            "fontFamily": "Inter",
-                            "fontWeight": "700",
-                            "fontStyle": "normal",
-                            "fontStretch": "",
-                            "src": [
-                                "file:./assets/fonts/Inter/static/Inter-Bold.ttf"
+                                "file:./assets/fonts/inter/Inter-Italic-VariableFont_opsz,wght.ttf"
                             ]
                         }
                     ]
@@ -311,13 +524,67 @@
         }
     },
     "templateParts": [
-		{
-			"name": "header",
-			"area": "header"
-		},
-		{
-			"name": "footer",
-			"area": "footer"
-		}
-	]
+        {
+            "name": "header",
+            "area": "header",
+            "title": "Header"
+        },
+        {
+            "name": "footer",
+            "area": "footer",
+            "title": "Footer"
+        },
+        {
+            "name": "sidebar",
+            "area": "uncategorized",
+            "title": "Sidebar"
+        }
+    ],
+    "customTemplates": [
+        {
+            "name": "blog-grid-layout",
+            "postTypes": ["page"],
+            "title": "Grid Layout(Archieve posts)"
+        },
+        {
+            "name": "blog-left-sidebar",
+            "postTypes": ["page"],
+            "title": "Left Sidebar(Archieve posts)"
+        },
+        {
+            "name": "blog-right-sidebar",
+            "postTypes": ["page"],
+            "title": "Right Sidebar(Archieve posts)"
+        },
+        {
+            "name": "page-left-sidebar",
+            "postTypes": ["page"],
+            "title": "Page Left Sidebar"
+        },
+        {
+            "name": "page-right-sidebar",
+            "postTypes": ["page"],
+            "title": "Page Right Sidebar"
+        },
+        {
+            "name": "page-no-header-image",
+            "postTypes": ["page"],
+            "title": "Page No Header Image"
+        },
+        {
+            "name": "post-left-sidebar",
+            "postTypes": ["post"],
+            "title": "Post Left Sidebar"
+        },
+        {
+            "name": "post-no-sidebar",
+            "postTypes": ["post"],
+            "title": "Post No Sidebar"
+        },
+        {
+            "name": "post-no-header-image",
+            "postTypes": ["post"],
+            "title": "Post No Header Image"
+        }
+    ]
 }

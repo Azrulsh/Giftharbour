@@ -13,6 +13,12 @@ function clothing_apparel_shop_register_recommended_plugins() {
 			'required'         => false,
 			'force_activation' => false,
 		),
+		array(
+			'name'             => __( 'Ovation Elements', 'clothing-apparel-shop' ),
+			'slug'             => 'ovation-elements',
+			'required'         => false,
+			'force_activation' => false,
+		)
 	);
 	$config = array();
 	clothing_apparel_shop_tgmpa( $plugins, $config );
