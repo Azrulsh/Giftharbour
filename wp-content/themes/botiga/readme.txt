@@ -4,10 +4,10 @@ Contributors: athemes
 Tags: e-commerce, custom-menu, custom-logo, grid-layout, featured-images, right-sidebar, left-sidebar, custom-colors, editor-style, theme-options, threaded-comments, translation-ready, blog, one-column, two-columns, rtl-language-support, custom-background, custom-header, footer-widgets, post-formats, wide-blocks
 
 Requires at least: 5.4
-Version: 2.1.8
-Tested up to: 6.4
-Requires PHP: 5.6
-Stable tag: 2.1.8
+Version: 2.5.2
+Tested up to: 7.1
+Requires PHP: 7
+Stable tag: 2.5.2
 License: GNU General Public License v2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -30,6 +30,248 @@ Launch your store with Botiga. A beautiful theme that is optimized for both the 
 Botiga includes support for WooCommerce and for Infinite Scroll in Jetpack.
 
 == Changelog ==
+= 2.5.2 =
+* Fixed - Quick View exposing unpublished and password-protected product details to unauthorized visitors.
+* Fixed - Quick View add-to-cart confirmation disappearing after cart refreshes on classic Cart pages.
+* Fixed - WPML String Translation not detecting user-facing Botiga Customizer text.
+
+= 2.5.1 =
+* Fixed - Templates Builder exposing Botiga Pro activation actions to users without plugin activation permission.
+* Fixed - Botiga Abilities returning unavailable Pro-only saved Customizer values after Botiga Pro is deactivated.
+* Fixed - Header cart icon becoming unresponsive when the Side mini cart setting remains saved after Botiga Pro is deactivated.
+* Fixed - Load More pagination repeating products when third-party quantity markup omits expected quantity controls.
+* Fixed - Merchant Wishlist overlapping the Sticky Add to Cart bar on single product pages.
+* Fixed - Quick View button not working in Side Mini Cart cross-sell products.
+
+= 2.5.0 =
+* Fixed - Pro-only Customizer values being exposed and accepted through Botiga Abilities on Free installations.
+* Fixed - Product Filters locked controls showing the wrong activation tooltip when the module is disabled.
+* Fixed - PHP deprecation when rendering legacy WooCommerce widget previews in the Widgets screen and Customizer.
+* Fixed - White Label showing stale Botiga Pro license instructions after the license controls are hidden.
+* Fixed - White Label settings not reflecting the standalone aThemes White Label plugin state for non-Agency Botiga Pro licenses.
+* Fixed - Sticky Add To Cart not showing variation selection feedback when required product options are missing.
+* Fixed - Templates Builder actions opening the upgrade flow instead of activating an already installed Botiga Pro plugin and returning to Templates Builder.
+
+= 2.4.9 =
+* Added - Post-onboarding Setup Checklist with progress tracking and guided setup tasks.
+* Added - End-of-life notice for the aThemes Patcher plugin with an option to deactivate and delete it.
+* Changed - Removed the deprecated aThemes Patcher integration from the Botiga dashboard.
+* Fixed - Botiga admin menu icon alignment, color, and clipping in wp-admin.
+* Fixed - Theme Dashboard Starter Sites CTA showing the wrong action when the plugin is installed but inactive.
+* Fixed - View Cart link being clipped after AJAX add to cart when using Product Card Add to Cart Button Layout 3.
+* Fixed - Cart and Mini-Cart block quantity inputs clipping multi-digit values.
+* Fixed - Theme Dashboard submenu not highlighting the active section.
+* Fixed - Classic checkout Total amount wrapping when WooCommerce uses a space as the thousands separator.
+* Fixed - Prevented unauthenticated Botiga module activation/deactivation and rejected unsupported module IDs in the dashboard activation handler.
+
+= 2.4.8 =
+* Added - WordPress Abilities API support for discovering and managing Botiga settings, with site capability discovery and administrator-controlled read and write access.
+* Fixed - Block editor content styles triggering iframe compatibility warnings.
+
+= 2.4.7 =
+Added - A Style Guide inside the Botiga Customizer to preview and edit site identity, colors, buttons, and typography.
+Fixed - Excessive bottom spacing on WooCommerce single product pages.
+Updated - Replaced the bundled Kirki packages with a native sortable Customizer control.
+
+= 2.4.6 =
+Added - Native block pattern registration foundation for Botiga.
+
+= 2.4.5 =
+Added - Initial theme.json foundation with layout, color palette, typography, and shadow presets.
+Changed - Removed stale Cart/Checkout block incompatibility declaration from the theme.
+Fixed - Product Button Layout 4 not preserving standard WooCommerce AJAX add-to-cart attributes on product archive pages.
+
+= 2.4.4 =
+Added - New Botiga onboarding setup wizard to guide users through the initial theme setup process after activation.
+
+= 2.4.3 =
+Fixed - SQL syntax error when "Search by SKU" is enabled causing product search to return no results on some environments (MariaDB).
+Changed - Polylang compatibility for taxonomy terms in template builder Display Conditions.
+Changed - Product Filters actions when Botiga Pro is inactive by switching to “Activate Botiga Pro” and redirecting after activation.
+
+= 2.4.2 =
+Added - Support categories, tags, and selected attributes in AJAX search.
+Fixed - Action Scheduler not initializing when loaded from theme.
+Changed - Reverse sidebar filter desktop logic to match positive toggle label.
+
+= 2.4.1 =
+Added - Inline variation selection notice for variable products.
+Added - Transparent Header–specific menu text color control.
+
+= 2.4.0 =
+Added - A sticky header behaviour option to control where sticky headers apply across desktop and mobile devices.
+Added - Allow activating Botiga Pro directly from the dashboard when installed but inactive.
+Fixed - Invisible cart icon in Add to Cart layout 4 on dark backgrounds.
+Fixed - Prevent Pro modules from activating on fresh installs.
+Fixed - Template Builder not opening when using Elementor due to early loader initialization.
+Fixed - Hide card radius, background, and border controls when Card Style is set to Layout 1.
+Changed - Improve Quick View Ajax add to cart notices and cart fragment refresh.
+Changed - Optimization to the Botiga_Custom_CSS class to only update custom-styles.css if content has changed.
+
+= 2.3.9 =
+Added - Added an option to set button border width in the Theme Customizer
+Fixed - Highlighting the Terms & Conditions field and WooCommerce errors during checkout
+
+= 2.3.8 =
+Added - Conflict modal appears when Botiga’s Free Shipping is active and the user tries to enable Merchant’s Free Shipping, letting them choose which to use
+Fixed - Shipping Address field overflow issue on the checkout
+Fixed - Enabling wishlist only when Botiga Pro enabled
+
+= 2.3.7 =
+Added - Support for x.com and Threads in the Header/Footer social icons component
+Fixed - WooCommerce Account: Added margin to order actions button for better spacing
+Fixed - WordPress.org Preview: Search bar now correctly displays the search icon
+Fixed - Sub-pages are rendered as a dropdown submenu under the parent page instead of a bullet list
+
+= 2.3.6 =
+Fixed - Footer Builder: Fixed issue where header components appeared in the “Available Components” section
+Fixed - Header Builder: Bottom row is now independent when the main row is set to sticky
+Fixed - Product gallery: Fixed product gallery misalignment in Firefox
+
+= 2.3.5 =
+Fixed - Error appearing sometimes when the post content is empty.
+
+= 2.3.4 =
+Fixed - Issue where botiga_nav_menu_link_attributes returned a new class attribute without preserving existing values
+
+= 2.3.3 =
+Fixed - Resolved issue where range slider controls were affected by the header builder.
+Fixed - Main header row bottom border now supports solid color properly.
+Fixed - Fixed inconsistent resizing of the search button in the main header row.
+Fixed - Corrected default WooCommerce cart notice alignment issue.
+
+= 2.3.2 =
+Fixed - Customizer tabs not working due to changes in HTML structure.
+
+= 2.3.1 =
+Added - Wrapper function for UTM links.
+
+= 2.3.0 =
+Added - WP Rocket RUCSS (Remove Unused CSS) integration. The theme selectors are not automatically added to the safelist.
+Fixed - Quick view: Product description/short description shortcodes are not rendering.
+Fixed - Elementor Loop Slider: Layout broken.
+
+= 2.2.18 =
+Fixed - Woo Payments Express Payments: Email field is not being displayed.
+Fixed - Login Form: Password input with the 'eye' icon not properly styled.
+
+= 2.2.17 =
+Changed - Merchant compatibility: Remove extra margin-left in the Buy Now button.
+Changed - Added support to x.com in the Twitter social icons.
+Fixed - Customizer Additional CSS: The code editor width is wrong.
+Fixed - Quick View: Unncessary doubled review counter.
+Fixed - Product Card: Image radius being applied to the wrong element.
+Fixed - Popular Products (search): Layout broken when 'Masonry' is set.
+Fixed - Customizer: Single product price color isn't working.
+Fixed - Blog Archive: The post meta author image is breaking to a new line on small containers.
+Fixed - Mini Cart: The Merchant product labels and Wishlist icon are displayed over the mini cart content.
+
+= 2.2.16 =
+Fixed - Elementor Pro: Custom header/footer templates not displaying in the shop archive page.
+Fixed - Single Product: Clear variation button with wrong style when it's rendered as a HTML button tag.
+
+= 2.2.15 =
+Fixed - Cart Page: Ugly CSS styling for invalid coupon notice.
+Fixed - Added to cart notice ‘View Cart’ button position and style is not correct.
+Fixed - Header social icons customizer: Discord is excluded from icon color style.
+Fixed - Single Blog Posts: The ‘Page Builder Mode’, when enabled, isn’t following the block editor full width settings from the blocks.
+Fixed - Customizer: Some section navigation items without style after WordPress 6.7.1.
+Changed - Sale Badge: Improve logic and implementation for better compatibility with Merchant Storewide Sale.
+
+= 2.2.14 =
+Fixed - Translations ‘loaded too early’ warning since WordPress 6.7.
+Fixed - Customizer broken after WordPress 6.7.
+Fixed - Header Builder: Button color options not working.
+Fixed - Elementor Tabs is conflicting with ‘button’ tag styles from Botiga.
+
+= 2.2.13 =
+Fixed - Elementor: Pages built with Elementor rendering with wrong width and spacements.
+
+= 2.2.12 =
+Fixed - Elementor: Title hidden on pages built with elementor.
+
+= 2.2.11 =
+Fixed - Merchant compatibility: Buttons styling conflict with the Side Cart module.
+
+= 2.2.10 =
+Added - New customizer options to control the products 'thumbnail_image_width' and 'single_image_width'.
+Added - Blog - Single Posts: Right alignment option for the single post header.
+Added - Elementor Pro Theme Builder: Compatibility with all the template types.
+Fixed - Elementor Pro Custom Headers: The mini cart/side cart widget is broken in terms of styling.
+Fixed - Single Product Gallery Lightbox: Styling issue with the buttons.
+Fixed - Real Time Ajax Search: Hide out of stock option from WooCommerce isn’t taking effect.
+Fixed - Merchant Frequently Bought Together: Broken layout when set to display products in the checkout page.
+Fixed - Cart Cross Sell: Hidden when there's more than 3 products to be displayed.
+
+= 2.2.9 =
+Fixed - Plugin conflict: Buttons conflicting with the Side Cart module from Merchant. 
+Fixed - WooCommerce update order review notice being displayed with wrong layout in the checkout when Merchant FBT product is added.
+
+= 2.2.8 =
+Fixed - CSS: Button HTML tags are not styled by the theme options.
+
+= 2.2.7 =
+Fixed - Customizer: Taking too much to load since WooCommerce 9.2.0+.
+
+= 2.2.6 =
+Fixed - Quick View: Issue with big images overtaking the modal container.
+Fixed - Cart: Border is not consistent.
+Fixed - Customizer: Tabs control over multiple color control tooltips.
+Fixed - Shop Archive Categories: The category description is disappearing when pagination is active.
+Fixed - Merchant Integration: Stock Scarcity module being displayed twice in the customizer single product elements sorting.
+
+= 2.2.5 =
+Added - Support to 'appearance-tools' (more block editor controls).
+Fixed - Strong and bold tags: The bold style is not being applied in some browsers and OS's.
+Fixed - Search Page: PhotoSwiper buttons appearing in the bottom of the page when there's no results in the search.
+Fixed - Notices being hide in the Appearance > Themes page.
+Fixed - Product Categories Block/Widget: PHP error when option to display only children categories is enabled.
+
+= 2.2.4 =
+Added - Header: New control for header mobile breakpoint.
+Changed - Real Time Search - Search by SKU: Ensure the SKU match is the first in the results list.
+Fixed - Real Time Search: Hidden products are displayed in the results.
+Fixed - Some customizer styling options are not being applied to the default Woo Cart & Checkout blocks.
+
+= 2.2.3 =
+Changed - Improved menu dropdowns user experience (added hover delay).
+Fixed - Merchant integration: Customizer in some rare cases breaking.
+
+= 2.2.2 =
+Added - Header Builder WooCommerce Icons Component: New option to control spacing between the icons.
+Added - New option do display review rating count on product archive.
+Added - New customizer option to disable the single product lightbox.
+Changed - Regenerate the custom CSS file when a module is activated/deactivated.
+Changed - Do not disable Merchant modules that are related to Botiga Pro when Botiga Pro is deactivated.
+Changed - Single Product: Preload main product gallery image.
+Changed - Cart: Display how many products are in stock before backorder.
+Fixed - Quantity input displaying messed when product is variable and set to 'has-only-one-instock'.
+Fixed - Sale Tag: Transparent background color isn't working.
+Fixed - Botiga sticky header logo doesn’t work with big images.
+
+= 2.2.1 =
+Added - Merchant Compatibility: Single product modules from Merchant are now sortable via Botiga customizer options.
+Added - Quick View: Better compatibility with Merchant plugin.
+Fixed - Sticky Header: Hiding coupon notices after the scrolling.
+Fixed - Lighthouse: Error regarding improve scrolling performance with passive listeners.
+Fixed - RTL: Product title column not aligned to right in the cart page.
+Fixed - RTL: Menu dropdowns rendering wrong.
+Fixed - Real Time Ajax Search: 'See all products' not working with all permalink structures.
+Fixed - Single Product Hide Breadcrumb Product Title: Categories are not rendering with link.
+
+= 2.2.0 =
+Added - Shop Category List Widget: The active category is now highlighted.
+Fixed - Elementor Pro Theme Builder: The elementor pro widgets wasn't rendering correctly. 
+Fixed - SKU Search: Search main query is messing when the option is enabled.
+
+= 2.1.9 =
+Fixed - Single Blog Posts: Font size customizer control not working.
+Fixed - Some header builder components are breaking the layout when WooCommerce plugin is deactivated.
+Fixed - Blog Posts: There’s a margin-top causing layout inconcistency.
+Fixed - h1 tag it's not following customize color options.
+Fixed - Sorting select is not following font-family defined from customizer.
+Fixed - Single Product Ajax Add To cart: Quantity accepting empty values.
+
 = 2.1.8 =
 Fixed - Payment Options: BACS isn’t styled in the order thank you page.
 Fixed - Quantity input: Lighthouse error - Links do not have a discernible name.

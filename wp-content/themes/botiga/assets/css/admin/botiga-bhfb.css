@@ -6,34 +6,27 @@ body .wp-full-overlay #customize-preview {
   -webkit-transition: none;
   transition: none;
 }
-
 body.bhfb-active .wp-full-overlay #customize-preview {
-  height: calc( 100vh - 290px);
+  height: calc(100vh - 290px);
   -webkit-transition: all 0.2s 600ms;
   transition: all 0.2s 600ms;
 }
-
 body.bhfb-active .wp-full-overlay.preview-tablet #customize-preview {
   margin-top: 0;
 }
-
 body.bhfb-active .wp-full-overlay.preview-mobile #customize-preview {
   max-height: 480px;
   top: -260px;
 }
-
 body.bhfb-active .wp-full-overlay.collapsed .botiga-bhfb {
   width: 100%;
 }
-
 body.bhfb-active.bhfb-active-bottom .wp-full-overlay #customize-preview {
-  height: calc( 100vh - 46px);
+  height: calc(100vh - 46px);
 }
-
 body.bhfb-active .botiga-bhfb.show-bottom {
   height: 47px;
 }
-
 body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   -webkit-transform: translate3d(0, 120%, 0) !important;
           transform: translate3d(0, 120%, 0) !important;
@@ -92,37 +85,31 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   -webkit-transition: ease height 200ms;
   transition: ease height 200ms;
   /*
-     * Mobile
-     */
+   * Mobile
+   */
 }
-
 @media (max-width: 1699px) {
   .botiga-bhfb {
-    width: calc( 100% - 300px);
+    width: calc(100% - 300px);
   }
 }
-
 .botiga-bhfb.show {
   height: 290px;
   overflow: visible;
 }
-
 .botiga-bhfb.show .botiga-bhfb-top {
   -webkit-transform: none;
           transform: none;
 }
-
 .botiga-bhfb.show .botiga-bhfb-bottom {
   display: -webkit-box;
   display: -ms-flexbox;
   display: flex;
 }
-
 .botiga-bhfb * {
   -webkit-box-sizing: border-box;
           box-sizing: border-box;
 }
-
 .botiga-bhfb .botiga-bhfb-devices {
   position: absolute;
   bottom: 0;
@@ -134,7 +121,6 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   background-color: #f7f7f7;
   z-index: 2;
 }
-
 .botiga-bhfb .botiga-bhfb-devices .botiga-bhfb-device-link {
   display: -webkit-box;
   display: -ms-flexbox;
@@ -147,20 +133,16 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   padding: 12px 20px;
   color: #777;
 }
-
 .botiga-bhfb .botiga-bhfb-devices .botiga-bhfb-device-link span {
   margin-right: 10px;
 }
-
 .botiga-bhfb .botiga-bhfb-devices .botiga-bhfb-device-link.active {
   color: #212121;
   background-color: #f7f7f7;
 }
-
 .botiga-bhfb.botiga-bhfb-footer .botiga-bhfb-devices {
   display: none;
 }
-
 .botiga-bhfb .botiga-bhfb-top {
   padding: 25px;
   -webkit-transform: translate3d(0, 120%, 0);
@@ -169,12 +151,10 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   transition: ease transform 200ms;
   z-index: 0;
 }
-
 .botiga-bhfb .botiga-bhfb-top.show {
   -webkit-transform: none;
           transform: none;
 }
-
 .botiga-bhfb .bhfb-button {
   font-size: 13px;
   line-height: 20px;
@@ -187,11 +167,9 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   transition: ease border-color 300ms;
   white-space: nowrap;
 }
-
 .botiga-bhfb .bhfb-button:hover {
   border-color: #1E1E1E;
 }
-
 .botiga-bhfb .botiga-bhfb-elements {
   position: fixed;
   top: 0;
@@ -211,7 +189,6 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   -webkit-transition: ease opacity 300ms, ease transform 300ms;
   transition: ease opacity 300ms, ease transform 300ms;
 }
-
 .botiga-bhfb .botiga-bhfb-elements .botiga-bhfb-elements-wrapper {
   display: -webkit-box;
   display: -ms-flexbox;
@@ -219,20 +196,17 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   -ms-flex-wrap: wrap;
       flex-wrap: wrap;
 }
-
 .botiga-bhfb .botiga-bhfb-elements .botiga-bhfb-elements-wrapper > .botiga-bhfb-elements-desktop,
 .botiga-bhfb .botiga-bhfb-elements .botiga-bhfb-elements-wrapper > .botiga-bhfb-elements-mobile {
   display: grid;
   grid-template-columns: repeat(3, 110px);
   gap: 10px;
 }
-
 .botiga-bhfb .botiga-bhfb-elements .botiga-bhfb-elements-wrapper .botiga-bhfb-element {
   display: -webkit-box;
   display: -ms-flexbox;
   display: flex;
 }
-
 .botiga-bhfb .botiga-bhfb-elements .botiga-bhfb-elements-wrapper .botiga-bhfb-element .bhfb-button {
   display: -webkit-box;
   display: -ms-flexbox;
@@ -253,31 +227,26 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   padding: 12px;
   white-space: normal;
 }
-
 .botiga-bhfb .botiga-bhfb-elements .botiga-bhfb-elements-wrapper .bhfb-elements-message {
   grid-column: 1/4;
   text-align: center;
   margin: 0;
 }
-
 .botiga-bhfb .botiga-bhfb-elements.show {
   opacity: 1;
   visibility: visible;
   -webkit-transform: none;
           transform: none;
 }
-
 .botiga-bhfb .botiga-bhfb-rows-wrapper .botiga-bhfb-row {
   position: relative;
   display: -webkit-box;
   display: -ms-flexbox;
   display: flex;
 }
-
 .botiga-bhfb .botiga-bhfb-rows-wrapper .botiga-bhfb-row + .botiga-bhfb-row {
   margin-top: 15px;
 }
-
 .botiga-bhfb .botiga-bhfb-rows-wrapper .botiga-bhfb-row .botiga-bhfb-row-controls {
   position: absolute;
   bottom: 100%;
@@ -299,13 +268,11 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   opacity: 0;
   visibility: hidden;
 }
-
 .botiga-bhfb .botiga-bhfb-rows-wrapper .botiga-bhfb-row .botiga-bhfb-row-controls .settings {
   margin-right: 6px;
 }
-
 .botiga-bhfb .botiga-bhfb-rows-wrapper .botiga-bhfb-row .botiga-bhfb-row-controls .settings:before {
-  content: '';
+  content: "";
   width: 100%;
   position: absolute;
   top: 0;
@@ -313,15 +280,12 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   right: 0;
   bottom: 0;
 }
-
 .botiga-bhfb .botiga-bhfb-rows-wrapper .botiga-bhfb-row.botiga-bhfb-row-top .botiga-bhfb-row-controls {
   width: 86px;
 }
-
 .botiga-bhfb .botiga-bhfb-rows-wrapper .botiga-bhfb-row.botiga-bhfb-row-bottom .botiga-bhfb-row-controls {
   width: 110px;
 }
-
 .botiga-bhfb .botiga-bhfb-rows-wrapper .botiga-bhfb-row .botiga-bhfb-area {
   display: grid;
   gap: 10px;
@@ -338,22 +302,18 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   border: 1px dashed #1E1E1E;
   cursor: pointer;
 }
-
 .botiga-bhfb .botiga-bhfb-rows-wrapper .botiga-bhfb-row .botiga-bhfb-area.botiga-bhfb-area-center {
   -webkit-box-flex: 0;
       -ms-flex: 0 0 auto;
           flex: 0 0 auto;
   min-width: 150px;
 }
-
 .botiga-bhfb .botiga-bhfb-rows-wrapper .botiga-bhfb-row .botiga-bhfb-area.botiga-bhfb-area-right {
   text-align: right;
 }
-
 .botiga-bhfb .botiga-bhfb-rows-wrapper .botiga-bhfb-row .botiga-bhfb-area + .botiga-bhfb-area {
   border-left: 0;
 }
-
 .botiga-bhfb .botiga-bhfb-rows-wrapper .botiga-bhfb-row .botiga-bhfb-area .botiga-bhfb-element {
   position: relative;
   display: -webkit-inline-box;
@@ -364,7 +324,6 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
           align-items: center;
   z-index: 2;
 }
-
 .botiga-bhfb .botiga-bhfb-rows-wrapper .botiga-bhfb-row .botiga-bhfb-area .bhfb-edit-column {
   position: absolute;
   right: 0px;
@@ -377,20 +336,16 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   visibility: hidden;
   z-index: 3;
 }
-
 .botiga-bhfb .botiga-bhfb-rows-wrapper .botiga-bhfb-row .botiga-bhfb-area .bhfb-edit-column svg {
   width: 100%;
 }
-
 .botiga-bhfb .botiga-bhfb-rows-wrapper .botiga-bhfb-row .botiga-bhfb-area .bhfb-edit-column:hover {
-  background: black;
+  background: rgb(0, 0, 0);
 }
-
 .botiga-bhfb .botiga-bhfb-rows-wrapper .botiga-bhfb-row .botiga-bhfb-area:hover .bhfb-edit-column {
   opacity: 1;
   visibility: visible;
 }
-
 .botiga-bhfb .botiga-bhfb-rows-wrapper .botiga-bhfb-row .bhfb-button {
   cursor: -webkit-grab;
   cursor: grab;
@@ -404,13 +359,11 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
       -ms-flex-align: center;
           align-items: center;
 }
-
 .botiga-bhfb .botiga-bhfb-rows-wrapper .botiga-bhfb-row .bhfb-button .bhfb-title-element {
   -webkit-box-flex: 1;
       -ms-flex: 1;
           flex: 1;
 }
-
 .botiga-bhfb .botiga-bhfb-rows-wrapper .botiga-bhfb-row .bhfb-button i {
   color: #787878;
   font-size: 1.3em;
@@ -419,7 +372,6 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   transition: ease color 300ms;
   cursor: pointer;
 }
-
 .botiga-bhfb .botiga-bhfb-rows-wrapper .botiga-bhfb-row .bhfb-button i.bhfb-edit-element {
   display: -webkit-box;
   display: -ms-flexbox;
@@ -434,26 +386,21 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   line-height: 1em;
   margin-left: 2px;
 }
-
 .botiga-bhfb .botiga-bhfb-rows-wrapper .botiga-bhfb-row .bhfb-button:hover i {
   color: #1E1E1E;
 }
-
 .botiga-bhfb .botiga-bhfb-rows-wrapper .botiga-bhfb-row:hover .botiga-bhfb-row-controls {
   opacity: 1;
   visibility: visible;
 }
-
 .botiga-bhfb .botiga-bhfb-rows-wrapper .botiga-bhfb-row:hover .botiga-bhfb-area {
   border-style: solid;
 }
-
 .botiga-bhfb .botiga-bhfb-area {
   position: relative;
 }
-
 .botiga-bhfb .botiga-bhfb-area:after {
-  content: '+';
+  content: "+";
   position: absolute;
   top: 46%;
   left: 50%;
@@ -467,12 +414,10 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   transition: ease opacity 300ms;
   z-index: 0;
 }
-
 .botiga-bhfb .botiga-bhfb-area:hover:after {
   opacity: 1;
   visibility: visible;
 }
-
 .botiga-bhfb .botiga-bhfb-bottom {
   position: absolute;
   bottom: 0;
@@ -486,7 +431,6 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   background-color: #EEE;
   z-index: 1;
 }
-
 .botiga-bhfb .botiga-bhfb-bottom > div,
 .botiga-bhfb .botiga-bhfb-bottom > a {
   display: -webkit-box;
@@ -499,7 +443,6 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
       -ms-flex-pack: center;
           justify-content: center;
 }
-
 .botiga-bhfb .botiga-bhfb-bottom .botiga-bhfb-bottom-upsell {
   width: 100%;
   -webkit-box-pack: start;
@@ -507,7 +450,6 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
           justify-content: flex-start;
   padding: 0px 25px;
 }
-
 .botiga-bhfb .botiga-bhfb-bottom .botiga-bhfb-bottom-settings {
   width: 50px;
   color: #1E1E1E;
@@ -515,33 +457,26 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   border-right: 1px solid #dcdcde;
   text-decoration: none;
 }
-
 .botiga-bhfb .botiga-bhfb-bottom .botiga-bhfb-bottom-settings:hover {
   color: #2271b1;
 }
-
 .botiga-bhfb .botiga-bhfb-bottom .botiga-bhfb-bottom-settings span {
   font-size: 16px;
   line-height: 1;
 }
-
 .botiga-bhfb .botiga-bhfb-bottom .botiga-bhfb-bottom-display {
   width: 150px;
   text-decoration: none;
   color: #1E1E1E;
 }
-
 .botiga-bhfb .botiga-bhfb-bottom .botiga-bhfb-bottom-display:hover {
   color: #2271b1;
 }
-
-.botiga-bhfb .botiga-bhfb-bottom .botiga-bhfb-bottom-display.show .botiga-bhfb-bottom-display-hide,
-.botiga-bhfb .botiga-bhfb-bottom .botiga-bhfb-bottom-display:not(.show) .botiga-bhfb-bottom-display-show {
+.botiga-bhfb .botiga-bhfb-bottom .botiga-bhfb-bottom-display.show .botiga-bhfb-bottom-display-hide, .botiga-bhfb .botiga-bhfb-bottom .botiga-bhfb-bottom-display:not(.show) .botiga-bhfb-bottom-display-show {
   display: none;
   opacity: 0;
   visibility: hidden;
 }
-
 .botiga-bhfb .botiga-bhfb-bottom .botiga-bhfb-bottom-display .botiga-bhfb-bottom-display-hide,
 .botiga-bhfb .botiga-bhfb-bottom .botiga-bhfb-bottom-display .botiga-bhfb-bottom-display-show {
   display: -webkit-box;
@@ -551,26 +486,22 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
       -ms-flex-align: center;
           align-items: center;
 }
-
 .botiga-bhfb .botiga-bhfb-bottom .botiga-bhfb-bottom-display .botiga-bhfb-bottom-display-hide span,
 .botiga-bhfb .botiga-bhfb-bottom .botiga-bhfb-bottom-display .botiga-bhfb-bottom-display-show span {
   font-size: 16px;
   line-height: 1.4;
   margin-right: 5px;
 }
-
 .botiga-bhfb .botiga-bhfb-mobile {
   display: -webkit-box;
   display: -ms-flexbox;
   display: flex;
 }
-
 .botiga-bhfb .botiga-bhfb-mobile .bhfb-offcanvas {
   position: relative;
   width: 20%;
   padding-right: 15px;
 }
-
 .botiga-bhfb .botiga-bhfb-mobile .bhfb-offcanvas .bhfb-offcanvas-settings {
   position: absolute;
   bottom: 100%;
@@ -592,13 +523,11 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   opacity: 0;
   visibility: hidden;
 }
-
 .botiga-bhfb .botiga-bhfb-mobile .bhfb-offcanvas .bhfb-offcanvas-settings .settings {
   margin-right: 6px;
 }
-
 .botiga-bhfb .botiga-bhfb-mobile .bhfb-offcanvas .bhfb-offcanvas-settings .settings:before {
-  content: '';
+  content: "";
   width: 100%;
   position: absolute;
   top: 0;
@@ -606,11 +535,9 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   right: 0;
   bottom: 0;
 }
-
 .botiga-bhfb .botiga-bhfb-mobile .bhfb-offcanvas .bhfb-offcanvas-components-wrapper {
   height: 100%;
 }
-
 .botiga-bhfb .botiga-bhfb-mobile .bhfb-offcanvas .botiga-bhfb-area {
   position: relative;
   width: 100%;
@@ -620,7 +547,6 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   border: 1px dashed #1E1E1E;
   cursor: pointer;
 }
-
 .botiga-bhfb .botiga-bhfb-mobile .bhfb-offcanvas .botiga-bhfb-area .botiga-bhfb-element {
   position: relative;
   display: -webkit-inline-box;
@@ -632,11 +558,9 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   width: 100%;
   z-index: 2;
 }
-
 .botiga-bhfb .botiga-bhfb-mobile .bhfb-offcanvas .botiga-bhfb-area .botiga-bhfb-element + .botiga-bhfb-element {
   margin-top: 10px;
 }
-
 .botiga-bhfb .botiga-bhfb-mobile .bhfb-offcanvas .bhfb-button {
   display: -webkit-box;
   display: -ms-flexbox;
@@ -646,13 +570,11 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
           justify-content: space-between;
   width: 100%;
 }
-
 .botiga-bhfb .botiga-bhfb-mobile .bhfb-offcanvas .bhfb-button .bhfb-title-element {
   -webkit-box-flex: 1;
       -ms-flex: 1;
           flex: 1;
 }
-
 .botiga-bhfb .botiga-bhfb-mobile .bhfb-offcanvas .bhfb-button i {
   color: #787878;
   font-size: 1.3em;
@@ -660,7 +582,6 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   -webkit-transition: ease color 300ms;
   transition: ease color 300ms;
 }
-
 .botiga-bhfb .botiga-bhfb-mobile .bhfb-offcanvas .bhfb-button i.bhfb-edit-element {
   display: -webkit-box;
   display: -ms-flexbox;
@@ -675,20 +596,16 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   line-height: 1em;
   margin-left: 2px;
 }
-
 .botiga-bhfb .botiga-bhfb-mobile .bhfb-offcanvas .bhfb-button:hover i {
   color: #1E1E1E;
 }
-
 .botiga-bhfb .botiga-bhfb-mobile .bhfb-offcanvas:hover .bhfb-offcanvas-settings {
   opacity: 1;
   visibility: visible;
 }
-
 .botiga-bhfb .botiga-bhfb-mobile .bhfb-offcanvas:hover .botiga-bhfb-area {
   border-style: solid;
 }
-
 .botiga-bhfb .botiga-bhfb-mobile .botiga-bhfb-rows-wrapper {
   width: 80%;
 }
@@ -701,13 +618,11 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
       -ms-flex: 0 0 75%;
           flex: 0 0 75%;
 }
-
 .botiga-bhfb-row-columns-layout-bigleft.botiga-bhfb-row-3-columns > .botiga-bhfb-area:nth-child(2) {
   -webkit-box-flex: 0;
       -ms-flex: 0 0 50%;
           flex: 0 0 50%;
 }
-
 .botiga-bhfb-row-columns-layout-bigleft.botiga-bhfb-row-4-columns > .botiga-bhfb-area:nth-child(2) {
   -webkit-box-flex: 0;
       -ms-flex: 0 0 40%;
@@ -719,13 +634,11 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
       -ms-flex: 0 0 25%;
           flex: 0 0 25%;
 }
-
 .botiga-bhfb-row-columns-layout-bigright.botiga-bhfb-row-3-columns > .botiga-bhfb-area:nth-child(4) {
   -webkit-box-flex: 0;
       -ms-flex: 0 0 50%;
           flex: 0 0 50%;
 }
-
 .botiga-bhfb-row-columns-layout-bigright.botiga-bhfb-row-4-columns > .botiga-bhfb-area:nth-child(5) {
   -webkit-box-flex: 0;
       -ms-flex: 0 0 40%;
@@ -738,7 +651,6 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
 .bhfb-available-columns .bhfb-columns-control-title {
   margin-bottom: 12px !important;
 }
-
 .bhfb-available-columns .bhfb-available-columns-items-wrapper {
   display: -webkit-box;
   display: -ms-flexbox;
@@ -748,7 +660,6 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
       -ms-flex-direction: column;
           flex-direction: column;
 }
-
 .bhfb-available-columns .bhfb-available-columns-items-wrapper .bhfb-available-columns-item {
   display: -webkit-box;
   display: -ms-flexbox;
@@ -768,20 +679,16 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   text-decoration: none;
   margin-bottom: -1px;
 }
-
 .bhfb-available-columns .bhfb-available-columns-items-wrapper .bhfb-available-columns-item:hover {
   color: #3858E9;
 }
-
 .bhfb-available-columns .bhfb-available-columns-items-wrapper .bhfb-available-columns-item:focus {
   -webkit-box-shadow: none;
           box-shadow: none;
 }
-
 .bhfb-available-columns .bhfb-available-columns-items-wrapper .bhfb-available-columns-item.hide {
   display: none;
 }
-
 .bhfb-available-columns .bhfb-available-columns-items-wrapper .bhfb-available-columns-item .dashicons {
   display: -webkit-box;
   display: -ms-flexbox;
@@ -796,7 +703,6 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   -webkit-transition: ease color 300ms;
   transition: ease color 300ms;
 }
-
 .bhfb-available-columns.bhfb-always-show {
   display: -webkit-box !important;
   display: -ms-flexbox !important;
@@ -822,7 +728,6 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
 .bhfb-available-components .botiga-bhfb-element.ui-sortable-helper {
   width: 0 !important;
 }
-
 .bhfb-available-components .botiga-bhfb-element.ui-sortable-helper .bhfb-button {
   position: fixed;
   height: auto;
@@ -841,7 +746,6 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   margin-top: 12px;
   border-radius: 5px;
 }
-
 .bhfb-available-components .bhfb-button {
   display: -webkit-box;
   display: -ms-flexbox;
@@ -861,13 +765,11 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
       -ms-flex-align: center;
           align-items: center;
 }
-
 .bhfb-available-components .bhfb-button:hover {
   border-color: #3858E9;
   -webkit-box-shadow: none;
           box-shadow: none;
 }
-
 .bhfb-available-components .bhfb-elements-message {
   grid-column: 3;
 }
@@ -892,7 +794,6 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
 .preview-desktop .botiga-bhfb .botiga-bhfb-mobile {
   display: none;
 }
-
 .preview-desktop .botiga-bhfb .botiga-bhfb-elements .botiga-bhfb-elements-mobile {
   display: none;
 }
@@ -901,12 +802,10 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
 .preview-mobile .botiga-bhfb:not(.botiga-bhfb-footer) .botiga-bhfb-desktop {
   display: none;
 }
-
 .preview-tablet .botiga-bhfb:not(.botiga-bhfb-footer) .botiga-bhfb-elements .botiga-bhfb-elements-desktop,
 .preview-mobile .botiga-bhfb:not(.botiga-bhfb-footer) .botiga-bhfb-elements .botiga-bhfb-elements-desktop {
   display: none;
 }
-
 .preview-tablet .botiga-bhfb-footer .botiga-bhfb-mobile,
 .preview-mobile .botiga-bhfb-footer .botiga-bhfb-mobile {
   display: none;
@@ -918,7 +817,6 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
 .botiga-bhfb-footer .botiga-bhfb-elements-mobile {
   display: none !important;
 }
-
 .botiga-bhfb-footer .botiga-bhfb-area {
   white-space: nowrap;
 }
@@ -930,7 +828,6 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   background: #fff;
   font-style: normal;
 }
-
 .bhfb-customizer-sidebar-upsell p {
   margin-top: 0;
 }
@@ -945,10 +842,9 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   border-radius: 4px;
   color: #FFF !important;
   background-color: #3858E9;
-  -webkit-transition: all .2s;
-  transition: all .2s;
+  -webkit-transition: all 0.2s;
+  transition: all 0.2s;
 }
-
 .bhfb-upsell-button:active, .bhfb-upsell-button:focus, .bhfb-upsell-button:hover {
   background-color: #4466fd;
 }
@@ -957,12 +853,10 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   width: 100%;
   text-align: center;
 }
-
 .botiga-bhfb-upsell-components-wrapper h4 {
   text-align: left;
   margin: 25px 0 0;
 }
-
 .botiga-bhfb-upsell-components-wrapper .botiga-bhfb-upsell-components {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -970,12 +864,10 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   margin: 10px 0;
   opacity: 0.5;
 }
-
 .botiga-bhfb-upsell-components-wrapper .botiga-bhfb-upsell-components .bhfb-button {
   position: relative;
   pointer-events: none;
 }
-
 .botiga-bhfb-upsell-components-wrapper .botiga-bhfb-upsell-components .bhfb-button .bhfb-lock-icon {
   position: absolute;
   top: 5px;
@@ -984,7 +876,6 @@ body.bhfb-active .botiga-bhfb.show-bottom .botiga-bhfb-top {
   height: 17px;
   fill: #2271b1;
 }
-
 .botiga-bhfb-upsell-components-wrapper p {
   margin: 0 0 5px;
   opacity: 0.5;

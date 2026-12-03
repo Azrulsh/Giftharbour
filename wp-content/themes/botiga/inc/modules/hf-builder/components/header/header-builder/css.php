@@ -18,20 +18,74 @@ if( $header_transparent ) {
         $rows = explode( ',', $header_transparent_hb_rows );
 
         if( in_array( 'top-row', $rows ) ) {
-            $css .= 'body:not(.sticky-header-active) .header-transparent-wrapper .bhfb-header.bhfb-desktop .bhfb-above_header_row { background-color: transparent; }';
+            $css .= 'body:not(.sticky-header-active) .header-transparent-wrapper .bhfb-header .bhfb-above_header_row { background-color: transparent; }';
         }
 
         if( in_array( 'main-row', $rows ) ) {
-            $css .= 'body:not(.sticky-header-active) .header-transparent-wrapper .bhfb-header.bhfb-desktop .bhfb-main_header_row { background-color: transparent; }';
+            $css .= 'body:not(.sticky-header-active) .header-transparent-wrapper .bhfb-header .bhfb-main_header_row { background-color: transparent; }';
         }
 
         if( in_array( 'bottom-row', $rows ) ) {
-            $css .= 'body:not(.sticky-header-active) .header-transparent-wrapper .bhfb-header.bhfb-desktop .bhfb-below_header_row { background-color: transparent; }';
+            $css .= 'body:not(.sticky-header-active) .header-transparent-wrapper .bhfb-header .bhfb-below_header_row { background-color: transparent; }';
         }
 
     }
 
 }
+
+// Mobile breakpoint.
+$mobile_breakpoint = absint( get_theme_mod( 'mobile_breakpoint', 1024 ) );
+$min_width         = $mobile_breakpoint + 1;
+
+// Some of the CSS below is already present in the .CSS files. However we have to duplicate it here 
+// because the breakpoint in those static CSS files are not dynamic.
+$css .= "
+    @media (max-width: {$mobile_breakpoint}px) {
+        .bhfb-header.bhfb-mobile,
+        .botiga-offcanvas-menu {
+            display: block;
+        }
+        .bhfb-header.bhfb-desktop {
+            display: none;
+        }
+        .botiga-offcanvas-menu .botiga-dropdown .botiga-dropdown-ul .botiga-dropdown-ul {
+            -webkit-transform: none;
+            transform: none;
+            opacity: 1;
+        }
+
+        .botiga-mega-menu-column {
+            margin-left: -10px;
+        }
+        .botiga-mega-menu-column > .botiga-dropdown-link,
+        .botiga-mega-menu-column > span {
+            display: none !important;
+        }
+        .botiga-mega-menu-column > .sub-menu.botiga-dropdown-ul{
+            display: block !important;
+        }
+        .is-mega-menu:not(.is-mega-menu-vertical) .botiga-mega-menu-column .is-mega-menu-heading {
+            display: none !important;
+        }
+    }
+
+    @media (min-width: {$min_width}px) {
+        .bhfb-header.bhfb-mobile {
+            display: none;
+        }
+        .bhfb-header.bhfb-desktop {
+            display: block;
+        }
+        .bhfb-header .botiga-dropdown > .botiga-dropdown-ul,
+        .bhfb-header .botiga-dropdown > div > .botiga-dropdown-ul {
+            display: -webkit-box;
+            display: -ms-flexbox;
+            display: flex;
+            -ms-flex-wrap: wrap;
+            flex-wrap: wrap;
+        }
+    }
+";
 
 // Padding
 $css .= Botiga_Custom_CSS::get_responsive_dimensions_css( 

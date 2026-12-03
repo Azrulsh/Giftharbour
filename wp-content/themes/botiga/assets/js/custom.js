@@ -1,14 +1,10 @@
 "use strict";
 
-function _typeof(obj) { "@babel/helpers - typeof"; if (typeof Symbol === "function" && typeof Symbol.iterator === "symbol") { _typeof = function _typeof(obj) { return typeof obj; }; } else { _typeof = function _typeof(obj) { return obj && typeof Symbol === "function" && obj.constructor === Symbol && obj !== Symbol.prototype ? "symbol" : typeof obj; }; } return _typeof(obj); }
-
-function _createForOfIteratorHelper(o, allowArrayLike) { var it = typeof Symbol !== "undefined" && o[Symbol.iterator] || o["@@iterator"]; if (!it) { if (Array.isArray(o) || (it = _unsupportedIterableToArray(o)) || allowArrayLike && o && typeof o.length === "number") { if (it) o = it; var i = 0; var F = function F() {}; return { s: F, n: function n() { if (i >= o.length) return { done: true }; return { done: false, value: o[i++] }; }, e: function e(_e) { throw _e; }, f: F }; } throw new TypeError("Invalid attempt to iterate non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method."); } var normalCompletion = true, didErr = false, err; return { s: function s() { it = it.call(o); }, n: function n() { var step = it.next(); normalCompletion = step.done; return step; }, e: function e(_e2) { didErr = true; err = _e2; }, f: function f() { try { if (!normalCompletion && it.return != null) it.return(); } finally { if (didErr) throw err; } } }; }
-
-function _unsupportedIterableToArray(o, minLen) { if (!o) return; if (typeof o === "string") return _arrayLikeToArray(o, minLen); var n = Object.prototype.toString.call(o).slice(8, -1); if (n === "Object" && o.constructor) n = o.constructor.name; if (n === "Map" || n === "Set") return Array.from(o); if (n === "Arguments" || /^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(n)) return _arrayLikeToArray(o, minLen); }
-
-function _arrayLikeToArray(arr, len) { if (len == null || len > arr.length) len = arr.length; for (var i = 0, arr2 = new Array(len); i < len; i++) { arr2[i] = arr[i]; } return arr2; }
-
+function _createForOfIteratorHelper(r, e) { var t = "undefined" != typeof Symbol && r[Symbol.iterator] || r["@@iterator"]; if (!t) { if (Array.isArray(r) || (t = _unsupportedIterableToArray(r)) || e && r && "number" == typeof r.length) { t && (r = t); var _n = 0, F = function F() {}; return { s: F, n: function n() { return _n >= r.length ? { done: !0 } : { done: !1, value: r[_n++] }; }, e: function e(r) { throw r; }, f: F }; } throw new TypeError("Invalid attempt to iterate non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method."); } var o, a = !0, u = !1; return { s: function s() { t = t.call(r); }, n: function n() { var r = t.next(); return a = r.done, r; }, e: function e(r) { u = !0, o = r; }, f: function f() { try { a || null == t.return || t.return(); } finally { if (u) throw o; } } }; }
+function _unsupportedIterableToArray(r, a) { if (r) { if ("string" == typeof r) return _arrayLikeToArray(r, a); var t = {}.toString.call(r).slice(8, -1); return "Object" === t && r.constructor && (t = r.constructor.name), "Map" === t || "Set" === t ? Array.from(r) : "Arguments" === t || /^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t) ? _arrayLikeToArray(r, a) : void 0; } }
+function _arrayLikeToArray(r, a) { (null == a || a > r.length) && (a = r.length); for (var e = 0, n = Array(a); e < a; e++) n[e] = r[e]; return n; }
 var botiga = botiga || {};
+
 /**
  * Is the DOM ready?
  *
@@ -16,17 +12,14 @@ var botiga = botiga || {};
  *
  * @param {Function} fn Callback function to run.
  */
-
 botiga.helpers = {
   botigaDomReady: function botigaDomReady(fn) {
     if (typeof fn !== 'function') {
       return;
     }
-
     if (document.readyState === 'interactive' || document.readyState === 'complete') {
       return fn();
     }
-
     document.addEventListener('DOMContentLoaded', fn, false);
   },
   isInVerticalViewport: function isInVerticalViewport(el) {
@@ -41,20 +34,16 @@ botiga.helpers = {
     var ajax = new XMLHttpRequest();
     ajax.open('POST', botiga.ajaxurl, true);
     ajax.setRequestHeader("Content-type", "application/x-www-form-urlencoded");
-
     ajax.onload = function () {
       if (this.status >= 200 && this.status < 400) {
         successCallback.apply(this);
       }
     };
-
     var extraParamsStr = '';
     extraParams = Object.entries(extraParams);
-
     for (var i = 0; i < extraParams.length; i++) {
       extraParamsStr += '&' + extraParams[i].join('=');
     }
-
     ajax.send('action=' + action + '&nonce=' + nonce + extraParamsStr);
   },
   setCookie: function setCookie(cname, cvalue, exdays) {
@@ -65,78 +54,70 @@ botiga.helpers = {
   },
   getCookie: function getCookie(cname) {
     var name = cname + "=",
-        ca = document.cookie.split(';');
-
+      ca = document.cookie.split(';');
     for (var i = 0; i < ca.length; i++) {
       var c = ca[i];
-
       while (c.charAt(0) == ' ') {
         c = c.substring(1);
       }
-
       if (c.indexOf(name) == 0) {
         return c.substring(name.length, c.length);
       }
     }
-
     return "";
   }
 };
+
 /**
  * Handles toggling the navigation menu for small screens and enables TAB key
  * navigation support for dropdown menus.
  */
-
 botiga.navigation = {
   init: function init() {
-    var siteNavigation = document.getElementById('site-navigation') == null ? document.getElementById('site-navigation-mobile') : document.getElementById('site-navigation'),
-        offCanvas = document.getElementsByClassName('botiga-offcanvas-menu')[0],
-        button = document.getElementsByClassName('menu-toggle')[0];
-
+    var self = this,
+      siteNavigation = document.getElementById('site-navigation') == null ? document.getElementById('site-navigation-mobile') : document.getElementById('site-navigation'),
+      offCanvas = document.getElementsByClassName('botiga-offcanvas-menu')[0],
+      button = document.getElementsByClassName('menu-toggle')[0];
     if (siteNavigation === null) {
       return;
-    } // Return early if the navigation don't exist.
+    }
 
-
+    // Return early if the navigation don't exist.
     if (!siteNavigation && typeof button === 'undefined') {
       return;
     }
-
     if (typeof offCanvas === 'undefined') {
       return;
     }
+    var closeButton = document.getElementsByClassName('mobile-menu-close')[0];
 
-    var closeButton = document.getElementsByClassName('mobile-menu-close')[0]; // Return early if the button don't exist.
-
+    // Return early if the button don't exist.
     if ('undefined' === typeof button) {
       return;
     }
-
     var menu = siteNavigation.getElementsByTagName('ul')[0];
-    var mobileMenuClose = siteNavigation.getElementsByClassName('mobile-menu-close')[0]; // Hide menu toggle button if menu is empty and return early.
+    var mobileMenuClose = siteNavigation.getElementsByClassName('mobile-menu-close')[0];
 
+    // Hide menu toggle button if menu is empty and return early.
     if ('undefined' === typeof menu) {
       button.style.display = 'none';
       return;
     }
-
     if (!menu.classList.contains('nav-menu')) {
       menu.classList.add('nav-menu');
     }
-
     var focusableEls = offCanvas.querySelectorAll('a[href]:not([disabled]):not(.mobile-menu-close)');
     var firstFocusableEl = focusableEls[0];
     button.addEventListener('click', function (e) {
       e.preventDefault();
       button.classList.add('open');
       offCanvas.classList.add('toggled');
-      document.body.classList.add('mobile-menu-visible'); //Toggle submenus
+      document.body.classList.add('mobile-menu-visible');
 
+      // Toggle submenus
       var submenuToggles = offCanvas.querySelectorAll('.dropdown-symbol, .menu-item-has-children > a[href="#"]');
-
       var _iterator = _createForOfIteratorHelper(submenuToggles),
-          _step;
-
+        _step;
       try {
         for (_iterator.s(); !(_step = _iterator.n()).done;) {
           var submenuToggle = _step.value;
@@ -144,39 +125,43 @@ botiga.navigation = {
           submenuToggle.addEventListener('click', submenuToggleHandler);
           submenuToggle.addEventListener('keydown', function (e) {
             var isTabPressed = e.key === 'Enter' || e.keyCode === 13;
-
             if (!isTabPressed) {
               return;
             }
-
             e.preventDefault();
             var parent = submenuToggle.parentNode.parentNode;
             parent.getElementsByClassName('sub-menu')[0].classList.toggle('toggled');
           });
-        } //Trap focus inside modal
+        }
 
+        //Trap focus inside modal
       } catch (err) {
         _iterator.e(err);
       } finally {
         _iterator.f();
       }
-
       firstFocusableEl.focus();
     });
-
     function submenuToggleHandler(e) {
-      e.preventDefault();
+      if (e.cancelable) {
+        e.preventDefault();
+      }
       var parent = e.target.closest('li');
+      if (parent.querySelector('.sub-menu').classList.contains('toggling')) {
+        return false;
+      }
+      parent.querySelector('.sub-menu').classList.toggle('toggling');
       parent.querySelector('.sub-menu').classList.toggle('toggled');
-    } // Close the offcanvas when a anchor that contains a hash is clicked
+      setTimeout(function () {
+        parent.querySelector('.sub-menu').classList.remove('toggling');
+      }, 300);
+    }
 
-
+    // Close the offcanvas when a anchor that contains a hash is clicked
     var anchors = offCanvas.querySelectorAll('a[href*="#"]');
-
     if (anchors.length) {
       var _iterator2 = _createForOfIteratorHelper(anchors),
-          _step2;
-
+        _step2;
       try {
         for (_iterator2.s(); !(_step2 = _iterator2.n()).done;) {
           var anchor = _step2.value;
@@ -194,34 +179,25 @@ botiga.navigation = {
         _iterator2.f();
       }
     }
-
     var focusableEls = offCanvas.querySelectorAll('a[href]:not([disabled])');
     var firstFocusableEl = focusableEls[0];
     var lastFocusableEl = focusableEls[focusableEls.length - 1];
     var KEYCODE_TAB = 9;
     lastFocusableEl.addEventListener('keydown', function (e) {
       var isTabPressed = e.key === 'Tab' || e.keyCode === KEYCODE_TAB;
-
       if (!isTabPressed) {
         return;
       }
-
-      if (e.shiftKey)
-        /* shift + tab */
-        {} else
-        /* tab */
-        {
+      if (e.shiftKey) /* shift + tab */{} else /* tab */{
           firstFocusableEl.focus();
         }
     });
     closeButton.addEventListener('click', function (e) {
       e.preventDefault();
       var buttonRect = button.getBoundingClientRect();
-
       if (buttonRect.top + buttonRect.height > 0) {
         button.focus();
       }
-
       button.classList.remove('open');
       offCanvas.classList.remove('toggled');
       document.body.classList.remove('mobile-menu-visible');
@@ -232,72 +208,66 @@ botiga.navigation = {
         offCanvas.classList.remove('toggled');
         document.body.classList.remove('mobile-menu-visible');
       }
-    }); // Get all the link elements within the menu.
+    });
 
-    var links = menu.getElementsByTagName('a'); // Get all the link elements with children within the menu.
+    // Get all the link elements within the menu.
+    var links = menu.getElementsByTagName('a');
 
-    var linksWithChildren = menu.querySelectorAll('.menu-item-has-children > a, .page_item_has_children > a'); // Toggle focus each time a menu link is focused or blurred.
+    // Get all the link elements with children within the menu.
+    var linksWithChildren = menu.querySelectorAll('.menu-item-has-children > a, .page_item_has_children > a');
 
+    // Toggle focus each time a menu link is focused or blurred.
     var _iterator3 = _createForOfIteratorHelper(links),
-        _step3;
-
+      _step3;
     try {
       for (_iterator3.s(); !(_step3 = _iterator3.n()).done;) {
         var link = _step3.value;
         link.addEventListener('focus', toggleFocus, true);
         link.addEventListener('blur', toggleFocus, true);
-      } // Toggle focus each time a menu link with children receive a touch event.
+      }
 
+      // Toggle focus each time a menu link with children receive a touch event.
     } catch (err) {
       _iterator3.e(err);
     } finally {
       _iterator3.f();
     }
-
     var _iterator4 = _createForOfIteratorHelper(linksWithChildren),
-        _step4;
-
+      _step4;
     try {
       for (_iterator4.s(); !(_step4 = _iterator4.n()).done;) {
         var _link = _step4.value;
-
         _link.addEventListener('touchstart', toggleFocus, false);
       }
+
       /**
        * Sets or removes .focus class on an element.
        */
-
     } catch (err) {
       _iterator4.e(err);
     } finally {
       _iterator4.f();
     }
-
     function toggleFocus() {
       if (event.type === 'focus' || event.type === 'blur') {
-        var self = this; // Move up through the ancestors of the current link until we hit .nav-menu.
-
-        while (!self.classList.contains('nav-menu')) {
+        var _self2 = this;
+        // Move up through the ancestors of the current link until we hit .nav-menu.
+        while (!_self2.classList.contains('nav-menu')) {
           // On li elements toggle the class .focus.
-          if ('li' === self.tagName.toLowerCase()) {
-            self.classList.toggle('focus');
+          if ('li' === _self2.tagName.toLowerCase()) {
+            _self2.classList.toggle('focus');
           }
-
-          self = self.parentNode;
+          _self2 = _self2.parentNode;
         }
       }
-
       if (event.type === 'touchstart') {
         var menuItem = this.parentNode;
         event.preventDefault();
-
         var _iterator5 = _createForOfIteratorHelper(menuItem.parentNode.children),
-            _step5;
-
+          _step5;
         try {
           for (_iterator5.s(); !(_step5 = _iterator5.n()).done;) {
             var link = _step5.value;
-
             if (menuItem !== link) {
               link.classList.remove('focus');
             }
@@ -307,50 +277,140 @@ botiga.navigation = {
         } finally {
           _iterator5.f();
         }
-
         menuItem.classList.toggle('focus');
       }
-    } // Mobile accordion style navigation
+    }
 
+    // Mobile accordion style navigation
+    this.mobileAccordionNavigation();
 
-    this.mobileAccordionNavigation(); // Menu reverse
+    // Hover with delay effect
+    this.initHoverClass();
 
+    // Menu reverse
     this.checkMenuReverse();
   },
+  /**
+   * Initialize hover class for dropdown items.
+   */
+  initHoverClass: function initHoverClass() {
+    var self = this;
+    if (typeof botiga.settings !== 'undefined' && 'no' === botiga.settings.misc.dropdowns_hover_delay) {
+      return false;
+    }
 
+    // Add hover class to dropdown items. 
+    // Run it only once and after the first user interaction on the page.
+    var initialized = false;
+    var events = [{
+      name: 'scroll',
+      selector: window
+    }, {
+      name: 'mouseenter',
+      selector: document
+    }, {
+      name: 'mouseover',
+      selector: document
+    }, {
+      name: 'touchstart',
+      selector: document
+    }];
+    for (var _i = 0, _events = events; _i < _events.length; _i++) {
+      var _event = _events[_i];
+      _event.selector.addEventListener(_event.name, function () {
+        if (initialized) {
+          return false;
+        }
+        initialized = true;
+        self.addHoverClassToDropdownItems();
+      });
+    }
+  },
+  /**
+   * Add hover class to dropdown items.
+   */
+  addHoverClassToDropdownItems: function addHoverClassToDropdownItems() {
+    var dropdownLis = document.querySelectorAll('.botiga-dropdown-li');
+    var _iterator6 = _createForOfIteratorHelper(dropdownLis),
+      _step6;
+    try {
+      var _loop = function _loop() {
+        var li = _step6.value;
+        var mouseOutTimeout,
+          mouseOverTimeout,
+          delayTime = 300;
+        var parent = li;
+        li.addEventListener('mouseover', function (e) {
+          var self = this;
+          clearTimeout(mouseOutTimeout);
+          mouseOverTimeout = setTimeout(function () {
+            self.classList.add('hovered');
+          }, delayTime);
+        });
+        var subDropdownLis = li.querySelectorAll('.botiga-dropdown-ul > .botiga-dropdown-li');
+        var _iterator7 = _createForOfIteratorHelper(subDropdownLis),
+          _step7;
+        try {
+          for (_iterator7.s(); !(_step7 = _iterator7.n()).done;) {
+            var subLi = _step7.value;
+            subLi.addEventListener('mouseover', function (e) {
+              clearTimeout(mouseOutTimeout);
+              setTimeout(function () {
+                parent.classList.add('hovered');
+              }, delayTime);
+            });
+          }
+        } catch (err) {
+          _iterator7.e(err);
+        } finally {
+          _iterator7.f();
+        }
+        li.addEventListener('mouseout', function (e) {
+          var self = this;
+          clearTimeout(mouseOverTimeout);
+          if (parent.contains(e.relatedTarget)) {
+            return false;
+          }
+          mouseOutTimeout = setTimeout(function () {
+            self.classList.remove('hovered');
+          }, delayTime);
+        });
+      };
+      for (_iterator6.s(); !(_step6 = _iterator6.n()).done;) {
+        _loop();
+      }
+    } catch (err) {
+      _iterator6.e(err);
+    } finally {
+      _iterator6.f();
+    }
+  },
   /*
   * Mobile navigation (accordion style navigation)
   */
   mobileAccordionNavigation: function mobileAccordionNavigation() {
     var navs = document.querySelectorAll('.botiga-dropdown-mobile-accordion');
-
     if (!navs.length) {
       return false;
     }
-
-    var _iterator6 = _createForOfIteratorHelper(navs),
-        _step6;
-
+    var _iterator8 = _createForOfIteratorHelper(navs),
+      _step8;
     try {
-      for (_iterator6.s(); !(_step6 = _iterator6.n()).done;) {
-        var nav = _step6.value;
+      for (_iterator8.s(); !(_step8 = _iterator8.n()).done;) {
+        var nav = _step8.value;
         var nav_item = nav.querySelectorAll('.menu-item-has-children');
-
         if (!nav_item.length) {
           return false;
         }
-
-        var _iterator7 = _createForOfIteratorHelper(nav_item),
-            _step7;
-
+        var _iterator9 = _createForOfIteratorHelper(nav_item),
+          _step9;
         try {
-          for (_iterator7.s(); !(_step7 = _iterator7.n()).done;) {
-            var item = _step7.value;
+          for (_iterator9.s(); !(_step9 = _iterator9.n()).done;) {
+            var item = _step9.value;
             var dropdownToggler = item.querySelectorAll('.dropdown-symbol');
             dropdownToggler[0].addEventListener('click', function (e) {
               e.stopPropagation();
               var parent = this.parentNode;
-
               if (parent.classList.contains('expand')) {
                 parent.classList.remove('expand');
               } else {
@@ -359,34 +419,10 @@ botiga.navigation = {
             });
           }
         } catch (err) {
-          _iterator7.e(err);
+          _iterator9.e(err);
         } finally {
-          _iterator7.f();
+          _iterator9.f();
         }
-      }
-    } catch (err) {
-      _iterator6.e(err);
-    } finally {
-      _iterator6.f();
-    }
-  },
-
-  /* 
-  * Check if sub-menu items are visible. If not, reverse the item position 
-  */
-  checkMenuReverse: function checkMenuReverse() {
-    var items = document.querySelectorAll('.header-login-register, .top-bar-login-register, .botiga-dropdown .menu li');
-
-    var _iterator8 = _createForOfIteratorHelper(items),
-        _step8;
-
-    try {
-      for (_iterator8.s(); !(_step8 = _iterator8.n()).done;) {
-        var element = _step8.value;
-        element.removeEventListener('mouseover', this.menuReverseEventHandler);
-        element.addEventListener('mouseover', this.menuReverseEventHandler);
-        element.removeEventListener('touchstart', this.menuReverseEventHandler);
-        element.addEventListener('touchstart', this.menuReverseEventHandler);
       }
     } catch (err) {
       _iterator8.e(err);
@@ -394,31 +430,57 @@ botiga.navigation = {
       _iterator8.f();
     }
   },
+  /* 
+  * Check if sub-menu items are visible. If not, reverse the item position 
+  */
+  checkMenuReverse: function checkMenuReverse() {
+    var items = document.querySelectorAll('.header-login-register, .top-bar-login-register, .botiga-dropdown .menu li');
+    var _iterator0 = _createForOfIteratorHelper(items),
+      _step0;
+    try {
+      for (_iterator0.s(); !(_step0 = _iterator0.n()).done;) {
+        var element = _step0.value;
+        element.removeEventListener('mouseover', this.menuReverseEventHandler);
+        element.addEventListener('mouseover', this.menuReverseEventHandler, {
+          passive: true
+        });
+        element.removeEventListener('touchstart', this.menuReverseEventHandler);
+        element.addEventListener('touchstart', this.menuReverseEventHandler, {
+          passive: true
+        });
+      }
+    } catch (err) {
+      _iterator0.e(err);
+    } finally {
+      _iterator0.f();
+    }
+  },
   menuReverseEventHandler: function menuReverseEventHandler() {
+    var is_rtl = 'rtl' === document.querySelector('html').getAttribute('dir');
     event.stopPropagation();
     var submenu = event.currentTarget.querySelector('.header-login-register>nav, .top-bar-login-register>nav, .sub-menu');
-
     if (submenu === null) {
-      return false;
-    } // Reverse horizontally
-
-
-    submenu.classList.remove('sub-menu-reverse');
-
-    if (botiga.helpers.isInHorizontalViewport(submenu) == false && !submenu.closest('.menu-item').classList.contains('botiga-mega-menu')) {
-      submenu.classList.add('sub-menu-reverse');
-    } else {
-      submenu.classList.remove('sub-menu-reverse');
-    } // Reverse vertically
-    // Do not reverse vertically if the menu is in the header
-
-
-    if (submenu.closest('.site-header') || submenu.closest('.bottom-header-row') || submenu.closest('.bhfb-header')) {
       return false;
     }
 
-    submenu.classList.remove('sub-menu-reverse-vertically');
+    // Reverse horizontally
+    submenu.classList.remove('sub-menu-reverse');
+    if (is_rtl) {
+      submenu.classList.add('sub-menu-reverse');
+    } else {
+      if (botiga.helpers.isInHorizontalViewport(submenu) == false && !submenu.closest('.menu-item').classList.contains('botiga-mega-menu')) {
+        submenu.classList.add('sub-menu-reverse');
+      } else {
+        submenu.classList.remove('sub-menu-reverse');
+      }
+    }
 
+    // Reverse vertically
+    // Do not reverse vertically if the menu is in the header
+    if (submenu.closest('.site-header') || submenu.closest('.bottom-header-row') || submenu.closest('.bhfb-header')) {
+      return false;
+    }
+    submenu.classList.remove('sub-menu-reverse-vertically');
     if (botiga.helpers.isInVerticalViewport(submenu) == false && !submenu.closest('.menu-item').classList.contains('botiga-mega-menu')) {
       submenu.classList.add('sub-menu-reverse-vertically');
     } else {
@@ -426,48 +488,100 @@ botiga.navigation = {
     }
   }
 };
+
+// Auto select single available variation
+botiga.autoSelectVariations = {
+  init: function init() {
+    var _botiga$settings;
+    if (!((_botiga$settings = botiga.settings) !== null && _botiga$settings !== void 0 && (_botiga$settings = _botiga$settings.misc) !== null && _botiga$settings !== void 0 && _botiga$settings.auto_select_variations)) {
+      return;
+    }
+    // Use event delegation on document to catch dynamically loaded forms
+    document.addEventListener('wc_variation_form', function (e) {
+      var form = e.target;
+      if (!form || !form.matches('.variations_form')) return;
+
+      // Get variation data from the form's dataset
+      var variationData = form.dataset.product_variations ? JSON.parse(form.dataset.product_variations) : [];
+
+      // Filter for in-stock and purchasable variations
+      var availableVariations = variationData.filter(function (variation) {
+        return variation.is_in_stock && variation.is_purchasable;
+      });
+
+      // Proceed only if exactly one variation is available
+      if (availableVariations.length !== 1) return;
+      var singleVariation = availableVariations[0];
+      var attributes = singleVariation.attributes;
+
+      // Loop through each attribute and set the corresponding <select>
+      Object.keys(attributes).forEach(function (attributeName) {
+        var attributeValue = attributes[attributeName];
+        var select = form.querySelector("select[name=\"".concat(attributeName, "\"]"));
+        if (select) {
+          select.value = attributeValue;
+        }
+      });
+
+      // Trigger change on the first select to update WooCommerce UI
+      var firstSelect = form.querySelector('select');
+      if (firstSelect) {
+        firstSelect.dispatchEvent(new Event('change', {
+          bubbles: true
+        }));
+      }
+    }, true); // Use capture phase to ensure we catch the event early
+
+    // Also handle forms that are already on the page on load
+    document.querySelectorAll('.variations_form').forEach(function (form) {
+      if (form.dataset.product_variations) {
+        var _event2 = new CustomEvent('wc_variation_form', {
+          bubbles: true,
+          cancelable: true
+        });
+        form.dispatchEvent(_event2);
+      }
+    });
+  }
+};
+
 /**
  * Desktop off canvas toggle navigation
  */
-
 botiga.desktopOffCanvasToggleNav = {
   init: function init() {
     var siteNavigation = document.getElementById('site-navigation'),
-        offCanvas = document.getElementsByClassName('botiga-desktop-offcanvas-menu')[0]; // Return early if the navigation don't exist.
+      offCanvas = document.getElementsByClassName('botiga-desktop-offcanvas-menu')[0];
 
+    // Return early if the navigation don't exist.
     if (!siteNavigation || typeof offCanvas === 'undefined') {
       return;
-    } //Toggle submenus
+    }
 
-
+    //Toggle submenus
     var submenuToggles = offCanvas.querySelectorAll('.dropdown-symbol, .menu-item-has-children > a[href="#"]');
-
-    var _iterator9 = _createForOfIteratorHelper(submenuToggles),
-        _step9;
-
+    var _iterator1 = _createForOfIteratorHelper(submenuToggles),
+      _step1;
     try {
-      for (_iterator9.s(); !(_step9 = _iterator9.n()).done;) {
-        var submenuToggle = _step9.value;
+      for (_iterator1.s(); !(_step1 = _iterator1.n()).done;) {
+        var submenuToggle = _step1.value;
         submenuToggle.addEventListener('touchstart', submenuToggleHandler);
         submenuToggle.addEventListener('click', submenuToggleHandler);
         submenuToggle.addEventListener('keydown', function (e) {
           var isTabPressed = e.key === 'Enter' || e.keyCode === 13;
-
           if (!isTabPressed) {
             return;
           }
-
           e.preventDefault();
           var parent = submenuToggle.parentNode.parentNode;
           parent.getElementsByClassName('sub-menu')[0].classList.toggle('toggled');
         });
       }
     } catch (err) {
-      _iterator9.e(err);
+      _iterator1.e(err);
     } finally {
-      _iterator9.f();
+      _iterator1.f();
     }
-
     function submenuToggleHandler(e) {
       e.preventDefault();
       var parent = e.target.closest('li');
@@ -475,24 +589,21 @@ botiga.desktopOffCanvasToggleNav = {
     }
   }
 };
+
 /**
  * Desktop offcanvas menu navigation
  */
-
 botiga.desktopOffcanvasNav = {
   init: function init() {
     var buttons = document.querySelectorAll('.desktop-menu-toggle'),
-        closeButton = document.getElementsByClassName('desktop-menu-close')[0],
-        offcanvas = document.getElementsByClassName('botiga-desktop-offcanvas')[0];
-
+      closeButton = document.getElementsByClassName('desktop-menu-close')[0],
+      offcanvas = document.getElementsByClassName('botiga-desktop-offcanvas')[0];
     if (!buttons.length) {
       return false;
     }
-
     for (var i = 0; i < buttons.length; i++) {
       buttons[i].addEventListener('click', function (e) {
         e.preventDefault();
-
         if (offcanvas.classList.contains('botiga-desktop-offcanvas-show')) {
           offcanvas.classList.remove('botiga-desktop-offcanvas-show');
         } else {
@@ -500,12 +611,12 @@ botiga.desktopOffcanvasNav = {
         }
       });
     }
-
     closeButton.addEventListener('click', function (e) {
       e.preventDefault();
       offcanvas.classList.remove('botiga-desktop-offcanvas-show');
-    }); // Close mega menu when clicking outside
+    });
 
+    // Close mega menu when clicking outside
     document.addEventListener('click', function (e) {
       if (e.target.closest('.botiga-desktop-offcanvas-menu') === null && offcanvas.querySelector('.botiga-mega-menu .sub-menu.toggled') !== null) {
         offcanvas.querySelector('.botiga-mega-menu .sub-menu.toggled').classList.remove('toggled');
@@ -513,40 +624,36 @@ botiga.desktopOffcanvasNav = {
     });
   }
 };
+
 /**
  * Header search
  */
-
 botiga.headerSearch = {
   init: function init() {
     var self = this,
-        button = document.querySelectorAll('.header-search'),
-        form = window.matchMedia('(max-width: 1024px)').matches ? document.querySelector('#masthead-mobile .header-search-form') : document.querySelector('#masthead .header-search-form'),
-        overlay = document.getElementsByClassName('search-overlay')[0],
-        searchBtn = form !== null ? form.getElementsByClassName('search-submit')[0] : undefined;
-
+      button = document.querySelectorAll('.header-search'),
+      form = window.matchMedia('(max-width: 1024px)').matches ? document.querySelector('#masthead-mobile .header-search-form') : document.querySelector('#masthead .header-search-form'),
+      overlay = document.getElementsByClassName('search-overlay')[0],
+      searchBtn = form !== null ? form.getElementsByClassName('search-submit')[0] : undefined;
     if (button.length === 0) {
       return;
     }
-
     if (document.body.classList.contains('has-bhfb-builder')) {
       form = document.querySelector('.header-search-form');
     }
-
     if (typeof overlay !== 'undefined') {
       var _iterator10 = _createForOfIteratorHelper(button),
-          _step10;
-
+        _step10;
       try {
         for (_iterator10.s(); !(_step10 = _iterator10.n()).done;) {
           var buttonEl = _step10.value;
           buttonEl.addEventListener('click', function (e) {
-            e.preventDefault(); // Hide other search icons 
+            e.preventDefault();
 
+            // Hide other search icons 
             if (button.length > 1) {
               var _iterator11 = _createForOfIteratorHelper(button),
-                  _step11;
-
+                _step11;
               try {
                 for (_iterator11.s(); !(_step11 = _iterator11.n()).done;) {
                   var btn = _step11.value;
@@ -558,7 +665,6 @@ botiga.headerSearch = {
                 _iterator11.f();
               }
             }
-
             form.classList.toggle('active');
             overlay.classList.toggle('active');
             document.body.classList.toggle('header-search-form-active');
@@ -567,21 +673,17 @@ botiga.headerSearch = {
             e.target.closest('.header-search').classList.add('active');
             e.target.closest('.header-search').classList.remove('hide');
             var searchInput = '';
-
             if (window.matchMedia('screen and (min-width: 1024px)').matches) {
               searchInput = document.querySelectorAll('.bhfb-desktop .header-search-form .search-field')[0];
             } else {
               searchInput = document.querySelectorAll('.bhfb-mobile .header-search-form .search-field')[0];
             }
-
             if (e.target.closest('.header-search').parentNode.classList.contains('header-search-form-hide-input-on-mobile')) {
               searchInput = document.querySelectorAll('.bhfb-mobile .header-search-form .search-field')[1];
             }
-
             if (typeof searchInput !== 'undefined') {
               searchInput.focus();
             }
-
             if (e.target.closest('.botiga-offcanvas-menu') !== null) {
               e.target.closest('.botiga-offcanvas-menu').classList.remove('toggled');
             }
@@ -592,53 +694,48 @@ botiga.headerSearch = {
       } finally {
         _iterator10.f();
       }
-
       overlay.addEventListener('click', function () {
         form.classList.remove('active');
         overlay.classList.remove('active');
-        document.body.classList.remove('header-search-form-active'); // Back buttons to default state
+        document.body.classList.remove('header-search-form-active');
 
+        // Back buttons to default state
         self.backButtonsToDefaultState(button);
       });
     }
-
     if (typeof searchBtn !== 'undefined') {
       searchBtn.addEventListener('keydown', function (e) {
         var isTabPressed = e.key === 'Tab' || e.keyCode === KEYCODE_TAB;
-
         if (!isTabPressed) {
           return;
         }
-
         form.classList.remove('active');
         overlay.classList.remove('active');
-        document.body.classList.remove('header-search-form-active'); // Back buttons to default state
+        document.body.classList.remove('header-search-form-active');
 
+        // Back buttons to default state
         self.backButtonsToDefaultState(button);
         button.focus();
       });
     }
-
     var desktop_offcanvas = document.getElementsByClassName('header-desktop-offcanvas-layout2')[0] !== null ? document.getElementsByClassName('botiga-desktop-offcanvas')[0] : false;
-
     if (desktop_offcanvas) {
       desktop_offcanvas.addEventListener('click', function (e) {
         if (e.target.closest('.header-search') === null) {
           form.classList.remove('active');
           overlay.classList.remove('active');
-          document.body.classList.remove('header-search-form-active'); // Back buttons to default state
+          document.body.classList.remove('header-search-form-active');
 
+          // Back buttons to default state
           self.backButtonsToDefaultState(button);
         }
       });
     }
-
     return this;
   },
   backButtonsToDefaultState: function backButtonsToDefaultState(button) {
     var _iterator12 = _createForOfIteratorHelper(button),
-        _step12;
-
+      _step12;
     try {
       for (_iterator12.s(); !(_step12 = _iterator12.n()).done;) {
         var btn = _step12.value;
@@ -653,241 +750,336 @@ botiga.headerSearch = {
     }
   }
 };
+
 /**
  * Sticky header
  */
-
 botiga.stickyHeader = {
   init: function init() {
-    var _this = this,
-        sticky = document.getElementsByClassName('sticky-header')[0],
-        bhfb_sticky = document.getElementsByClassName('bhfb-sticky-header')[0],
-        body = document.getElementsByTagName('body')[0];
+    var _this = this;
+    var body = document.body;
+    var is_element_visible = function is_element_visible(el) {
+      if (!el) {
+        return false;
+      }
 
-    if ('undefined' === typeof sticky && 'undefined' === typeof bhfb_sticky) {
+      // Works for display:none and most responsive hide/show patterns.
+      return !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+    };
+
+    // Support multiple sticky instances:
+    // - Legacy sticky header: .sticky-header
+    // - BHFB headers: header.bhfb (desktop + mobile) when sticky is enabled.
+    var sticky_headers = Array.from(document.querySelectorAll('.sticky-header, header.bhfb.has-sticky-header'));
+    if (!sticky_headers.length) {
       return;
     }
-
-    var sticky_selector = 'undefined' !== typeof sticky ? '.sticky-header' : '.bhfb-sticky-header';
-
-    if ('undefined' === typeof sticky) {
-      sticky = bhfb_sticky;
-    }
-
     this.stickyChangeLogo();
-    var topOffset = window.pageYOffset || document.documentElement.scrollTop;
+    var get_header_offset_y = function get_header_offset_y(sticky_el) {
+      var offset_y = sticky_el.getBoundingClientRect().y;
+      if (body.classList.contains('admin-bar')) {
+        offset_y = offset_y - 32;
+      }
+      if (body.classList.contains('botiga-site-layout-padded')) {
+        offset_y = offset_y - parseInt(getComputedStyle(body).getPropertyValue('--botiga_padded_spacing'), 10);
+      }
+      return offset_y;
+    };
+    var has_scrolltop_effect = sticky_headers.some(function (sticky_el) {
+      return sticky_el.classList.contains('sticky-scrolltop');
+    });
 
-    if (topOffset > 10) {
-      sticky.classList.add('is-sticky');
+    // Initial state (page loaded already scrolled).
+    var top_offset = window.pageYOffset || document.documentElement.scrollTop;
+    if (top_offset > 10) {
+      sticky_headers.forEach(function (sticky_el) {
+        sticky_el.classList.add('is-sticky');
+      });
       body.classList.add('sticky-header-active');
+
+      // Apply BHFB adjustments for all BHFB headers.
+      sticky_headers.forEach(function (sticky_el) {
+        if (sticky_el.matches('header.bhfb')) {
+          _this.isHBStickyActive('', sticky_el);
+        }
+      });
       window.dispatchEvent(new Event('botiga.sticky.header.activated'));
     }
-
-    var header_offset_y = document.querySelector(sticky_selector).getBoundingClientRect().y;
-
-    if (document.body.classList.contains('admin-bar')) {
-      header_offset_y = header_offset_y - 32;
-    }
-
-    if (document.body.classList.contains('botiga-site-layout-padded')) {
-      header_offset_y = header_offset_y - parseInt(getComputedStyle(document.body).getPropertyValue('--botiga_padded_spacing'));
-    }
-
-    if (sticky.classList.contains('sticky-scrolltop') || document.querySelector('.bhfb.sticky-scrolltop') !== null) {
-      var lastScrollTop = 0;
+    if (has_scrolltop_effect) {
+      var last_scroll_top = 0;
       window.addEventListener('scroll', function () {
-        var scroll = window.pageYOffset || document.documentElement.scrollTop,
-            is_sticky = scroll > lastScrollTop || scroll < 10;
+        var scroll = window.pageYOffset || document.documentElement.scrollTop;
+        var is_sticky = scroll > last_scroll_top || scroll < 10;
 
-        if (document.querySelector('.bhfb.sticky-scrolltop') !== null) {
-          var bhfb_header_height = document.querySelector('.bhfb.sticky-scrolltop').getBoundingClientRect().height;
+        // Keep old behavior: if any BHFB scrolltop header exists, use its height gate.
+        var bhfb_scrolltop = jQuery('header.bhfb.sticky-scrolltop:visible')[0];
+        if (bhfb_scrolltop) {
+          var bhfb_header_height = bhfb_scrolltop.getBoundingClientRect().height;
           is_sticky = scroll < bhfb_header_height;
         }
-
         if (is_sticky) {
-          sticky.classList.remove('is-sticky');
+          sticky_headers.forEach(function (sticky_el) {
+            sticky_el.classList.remove('is-sticky');
+          });
           body.classList.remove('sticky-header-active');
-
-          _this.isHBStickyDeactivated('scrolltop');
-
           body.classList.add('on-header-area');
+          sticky_headers.forEach(function (sticky_el) {
+            if (sticky_el.matches('header.bhfb')) {
+              _this.isHBStickyDeactivated('scrolltop', sticky_el);
+            }
+          });
           window.dispatchEvent(new Event('botiga.sticky.header.deactivated'));
         } else {
-          sticky.classList.add('is-sticky');
+          sticky_headers.forEach(function (sticky_el) {
+            sticky_el.classList.add('is-sticky');
+          });
           body.classList.add('sticky-header-active');
-
-          _this.isHBStickyActive('scrolltop');
-
           body.classList.remove('on-header-area');
+          sticky_headers.forEach(function (sticky_el) {
+            if (sticky_el.matches('header.bhfb')) {
+              _this.isHBStickyActive('scrolltop', sticky_el);
+            }
+          });
           window.dispatchEvent(new Event('botiga.sticky.header.activated'));
         }
-
-        lastScrollTop = scroll <= 0 ? 0 : scroll;
+        last_scroll_top = scroll <= 0 ? 0 : scroll;
       }, false);
     } else {
+      // Cache offsets per sticky element.
+      var offsets = new Map();
+      var refresh_offsets = function refresh_offsets() {
+        sticky_headers.forEach(function (sticky_el) {
+          offsets.set(sticky_el, get_header_offset_y(sticky_el));
+        });
+      };
+
+      // Initial fill.
+      refresh_offsets();
+
+      // On resize/orientation change: refresh offsets + clear stale shadow on hidden headers.
+      window.addEventListener('resize', function () {
+        refresh_offsets();
+
+        // Remove shadow from any hidden header (prevents "stuck" shadow when breakpoint switches).
+        sticky_headers.forEach(function (sticky_el) {
+          if (!is_element_visible(sticky_el)) {
+            sticky_el.classList.remove('sticky-shadow', 'is-sticky');
+          }
+        });
+
+        // Re-run the scroll logic immediately so the visible header is in the right state.
+        window.dispatchEvent(new Event('scroll'));
+      });
       window.addEventListener('scroll', function () {
-        var vertDist = window.scrollY;
-
-        if (vertDist > header_offset_y) {
-          sticky.classList.add('sticky-shadow');
+        var vert_dist = window.scrollY;
+        var any_active = false;
+        sticky_headers.forEach(function (sticky_el) {
+          // IMPORTANT: only the visible header should participate.
+          if (!is_element_visible(sticky_el)) {
+            sticky_el.classList.remove('sticky-shadow');
+            return;
+          }
+          var header_offset_y = offsets.get(sticky_el) || 0;
+          if (vert_dist > header_offset_y) {
+            sticky_el.classList.add('sticky-shadow');
+            any_active = true;
+          } else {
+            sticky_el.classList.remove('sticky-shadow');
+          }
+        });
+        var scroll = window.pageYOffset || document.documentElement.scrollTop;
+        if (any_active && scroll > 0) {
           body.classList.add('sticky-header-active');
-
-          _this.isHBStickyActive();
-
+          sticky_headers.forEach(function (sticky_el) {
+            if (sticky_el.matches('header.bhfb') && is_element_visible(sticky_el)) {
+              _this.isHBStickyActive('', sticky_el);
+            }
+          });
           window.dispatchEvent(new Event('botiga.sticky.header.activated'));
         } else {
-          sticky.classList.remove('sticky-shadow');
           body.classList.remove('sticky-header-active');
-
-          _this.isHBStickyDeactivated();
-
+          sticky_headers.forEach(function (sticky_el) {
+            if (sticky_el.matches('header.bhfb') && is_element_visible(sticky_el)) {
+              _this.isHBStickyDeactivated('', sticky_el);
+            }
+          });
           window.dispatchEvent(new Event('botiga.sticky.header.deactivated'));
         }
       }, false);
     }
   },
-  isHBStickyActive: function isHBStickyActive(effect) {
-    var bhfb = document.querySelector('header.bhfb'),
-        has_admin_bar = document.body.classList.contains('admin-bar'),
-        above_header_row = document.querySelector('.bhfb-above_header_row'),
-        main_header_row = document.querySelector('.bhfb-main_header_row'),
-        below_header_row = document.querySelector('.bhfb-below_header_row');
-
-    if (bhfb === null) {
+  isHBStickyActive: function isHBStickyActive(effect, bhfb) {
+    var header_el = bhfb || document.querySelector('header.bhfb');
+    if (header_el === null) {
       return false;
     }
+    var has_admin_bar = document.body.classList.contains('admin-bar');
+    var above_header_row = header_el.querySelector('.bhfb-above_header_row');
+    var main_header_row = header_el.querySelector('.bhfb-main_header_row');
+    var below_header_row = header_el.querySelector('.bhfb-below_header_row');
 
-    var topVal = 0,
-        convertToPositive = false;
+    // If rows are missing, bail (prevents errors for partial markup).
+    if (!above_header_row || !main_header_row || !below_header_row) {
+      return false;
+    }
+    var topVal = 0;
+    var convertToPositive = false;
 
-    if (bhfb.classList.contains('sticky-row-main-header-row')) {
+    // Remove any existing sticky visibility classes.
+    above_header_row.classList.remove('bhfb-sticky-hidden');
+    main_header_row.classList.remove('bhfb-sticky-hidden');
+    below_header_row.classList.remove('bhfb-sticky-hidden');
+    if (header_el.classList.contains('sticky-row-main-header-row')) {
+      // Hide bottom row when main row is sticky.
+      if (!below_header_row.classList.contains('bt-d-none')) {
+        below_header_row.classList.add('bhfb-sticky-hidden');
+      }
       if (!above_header_row.classList.contains('bt-d-none')) {
         topVal = above_header_row.clientHeight;
-
         if (document.body.classList.contains('botiga-site-layout-padded')) {
           convertToPositive = true;
         }
       } else {
         convertToPositive = true;
-      } // Admin Bar
+      }
 
-
+      // Admin Bar.
       if (has_admin_bar) {
-        topVal = topVal - 32;
+        if (window.matchMedia('screen and (min-width: 601px)').matches) {
+          topVal = topVal - 32;
+        }
       } else {
         if (!above_header_row.classList.contains('bt-d-none') && document.body.classList.contains('botiga-site-layout-padded')) {
           convertToPositive = false;
         }
-      } // Padded Layout
-
-
-      if (document.body.classList.contains('botiga-site-layout-padded')) {
-        topVal = topVal - parseFloat(getComputedStyle(document.body).getPropertyValue('--botiga_padded_spacing'));
-      } // Conert to negative value
-
-
-      topVal = convertToPositive ? +Math.abs(topVal) : -Math.abs(topVal);
-      bhfb.style.top = "".concat(topVal, "px");
-    }
-
-    if (bhfb.classList.contains('sticky-row-below-header-row')) {
-      if (!below_header_row.classList.contains('bt-d-none')) {
-        if (has_admin_bar) {
-          topVal = bhfb.clientHeight - below_header_row.clientHeight - 32 - parseFloat(getComputedStyle(below_header_row).borderBottomWidth);
-        } else {
-          topVal = bhfb.clientHeight - below_header_row.clientHeight - parseFloat(getComputedStyle(below_header_row).borderBottomWidth);
-        }
       }
 
-      if (above_header_row.classList.contains('bt-d-none') && main_header_row.classList.contains('bt-d-none')) {
-        convertToPositive = true;
-      } // Padded Layout
-
-
+      // Padded Layout.
       if (document.body.classList.contains('botiga-site-layout-padded')) {
         topVal = topVal - parseFloat(getComputedStyle(document.body).getPropertyValue('--botiga_padded_spacing'));
-      } // Conert to negative value
+      }
 
-
+      // Convert to negative value.
       topVal = convertToPositive ? +Math.abs(topVal) : -Math.abs(topVal);
-      bhfb.style.top = "".concat(topVal, "px");
+      header_el.style.transform = "translateY(".concat(topVal, "px)");
     }
+    if (header_el.classList.contains('sticky-row-below-header-row')) {
+      if (!below_header_row.classList.contains('bt-d-none')) {
+        var border_bottom = parseFloat(getComputedStyle(below_header_row).borderBottomWidth);
+        if (has_admin_bar) {
+          topVal = header_el.clientHeight - below_header_row.clientHeight - 32 - border_bottom;
+        } else {
+          topVal = header_el.clientHeight - below_header_row.clientHeight - border_bottom;
+        }
+      }
+      if (above_header_row.classList.contains('bt-d-none') && main_header_row.classList.contains('bt-d-none')) {
+        convertToPositive = true;
+      }
 
+      // Padded Layout.
+      if (document.body.classList.contains('botiga-site-layout-padded')) {
+        topVal = topVal - parseFloat(getComputedStyle(document.body).getPropertyValue('--botiga_padded_spacing'));
+      }
+
+      // Convert to negative value.
+      topVal = convertToPositive ? +Math.abs(topVal) : -Math.abs(topVal);
+      header_el.style.transform = "translateY(".concat(topVal, "px)");
+    }
     if (effect === 'scrolltop' && document.body.classList.contains('on-header-area')) {
-      bhfb.classList.add('bhfb-no-transition');
+      header_el.classList.add('bhfb-no-transition');
       setTimeout(function () {
-        bhfb.classList.remove('bhfb-no-transition');
+        header_el.classList.remove('bhfb-no-transition');
       }, 500);
     }
   },
-  isHBStickyDeactivated: function isHBStickyDeactivated(effect) {
-    var bhfb = document.querySelector('header.bhfb');
-
-    if (bhfb === null) {
+  isHBStickyDeactivated: function isHBStickyDeactivated(effect, bhfb) {
+    var header_el = bhfb || document.querySelector('header.bhfb');
+    if (header_el === null) {
       return false;
     }
-
-    if (bhfb.classList.contains('sticky-row-main-header-row')) {
-      bhfb.style.top = '0px';
+    if (header_el.classList.contains('sticky-row-main-header-row')) {
+      header_el.style.transform = 'translateY(0px)';
     }
-
-    if (bhfb.classList.contains('sticky-row-below-header-row')) {
-      if (!document.querySelector('.bhfb-below_header_row').classList.contains('bt-d-none')) {
-        bhfb.style.top = '0px';
+    if (header_el.classList.contains('sticky-row-below-header-row')) {
+      var below_header_row = header_el.querySelector('.bhfb-below_header_row');
+      if (below_header_row && !below_header_row.classList.contains('bt-d-none')) {
+        header_el.style.transform = 'translateY(0px)';
       }
     }
   },
   stickyChangeLogo: function stickyChangeLogo() {
     var sticky_flag = false;
-
     if (window.matchMedia('screen and (min-width: 1024px)').matches) {
       if (typeof botiga_sticky_header_logo !== 'undefined') {
-        var logo = document.body.classList.contains('has-bhfb-builder') ? document.querySelector('.bhfb-sticky-header .site-branding img') : document.querySelector('.sticky-header .site-branding img');
-
-        if (logo === null) {
+        // Support multiple possible logos (desktop BHFB + legacy sticky header).
+        var logos = Array.from(document.querySelectorAll('.bhfb-sticky-header .site-branding img, .sticky-header .site-branding img')).filter(function (el) {
+          return el !== null;
+        });
+        if (!logos.length) {
           return false;
         }
 
-        var initialSrc = logo.getAttribute('src'),
-            initialHeight = logo.clientHeight;
+        // Store initial values per logo.
+        var initial = new Map();
+        logos.forEach(function (logo) {
+          initial.set(logo, {
+            src: logo.getAttribute('src'),
+            srcset: logo.getAttribute('srcset'),
+            sizes: logo.getAttribute('sizes'),
+            height: logo.clientHeight
+          });
+        });
         window.addEventListener('botiga.sticky.header.activated', function () {
           if (sticky_flag) {
             return false;
           }
-
-          logo.setAttribute('src', botiga_sticky_header_logo[0]);
-          logo.setAttribute('style', 'max-height: ' + initialHeight + 'px;');
+          logos.forEach(function (logo) {
+            var init = initial.get(logo);
+            logo.setAttribute('src', botiga_sticky_header_logo[0]);
+            logo.setAttribute('style', 'max-height: ' + init.height + 'px;');
+            if (typeof botiga_sticky_header_logo.srcset !== 'undefined') {
+              logo.setAttribute('srcset', botiga_sticky_header_logo.srcset);
+            }
+            if (typeof botiga_sticky_header_logo.sizes !== 'undefined') {
+              logo.setAttribute('sizes', botiga_sticky_header_logo.sizes);
+            }
+          });
           sticky_flag = true;
         });
         window.addEventListener('botiga.sticky.header.deactivated', function () {
           if (!sticky_flag) {
             return false;
           }
-
-          logo.setAttribute('src', initialSrc);
+          logos.forEach(function (logo) {
+            var init = initial.get(logo);
+            logo.setAttribute('src', init.src);
+            if (init.srcset !== null) {
+              logo.setAttribute('srcset', init.srcset);
+            }
+            if (init.sizes !== null) {
+              logo.setAttribute('sizes', init.sizes);
+            }
+          });
           sticky_flag = false;
         });
       }
     }
   }
 };
+
 /**
  * Botiga scroll direction
  */
-
 botiga.scrollDirection = {
   init: function init() {
     var elements = document.querySelectorAll('.botiga-single-sticky-add-to-cart-wrapper.hide-when-scroll'),
-        body = document.getElementsByTagName('body')[0];
-
+      body = document.getElementsByTagName('body')[0];
     if ('null' === typeof elements) {
       return;
     }
-
     var lastScrollTop = 0;
     window.addEventListener('scroll', function () {
       var scroll = window.pageYOffset || document.documentElement.scrollTop;
-
       if (scroll > lastScrollTop) {
         body.classList.remove('botiga-scrolling-up');
         body.classList.add('botiga-scrolling-down');
@@ -895,38 +1087,35 @@ botiga.scrollDirection = {
         body.classList.remove('botiga-scrolling-down');
         body.classList.add('botiga-scrolling-up');
       }
-
       lastScrollTop = scroll <= 0 ? 0 : scroll;
     }, false);
   }
 };
+
 /**
  * Botiga custom add to cart button
  * 
  */
-
 botiga.customAddToCartButton = {
   init: function init() {
     var button = document.querySelectorAll('.botiga-custom-addtocart');
-
     if (!button.length) {
       return false;
     }
-
     for (var i = 0; i < button.length; i++) {
       button[i].addEventListener('click', function (e) {
         e.preventDefault();
         var button = this,
-            productId = this.getAttribute('data-product-id'),
-            initial_text = this.innerHTML,
-            loading_text = this.getAttribute('data-loading-text'),
-            added_text = this.getAttribute('data-added-text'),
-            nonce = this.getAttribute('data-nonce');
+          productId = this.getAttribute('data-product-id'),
+          context = this.getAttribute('data-context'),
+          initial_text = this.innerHTML,
+          loading_text = this.getAttribute('data-loading-text'),
+          added_text = this.getAttribute('data-added-text'),
+          nonce = this.getAttribute('data-nonce');
         var ajax = new XMLHttpRequest();
         ajax.open('POST', botiga.ajaxurl, true);
         ajax.setRequestHeader("Content-type", "application/x-www-form-urlencoded");
         button.innerHTML = loading_text;
-
         ajax.onload = function () {
           if (this.status >= 200 && this.status < 400) {
             button.innerHTML = added_text;
@@ -938,16 +1127,15 @@ botiga.customAddToCartButton = {
             document.body.dispatchEvent(new Event('botiga.custom_added_to_cart'));
           }
         };
-
-        ajax.send('action=botiga_custom_addtocart&product_id=' + productId + '&nonce=' + nonce);
+        ajax.send('action=botiga_custom_addtocart&product_id=' + productId + '&context=' + context + '&nonce=' + nonce);
       });
     }
   }
 };
+
 /**
  * Back to top button
  */
-
 botiga.backToTop = {
   init: function init() {
     this.backToTop();
@@ -958,16 +1146,13 @@ botiga.backToTop = {
   },
   backToTop: function backToTop() {
     var button = document.getElementsByClassName('back-to-top')[0];
-
     if ('undefined' !== typeof button) {
       var scrolled = window.pageYOffset;
-
       if (scrolled > 300) {
         button.classList.add('display');
       } else {
         button.classList.remove('display');
       }
-
       button.removeEventListener('click', this.scrollToTop);
       button.addEventListener('click', this.scrollToTop);
     }
@@ -983,14 +1168,11 @@ botiga.backToTop = {
   // Fixes: https://wordpress.org/support/topic/double-tap-issue-on-mobile/
   safariDoubleClickFix: function safariDoubleClickFix() {
     var links = document.querySelectorAll('.product-gallery-summary .botiga-single-addtocart-wrapper .button, .single-product .content-wrapper a, .single-product .footer-widgets a, .single-product .site-footer a');
-
     if (!links.length) {
       return false;
     }
-
     var _iterator13 = _createForOfIteratorHelper(links),
-        _step13;
-
+      _step13;
     try {
       for (_iterator13.s(); !(_step13 = _iterator13.n()).done;) {
         var link = _step13.value;
@@ -1003,38 +1185,39 @@ botiga.backToTop = {
     }
   }
 };
+
 /**
  * Quantity button
  */
-
 botiga.qtyButton = {
   init: function init(type) {
     this.events(type);
     this.wooEvents();
   },
+  isInsideCarousel: function isInsideCarousel(el) {
+    return el.closest('.botiga-carousel') !== null && el.closest('.botiga-carousel').classList.contains('botiga-carousel-not-initialized') === false && el.closest('.botiga-carousel').getAttribute('data-initialized') !== 'true';
+  },
   events: function events(type) {
     var self = this;
     var qty = document.querySelectorAll('.botiga-quantity-minus');
-
     if (qty.length < 1) {
       return false;
     }
-
     for (var i = 0; i < qty.length; i++) {
       var wrapper = qty[i].closest('.quantity');
-
-      if (wrapper === null || wrapper.dataset.qtyInitialized) {
+      if (wrapper === null || wrapper.dataset.qtyInitialized || self.isInsideCarousel(qty[i])) {
         continue;
       }
-
       if (wrapper.classList.contains('hidden')) {
         return false;
       }
-
       var qtyInput = wrapper.querySelector('.qty'),
-          plus = wrapper.querySelector('.botiga-quantity-plus'),
-          minus = wrapper.querySelector('.botiga-quantity-minus'),
-          input = wrapper.querySelector('.input-text');
+        plus = wrapper.querySelector('.botiga-quantity-plus'),
+        minus = wrapper.querySelector('.botiga-quantity-minus'),
+        input = wrapper.querySelector('.input-text');
+      if (qtyInput === null || plus === null || minus === null || input === null) {
+        continue;
+      }
       plus.classList.add('show');
       minus.classList.add('show');
       qtyInput.addEventListener('change', function (e) {
@@ -1046,11 +1229,11 @@ botiga.qtyButton = {
       plus.addEventListener('click', function (e) {
         e.preventDefault();
         var input = this.parentNode.querySelector('.qty'),
-            qtyMax = Number(input.getAttribute('max')) || 99999,
-            qtyMin = Number(input.getAttribute('min')),
-            qtyStep = Number(input.getAttribute('step')),
-            qtyValue = Number(input.value),
-            changeEvent = document.createEvent('HTMLEvents');
+          qtyMax = Number(input.getAttribute('max')) || 99999,
+          qtyMin = Number(input.getAttribute('min')),
+          qtyStep = Number(input.getAttribute('step')),
+          qtyValue = Number(input.value),
+          changeEvent = document.createEvent('HTMLEvents');
         input.value = Math.max(qtyMin, Math.min(qtyMax, (qtyValue + qtyStep).toFixed(1)));
         changeEvent.initEvent('change', true, false);
         input.dispatchEvent(changeEvent);
@@ -1061,11 +1244,11 @@ botiga.qtyButton = {
       minus.addEventListener('click', function (e) {
         e.preventDefault();
         var input = this.parentNode.querySelector('.qty'),
-            qtyMax = Number(input.getAttribute('max')) || 99999,
-            qtyMin = Number(input.getAttribute('min')),
-            qtyStep = Number(input.getAttribute('step')),
-            qtyValue = Number(input.value),
-            changeEvent = document.createEvent('HTMLEvents');
+          qtyMax = Number(input.getAttribute('max')) || 99999,
+          qtyMin = Number(input.getAttribute('min')),
+          qtyStep = Number(input.getAttribute('step')),
+          qtyValue = Number(input.value),
+          changeEvent = document.createEvent('HTMLEvents');
         input.value = Math.max(qtyMin, Math.min(qtyMax, (qtyValue - qtyStep).toFixed(1)));
         changeEvent.initEvent('change', true, false);
         input.dispatchEvent(changeEvent);
@@ -1082,7 +1265,6 @@ botiga.qtyButton = {
   },
   wooEvents: function wooEvents() {
     var _self = this;
-
     if (typeof jQuery !== 'undefined') {
       jQuery('body').on('updated_cart_totals', function () {
         _self.events();
@@ -1096,21 +1278,16 @@ botiga.qtyButton = {
     if (qtyItem.closest('.woocommerce-cart-form') !== null) {
       return false;
     }
-
     var productSelector = qtyItem.closest('.product') ? '.product' : '.wc-block-grid__product',
-        product = qtyItem.closest(productSelector),
-        qtyInput = qtyItem.parentNode.querySelector('.qty');
-
+      product = qtyItem.closest(productSelector),
+      qtyInput = qtyItem.parentNode.querySelector('.qty');
     if (product) {
       var addToCartButton = product.querySelector('.add_to_cart_button:not(.single_add_to_cart_button)');
-
       if (addToCartButton) {
         addToCartButton.setAttribute('data-quantity', qtyValue);
       }
     }
-
     var miniCartItem = qtyItem.closest('.mini_cart_item') ? qtyItem.closest('.mini_cart_item') : qtyItem.closest('.woocommerce-cart-form__cart-item');
-
     if (miniCartItem) {
       var $cart = jQuery(qtyItem.closest('.widget_shopping_cart'));
       $cart.block({
@@ -1139,32 +1316,26 @@ botiga.qtyButton = {
   },
   updateBuyNowButtonQuantity: function updateBuyNowButtonQuantity(qtyItem, qtyValue) {
     var is_checkout_quantity = qtyItem.parentNode.parentNode.classList.contains('botiga-sc-product-name') || qtyItem.parentNode.parentNode.classList.contains('product-name') ? true : false,
-        is_mini_cart_quantity = qtyItem.closest('.woocommerce-mini-cart-item') !== null ? true : false;
-
+      is_mini_cart_quantity = qtyItem.closest('.woocommerce-mini-cart-item') !== null ? true : false;
     if (is_checkout_quantity || is_mini_cart_quantity) {
       return false;
     }
-
     var productSelector = qtyItem.closest('.product') ? '.product' : '.wc-block-grid__product',
-        product = qtyItem.closest(productSelector),
-        qtyInput = qtyItem.parentNode.querySelector('.qty'),
-        buyNowButton = product ? product.querySelector('.botiga-buy-now-button') : null;
-
+      product = qtyItem.closest(productSelector),
+      qtyInput = qtyItem.parentNode.querySelector('.qty'),
+      buyNowButton = product ? product.querySelector('.botiga-buy-now-button') : null;
     if (buyNowButton === null) {
       return false;
     }
-
     var url = new URL(buyNowButton.getAttribute('href'));
     url.searchParams.set('quantity', qtyValue);
     buyNowButton.setAttribute('href', url);
   },
   behaviorsBasedOnQuantityValue: function behaviorsBasedOnQuantityValue(qtyItem, qtyValue) {
     var productSelector = qtyItem.closest('.product') ? '.product' : '.wc-block-grid__product',
-        product = qtyItem.closest(productSelector);
-
+      product = qtyItem.closest(productSelector);
     if (product) {
       var addToCartButton = product.querySelector('.add_to_cart_button:not(.single_add_to_cart_button)');
-
       if (addToCartButton) {
         if (qtyValue == 0) {
           addToCartButton.classList.add('disabled');
@@ -1175,36 +1346,31 @@ botiga.qtyButton = {
     }
   }
 };
+
 /**
  * Carousel 
  */
-
 botiga.carousel = {
   init: function init() {
     this.build();
     this.events();
   },
   build: function build() {
+    var self = this;
     if (document.querySelector('.botiga-carousel') === null && document.querySelector('.has-cross-sells-carousel') === null && document.querySelector('.botiga-woocommerce-mini-cart__cross-sell') === null) {
       return false;
     }
-
     var carouselEls = document.querySelectorAll('.botiga-carousel, #masthead .cross-sells, .botiga-side-mini-cart .cross-sells, .cart-collaterals .cross-sells');
-
     var _iterator14 = _createForOfIteratorHelper(carouselEls),
-        _step14;
-
+      _step14;
     try {
       for (_iterator14.s(); !(_step14 = _iterator14.n()).done;) {
         var carouselEl = _step14.value;
-
         if (carouselEl.querySelector('.botiga-carousel-stage') === null) {
           carouselEl.querySelector('.products').classList.add('botiga-carousel-stage');
         }
-
         if (carouselEl.getAttribute('data-initialized') !== 'true') {
           var perPage = carouselEl.getAttribute('data-per-page');
-
           if (perPage === null) {
             var stageClassList = carouselEl.querySelector('.products').classList.value;
             [1, 2, 3, 4, 5].forEach(function (columns) {
@@ -1212,25 +1378,30 @@ botiga.carousel = {
                 perPage = columns;
               }
             });
-          } // Mount carousel wrapper
+          }
 
-
+          // Mount carousel wrapper
           var wrapper = document.createElement('div'),
-              stage = carouselEl.querySelector('.botiga-carousel-stage');
+            stage = carouselEl.querySelector('.botiga-carousel-stage');
           wrapper.className = 'botiga-carousel-wrapper';
           wrapper.innerHTML = stage.outerHTML;
           stage.remove();
-          carouselEl.append(wrapper); // Margin
+          carouselEl.append(wrapper);
 
+          // Margin
           var margin = 30;
-
           if (typeof botiga_carousel !== 'undefined') {
             margin = parseInt(botiga_carousel.margin_desktop);
           } else if (carouselEl.closest('.botiga-woocommerce-mini-cart__cross-sell') !== null) {
             margin = 15;
-          } // Initialize
+          }
+          var itemsQty = carouselEl.querySelectorAll('li.product').length;
+          if (itemsQty <= parseInt(perPage)) {
+            carouselEl.classList.add('botiga-carousel-not-initialized');
+            return false;
+          }
 
-
+          // Initialize
           var carousel = new Siema({
             parentSelector: carouselEl,
             selector: '.botiga-carousel-stage',
@@ -1246,11 +1417,12 @@ botiga.carousel = {
             multipleDrag: false,
             threshold: 20,
             loop: true,
-            rtl: false,
+            rtl: 'rtl' === document.querySelector('html').getAttribute('dir') ? true : false,
             // autoplay: true, TO DO
             margin: margin,
             onInit: function onInit() {
               window.dispatchEvent(new Event('botiga.carousel.initialized'));
+              self.maybeInitExtraFeatures();
             }
           });
         }
@@ -1263,14 +1435,15 @@ botiga.carousel = {
   },
   events: function events() {
     var _this = this;
-
     if (typeof jQuery !== 'undefined') {
       var onpageload = true;
       jQuery(document.body).on('wc_fragment_refresh added_to_cart removed_from_cart', function () {
         setTimeout(function () {
-          var mini_cart = document.getElementById('site-header-cart'),
-              mini_cart_list = mini_cart.querySelector('.cart_list');
-
+          var mini_cart = document.getElementById('site-header-cart');
+          if (mini_cart === null) {
+            return false;
+          }
+          var mini_cart_list = mini_cart.querySelector('.cart_list');
           if (mini_cart_list !== null) {
             if (mini_cart_list.children.length > 2) {
               mini_cart.classList.remove('mini-cart-has-no-scroll');
@@ -1280,19 +1453,20 @@ botiga.carousel = {
               mini_cart.classList.add('mini-cart-has-no-scroll');
             }
           }
-
           _this.build();
-
           onpageload = false;
         }, onpageload ? 1000 : 0);
       });
     }
+  },
+  maybeInitExtraFeatures: function maybeInitExtraFeatures() {
+    botiga.qtyButton.init();
   }
 };
+
 /**
  * Copy link to clipboard
  */
-
 botiga.copyLinkToClipboard = {
   init: function init(event, el) {
     event.preventDefault();
@@ -1305,25 +1479,22 @@ botiga.copyLinkToClipboard = {
     }, 1000);
   }
 };
+
 /**
  * Toggle class
  */
-
 botiga.toggleClass = {
   init: function init(event, el, triggerEvent) {
     event.preventDefault();
     event.stopPropagation();
     var selector = document.querySelector(el.getAttribute('data-botiga-selector')),
-        removeClass = el.getAttribute('data-botiga-toggle-class-remove'),
-        classname = el.getAttribute('data-botiga-toggle-class'),
-        classes = selector.classList;
-
+      removeClass = el.getAttribute('data-botiga-toggle-class-remove'),
+      classname = el.getAttribute('data-botiga-toggle-class'),
+      classes = selector.classList;
     if (typeof removeClass === 'string') {
       classes.remove(removeClass);
     }
-
     classes.toggle(classname);
-
     if (triggerEvent) {
       var ev = document.createEvent('HTMLEvents');
       ev.initEvent(triggerEvent, true, false);
@@ -1331,78 +1502,72 @@ botiga.toggleClass = {
     }
   }
 };
+
 /**
  * Collapse
  */
-
 botiga.collapse = {
   init: function init() {
     var elements = document.querySelectorAll('[data-botiga-collapse]');
-
     if (!elements.length) {
       return false;
     }
-
     var _this = this;
-
-    var _loop = function _loop(i) {
-      var opts = elements[i].getAttribute('data-botiga-collapse'),
+    var _loop2 = function _loop2(i) {
+        var opts = elements[i].getAttribute('data-botiga-collapse'),
           options = JSON.parse(opts.replace(/'/g, '"').replace(';', ''));
-
-      if (!options.enable) {
-        return {
-          v: false
-        };
-      }
-
-      _this.expand(elements[i], options, true);
-
-      elements[i].addEventListener('click', function (e) {
-        e.preventDefault();
-        this.dispatchEvent(new Event('botiga.collapse.before.expand'));
-
-        if (!elements[i].classList.contains('active')) {
-          _this.expand(elements[i], options);
-        } else {
-          _this.collapse(elements[i], options);
+        if (!options.enable) {
+          return {
+            v: false
+          };
         }
-
-        this.dispatchEvent(new Event('botiga.collapse.after.collapse'));
-      });
-
-      if (options.options.oneAtTime) {
-        elements[i].addEventListener('botiga.collapse.before.expand', function () {
-          var botiga_collapse = document.querySelectorAll(options.options.oneAtTimeParentSelector + ' [data-botiga-collapse]');
-
-          for (var u = 0; u < botiga_collapse.length; u++) {
-            _this.collapseAll(botiga_collapse[u], options);
+        _this.expand(elements[i], options, true);
+        elements[i].addEventListener('click', function (e) {
+          e.preventDefault();
+          this.dispatchEvent(new Event('botiga.collapse.before.expand'));
+          if (!elements[i].classList.contains('active')) {
+            _this.expand(elements[i], options);
+          } else {
+            _this.collapse(elements[i], options);
           }
+          this.dispatchEvent(new Event('botiga.collapse.after.collapse'));
         });
-      }
-    };
-
+        if (options.options.oneAtTime) {
+          elements[i].addEventListener('botiga.collapse.before.expand', function () {
+            var botiga_collapse = document.querySelectorAll(options.options.oneAtTimeParentSelector + ' [data-botiga-collapse]');
+            for (var u = 0; u < botiga_collapse.length; u++) {
+              _this.collapseAll(botiga_collapse[u], options);
+            }
+          });
+        }
+      },
+      _ret;
     for (var i = 0; i < elements.length; i++) {
-      var _ret = _loop(i);
-
-      if (_typeof(_ret) === "object") return _ret.v;
+      _ret = _loop2(i);
+      if (_ret) return _ret.v;
     }
   },
   expand: function expand(el, options, first_load) {
     if (first_load && !el.classList.contains('active')) {
       return false;
     }
-
     var targetSelectorId = options.id,
-        target = document.getElementById(targetSelectorId),
-        targetContent = target.querySelector('.botiga-collapse__content');
+      target = document.getElementById(targetSelectorId),
+      targetContent = target.querySelector('.botiga-collapse__content');
+    target.addEventListener('transitionend', this.expandTransitionEnd.bind(this, el));
     target.style = 'max-height: ' + targetContent.clientHeight + 'px;';
     el.classList.add('active');
     target.classList.add('active');
+  },
+  expandTransitionEnd: function expandTransitionEnd(el) {
+    if (!el.classList.contains('active')) {
+      return false;
+    }
     el.dispatchEvent(new Event('botiga.collapse.expanded'));
   },
   collapse: function collapse(el, options, a) {
     var targetSelectorId = options.id,
-        target = document.getElementById(targetSelectorId);
+      target = document.getElementById(targetSelectorId);
     target.style = 'max-height: 0px;';
     el.classList.remove('active');
     target.classList.remove('active');
@@ -1417,47 +1582,81 @@ botiga.collapse = {
 botiga.tabsNav = {
   init: function init() {
     var tabsNav = document.querySelectorAll('.botiga-tabs-nav');
-
     if (!tabsNav.length) {
       return false;
     }
-
     this.events();
   },
   events: function events() {
     var tabsNavItems = document.querySelectorAll('.botiga-tabs-nav-item');
-
     var _iterator15 = _createForOfIteratorHelper(tabsNavItems),
-        _step15;
-
+      _step15;
     try {
-      for (_iterator15.s(); !(_step15 = _iterator15.n()).done;) {
+      var _loop3 = function _loop3() {
         var tabItem = _step15.value;
+        var hasClickOnMouseOver = tabItem.closest('.botiga-tabs-nav').classList.contains('botiga-tabs-nav-click-on-mouseover');
+        if (hasClickOnMouseOver) {
+          var st;
+          tabItem.addEventListener('mouseover', function (e) {
+            e.preventDefault();
+            var self = this;
+            st = setTimeout(function () {
+              self.dispatchEvent(new Event('click'));
+            }, 500);
+          });
+          tabItem.addEventListener('mouseout', function (e) {
+            clearTimeout(st);
+          });
+        }
         tabItem.addEventListener('click', function (e) {
           e.preventDefault();
-          var tabId = this.querySelector('.botiga-tabs-nav-link').getAttribute('href'),
-              tabContent = document.querySelector(tabId);
-
+          var _this = this,
+            tabId = this.querySelector('.botiga-tabs-nav-link').getAttribute('href'),
+            previousTabId = this.closest('.botiga-tabs-nav').querySelector('.botiga-tabs-nav-item.is-active .botiga-tabs-nav-link').getAttribute('href'),
+            previousActiveTab = document.querySelector(previousTabId),
+            tabContentTo = document.querySelector(tabId),
+            activeTabsCount = tabContentTo.parentNode.querySelectorAll('.botiga-tab-content.is-active').length;
+          if (tabContentTo === null) {
+            return false;
+          }
+          if (activeTabsCount === 0 || activeTabsCount > 1) {
+            return false;
+          }
+          if (tabContentTo.classList.contains('is-active')) {
+            return false;
+          }
+          tabsNavItems = this.closest('.botiga-tabs-nav').querySelectorAll('.botiga-tabs-nav-item');
           var _iterator16 = _createForOfIteratorHelper(tabsNavItems),
-              _step16;
-
+            _step16;
           try {
             for (_iterator16.s(); !(_step16 = _iterator16.n()).done;) {
               var _tabItem = _step16.value;
-
+              var _tabContentTo = document.querySelector(_tabItem.querySelector('.botiga-tabs-nav-link').getAttribute('href'));
+              if (_tabContentTo === null) {
+                continue;
+              }
               _tabItem.classList.remove('is-active');
-
-              document.querySelector(_tabItem.querySelector('.botiga-tabs-nav-link').getAttribute('href')).classList.remove('is-active');
+              _tabContentTo.classList.remove('is-active');
             }
           } catch (err) {
             _iterator16.e(err);
           } finally {
             _iterator16.f();
           }
-
-          this.classList.add('is-active');
-          tabContent.classList.add('is-active');
+          previousActiveTab.classList.add('removing');
+          setTimeout(function () {
+            _this.classList.add('is-active');
+            tabContentTo.classList.add('activating');
+            setTimeout(function () {
+              tabContentTo.classList.add('is-active');
+              tabContentTo.classList.remove('activating');
+            }, 300);
+            previousActiveTab.classList.remove('removing');
+          }, 300);
         });
+      };
+      for (_iterator15.s(); !(_step15 = _iterator15.n()).done;) {
+        _loop3();
       }
     } catch (err) {
       _iterator15.e(err);
@@ -1466,32 +1665,43 @@ botiga.tabsNav = {
     }
   }
 };
+
 /**
  * Misc
  */
-
 botiga.misc = {
   init: function init() {
+    this.general();
     this.wcExpressPayButtons();
     this.singleProduct();
+    this.cart();
     this.checkout();
     this.customizer();
   },
+  general: function general() {
+    var mini_cart = document.getElementById('site-header-cart');
+    if (mini_cart === null) {
+      return false;
+    }
+    mini_cart.addEventListener('mouseover', function () {
+      document.body.classList.add('bt-mini-cart-hovered');
+    });
+    mini_cart.addEventListener('mouseout', function () {
+      document.body.classList.remove('bt-mini-cart-hovered');
+    });
+  },
   wcExpressPayButtons: function wcExpressPayButtons() {
     var is_checkout_page = document.querySelector('body.woocommerce-checkout'),
-        is_cart_page = document.querySelector('body.woocommerce-cart'),
-        is_single_product = document.querySelector('body.single-product');
-
+      is_cart_page = document.querySelector('body.woocommerce-cart'),
+      is_single_product = document.querySelector('body.single-product');
     if (is_single_product === null && is_checkout_page === null && is_cart_page === null) {
       return false;
     }
-
     if (typeof jQuery === 'function') {
       (function ($) {
         if (typeof $('#wc-stripe-payment-request-button-separator, #wcpay-payment-request-wrapper').get(0) === 'undefined') {
           return false;
         }
-
         if (is_checkout_page === null) {
           $('#wc-stripe-payment-request-button-separator, #wcpay-payment-request-button-separator').appendTo('form.cart');
           $('#wc-stripe-payment-request-wrapper, #wcpay-payment-request-wrapper').appendTo('form.cart');
@@ -1502,37 +1712,37 @@ botiga.misc = {
   },
   singleProduct: function singleProduct() {
     var _this = this,
-        is_product_page = document.querySelector('body.single-product');
-
+      is_product_page = document.querySelector('body.single-product');
     if (is_product_page === null) {
       return false;
-    } // Move reset variations button for better styling
+    }
 
-
+    // Move reset variations button for better styling
     if (typeof jQuery === 'function') {
       (function ($) {
         $('.variations_form').each(function () {
           if ($(this).data('misc-variations') === true) {
             return false;
-          } // Move reset button
+          }
 
+          // Move reset button
+          _this.moveResetVariationButton($(this));
 
-          _this.moveResetVariationButton($(this)); // First load
+          // First load
+          _this.checkIfHasVariationSelected($(this));
 
-
-          _this.checkIfHasVariationSelected($(this)); // on change variation select
-
-
+          // on change variation select
           $(this).on('woocommerce_variation_select_change', function () {
             _this.checkIfHasVariationSelected($(this));
           });
           $(this).data('misc-variations', true);
-        }); // Single Product - In Cart Flag.
+        });
 
+        // Single Product - In Cart Flag.
         if ($('.botiga-in-cart-flag').length) {
           var $form = $('body.single-product .entry-summary .variations_form, .botiga-tb-sp-add-to-cart'),
-              addToCartButton = $form.find('.single_add_to_cart_button'),
-              defaultAddToCartButtonText = addToCartButton.text();
+            addToCartButton = $form.find('.single_add_to_cart_button'),
+            defaultAddToCartButtonText = addToCartButton.text();
           $form.each(function () {
             $(this).on('found_variation', function (event, variation) {
               var variationInCart = botigaInCartFlag.variations_in_cart.filter(function (a) {
@@ -1565,25 +1775,43 @@ botiga.misc = {
         jQuery(this).closest('table').removeClass('has-variation-selected');
       }
     });
-
     if (all_empty) {
       $this.closest('.variations_form').find('.reset_variations').css('display', 'none');
     } else {
       $this.closest('.variations_form').find('.reset_variations').css('display', 'inline-block');
     }
   },
+  cart: function cart() {
+    var is_cart_page = document.querySelector('body.woocommerce-cart');
+    if (is_cart_page === null) {
+      return false;
+    }
+    if (typeof jQuery === 'function') {
+      (function ($) {
+        if ($('header.has-sticky-header').length) {
+          $(document).on('updated_cart_totals', function () {
+            $(window).on('scroll', function (e) {
+              $('html, body').stop(true, false);
+              $(this).off(e);
+              $('html, body').animate({
+                scrollTop: $('[role="alert"]').offset().top - $('header.has-sticky-header').height()
+              }, 1000);
+            });
+          });
+        }
+      })(jQuery);
+    }
+  },
   checkout: function checkout() {
     var is_checkout_page = document.querySelector('body.woocommerce-checkout');
-
     if (is_checkout_page === null) {
       return false;
-    } // There's no woo hook for that, so we need do that with js
+    }
 
-
+    // There's no woo hook for that, so we need do that with js
     if (typeof jQuery === 'function') {
       jQuery(document).on('updated_checkout', function () {
         var shipping_totals_table_column = document.querySelector('#order_review .woocommerce-shipping-totals > td');
-
         if (shipping_totals_table_column !== null) {
           document.querySelector('#order_review .woocommerce-shipping-totals > td').setAttribute('colspan', 2);
         }
@@ -1591,21 +1819,20 @@ botiga.misc = {
     }
   },
   customizer: function customizer() {
-    if (!window.parent.document.body.classList.contains('wp-customizer')) {
+    if (typeof wp === 'undefined' || typeof wp.customize === 'undefined') {
       return false;
     }
-
-    window.onload = function () {
+    wp.customize.bind('preview-ready', function () {
       var cart_count = document.querySelectorAll('.cart-count');
-
       if (cart_count.length) {
         jQuery(document.body).trigger('wc_fragment_refresh');
       }
-    };
+    });
   }
 };
 botiga.helpers.botigaDomReady(function () {
   botiga.navigation.init();
+  botiga.autoSelectVariations.init();
   botiga.desktopOffcanvasNav.init();
   botiga.desktopOffCanvasToggleNav.init();
   botiga.headerSearch.init();

@@ -9,7 +9,7 @@
 
 if ( ! defined( 'BOTIGA_VERSION' ) ) {
 	// Replace the version number of the theme on each release.
-	define( 'BOTIGA_VERSION', '2.1.8' );
+	define( 'BOTIGA_VERSION', '2.5.2' );
 }
 
 // aThemes White Label Compatibility
@@ -20,18 +20,6 @@ if( function_exists( 'athemes_wl_get_data' ) ) {
 		define( 'BOTIGA_AWL_ACTIVE', true );
 	}
 }
-
-/**
- * Declare incompatibility with WooCommerce 8.3+ new default cart and checkout blocks.
- * 
- */
-add_action( 'plugins_loaded', function(){
-	add_action( 'before_woocommerce_init', function() {
-		if ( class_exists( '\Automattic\WooCommerce\Utilities\FeaturesUtil' ) ) {
-			\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility( 'cart_checkout_blocks', __FILE__, false );
-		}
-	} );
-} );
 
 if ( ! function_exists( 'botiga_setup' ) ) :
 	/**
@@ -49,6 +37,11 @@ if ( ! function_exists( 'botiga_setup' ) ) :
 		 * to change 'botiga' to the name of your theme in all the template files.
 		 */
 		load_theme_textdomain( 'botiga', get_template_directory() . '/languages' );
+
+		// Store the theme version in the database.
+		if ( ! get_option( 'botiga-theme-version' ) ) {
+			update_option( 'botiga-theme-version', BOTIGA_VERSION );
+		}
 
 		// Add default posts and comments RSS feed links to head.
 		add_theme_support( 'automatic-feed-links' );
@@ -75,7 +68,7 @@ if ( ! function_exists( 'botiga_setup' ) ) :
 		// This theme uses wp_nav_menu() in one location.
 		register_nav_menus(
 			array(
-				'primary'	=> esc_html__( 'Primary', 'botiga' ),
+				'primary'   => esc_html__( 'Primary', 'botiga' ),
 				'secondary' => esc_html__( 'Secondary Menu', 'botiga' ),
 			)
 		);
@@ -115,11 +108,17 @@ if ( ! function_exists( 'botiga_setup' ) ) :
 		// Set up the WordPress core custom background feature.
 		add_theme_support(
 			'custom-background',
+
+			/**
+			 * Hook 'botiga_custom_background_args'
+			 * 
+			 * @since 1.0.0
+			 */
 			apply_filters(
 				'botiga_custom_background_args',
 				array(
 					'default-color' => 'ffffff',
-					'default-image' => ''
+					'default-image' => '',
 				)
 			)
 		);
@@ -145,42 +144,13 @@ if ( ! function_exists( 'botiga_setup' ) ) :
 		/**
 		 * Wide alignments
 		 *
-		 */		
+		 */     
 		add_theme_support( 'align-wide' );
 
 		/**
 		 * Color palettes
 		 */
-		$selected_palette 	= get_theme_mod( 'color_palettes', 'palette1' );
-		$palettes 			= botiga_global_color_palettes();
-
-		$colors = array();
-		
-		$custom_palette_toggle = get_theme_mod( 'custom_palette_toggle', 0 );
-		if( $custom_palette_toggle ) {
-			for ( $i = 0; $i < 8; $i++ ) {
-				$colors[] = array(
-					/* translators: %s: color palette */
-					'name'  => sprintf( esc_html__( 'Color %s', 'botiga' ), ($i+1) ),
-					'slug'  => 'color-' . $i,
-					'color' => get_theme_mod( 'custom_color' . ($i+1), '#212121' )
-				);
-			}
-		} else {
-			for ( $i = 0; $i < 8; $i++ ) { 
-				$colors[] = array(
-					/* translators: %s: color palette */
-					'name'  => sprintf( esc_html__( 'Color %s', 'botiga' ), ($i+1) ),
-					'slug'  => 'color-' . $i,
-					'color' => $palettes[$selected_palette][$i],
-				);
-			}
-		}
-
-		add_theme_support(
-			'editor-color-palette',
-			$colors
-		);	
+		add_theme_support( 'editor-color-palette', botiga_get_editor_color_palette() );
 		
 		/**
 		 * Editor font sizes
@@ -193,7 +163,7 @@ if ( ! function_exists( 'botiga_setup' ) ) :
 					'shortName' => esc_html_x( 'S', 'Font size', 'botiga' ),
 					'size'      => 14,
 					'slug'      => 'small',
-				),				
+				),              
 				array(
 					'name'      => esc_html__( 'Normal', 'botiga' ),
 					'shortName' => esc_html_x( 'N', 'Font size', 'botiga' ),
@@ -231,7 +201,7 @@ if ( ! function_exists( 'botiga_setup' ) ) :
 					'slug'      => 'gigantic',
 				),
 			)
-		);		
+		);      
 
 		/**
 		 * Responsive embeds
@@ -242,6 +212,14 @@ if ( ! function_exists( 'botiga_setup' ) ) :
 		 * Page templates with blocks
 		 */
 		add_theme_support( 'block-templates' );
+
+		/**
+		 * Appearance tools.
+		 */
+		add_theme_support( 'appearance-tools' );
+		
+		// Enable Onboarding Wizard.
+		add_filter( 'atss_enable_onboarding_wizard', '__return_true' );
 	}
 endif;
 add_action( 'after_setup_theme', 'botiga_setup' );
@@ -254,6 +232,11 @@ add_action( 'after_setup_theme', 'botiga_setup' );
  * @global int $content_width
  */
 function botiga_content_width() {
+	/**
+	 * Hook 'botiga_content_width'
+	 *
+	 * @since 1.0.0
+	 */
 	$GLOBALS['content_width'] = apply_filters( 'botiga_content_width', 1140 ); // phpcs:ignore WPThemeReview.CoreFunctionality.PrefixAllGlobals.NonPrefixedVariableFound
 }
 add_action( 'after_setup_theme', 'botiga_content_width', 0 );
@@ -274,7 +257,7 @@ function botiga_widgets_init() {
 			'before_title'  => '<h2 class="widget-title">',
 			'after_title'   => '</h2>',
 			'before_sidebar' => '<div class="sidebar-wrapper"><a href="#" role="button" class="close-sidebar" title="'. esc_attr__( 'Close sidebar', 'botiga' ) .'" onclick="botiga.toggleClass.init(event, this, \'sidebar-slide-close\');" data-botiga-selector=".sidebar-slide+.widget-area" data-botiga-toggle-class="show">'. botiga_get_svg_icon( 'icon-cancel' ) .'</a>',
-			'after_sidebar'  => '</div>'
+			'after_sidebar'  => '</div>',
 		)
 	);
 
@@ -303,7 +286,7 @@ function botiga_scripts() {
 	
 	if( $fonts_library === 'google' ) {
 		wp_enqueue_style( 'botiga-google-fonts', botiga_google_fonts_url(), array(), botiga_google_fonts_version() );
-	} else if( $fonts_library === 'custom' ) {
+	} elseif( $fonts_library === 'custom' ) {
 		wp_enqueue_style( 'botiga-custom-google-fonts', botiga_custom_google_fonts_url(), array(), botiga_google_fonts_version() );
 	} else {
 		$kits = get_option( 'botiga_adobe_fonts_kits', array() );
@@ -318,13 +301,21 @@ function botiga_scripts() {
 		}
 	}
 
-	wp_enqueue_script( 'botiga-custom', get_template_directory_uri() . '/assets/js/custom.min.js', array(), BOTIGA_VERSION, true );
+	wp_enqueue_script( 'botiga-custom', get_template_directory_uri() . '/assets/js/custom.min.js', array( 'jquery' ), BOTIGA_VERSION, true );
 	wp_localize_script( 'botiga-custom', 'botiga', array(
 		'ajaxurl' => admin_url( 'admin-ajax.php' ),
+		'settings' => array(
+			'misc' => array(
+                // Added in botiga pro
+                // inc/customizer/options/woocommerce/single-product/section-layout.php:70
+                'auto_select_variations' => get_theme_mod( 'auto_select_available_variations' ),
+				'dropdowns_hover_delay' => get_option( 'botiga_dropdowns_hover_delay', 'yes' ),
+			),
+		),
 		'i18n'    => array(
 			'botiga_sharebox_copy_link' => __( 'Copy link', 'botiga' ),
-			'botiga_sharebox_copy_link_copied' => __( 'Copied!', 'botiga' )
-		)
+			'botiga_sharebox_copy_link_copied' => __( 'Copied!', 'botiga' ),
+		),
 	) );
 
 	if ( is_singular() && comments_open() && get_option( 'thread_comments' ) ) {
@@ -354,16 +345,23 @@ add_action( 'wp_enqueue_scripts', 'botiga_style_css', 12 );
  * Enqueue admin scripts and styles.
  */
 function botiga_admin_scripts() {
-	wp_enqueue_script( 'botiga-admin-functions', get_template_directory_uri() . '/assets/js/admin-functions.min.js', array('jquery'), BOTIGA_VERSION, true );
+	wp_register_script( 'botiga-select2', get_template_directory_uri() . '/assets/vendor/select2/select2.full.min.js', array( 'jquery' ), BOTIGA_VERSION, false );
+	wp_register_style( 'botiga-select2', get_template_directory_uri() . '/assets/vendor/select2/select2.min.css', array(), '4.0.6', 'all' );
+
+	wp_register_script( 'botiga-admin-modal', get_template_directory_uri() . '/assets/js/admin/botiga-admin-modal.min.js', array( 'jquery' ), BOTIGA_VERSION, false );
+	wp_register_style( 'botiga-admin-modal', get_template_directory_uri() . '/assets/css/admin/botiga-admin-modal.min.css', array(), BOTIGA_VERSION, 'all' );
+
+	wp_enqueue_script( 'botiga-admin-functions', get_template_directory_uri() . '/assets/js/admin-functions.min.js', array( 'jquery' ), BOTIGA_VERSION, true );
 	wp_localize_script( 'botiga-admin-functions', 'botigaadm', array(
 		'hfUpdate' => array(
 			'confirmMessage' => __( 'Are you sure you want to upgrade your header?', 'botiga' ),
-			'errorMessage' => __( 'It was not possible complete the request, please reload the page and try again.', 'botiga' )
+			'errorMessage' => __( 'It was not possible complete the request, please reload the page and try again.', 'botiga' ),
 		),
 		'hfUpdateDimiss' => array(
 			'confirmMessage' => __( 'Are you sure you want to dismiss this notice?', 'botiga' ),
-			'errorMessage' => __( 'It was not possible complete the request, please reload the page and try again.', 'botiga' )
-		),						
+			'errorMessage' => __( 'It was not possible complete the request, please reload the page and try again.', 'botiga' ),
+		),
+		'customizer_upgrade_link_with_utm_content_markup' => botiga_upgrade_link( 'theme_customizer', '{{utm_content}}' ),
 	) );
 }
 add_action( 'admin_enqueue_scripts', 'botiga_admin_scripts' );
@@ -399,9 +397,24 @@ add_action( 'after_switch_theme', 'botiga_deactivate_ele_onboarding' );
 require get_template_directory() . '/inc/modules/class-botiga-modules.php';
 
 /**
+ * Action Scheduler.
+ *
+ * Load the bundled library directly from the theme so it can register
+ * its bootstrap hooks before init runs.
+ */
+if ( ! function_exists( 'as_schedule_recurring_action' ) ) {
+	require_once get_template_directory() . '/vendor/woocommerce/action-scheduler/action-scheduler.php';
+}
+
+/**
  * Gutenberg editor.
  */
 require get_template_directory() . '/inc/editor.php';
+
+/**
+ * Block patterns.
+ */
+require get_template_directory() . '/inc/block-patterns.php';
 
 /**
  * Implement the Custom Header feature.
@@ -417,6 +430,22 @@ require get_template_directory() . '/inc/template-tags.php';
  * Functions which enhance the theme by hooking into WordPress.
  */
 require get_template_directory() . '/inc/template-functions.php';
+
+/**
+ * Abilities API integration.
+ */
+if ( function_exists( 'wp_register_ability' ) ) {
+	require get_template_directory() . '/inc/abilities/init.php';
+}
+
+/**
+ * Setup Checklist.
+ *
+ * @since 2.4.9
+ */
+if ( is_admin() ) {
+	require get_template_directory() . '/inc/setup-checklist/init.php';
+}
 
 /**
  * Customizer additions.
@@ -448,7 +477,13 @@ if ( class_exists( 'WooCommerce' ) ) {
  * Load Merchant compatibility file.
  */
 if ( class_exists( 'Merchant' ) ) {
-	require get_template_directory() . '/inc/plugins/merchant/merchant.php';
+	require get_template_directory() . '/inc/plugins/merchant/callbacks.php';
+	require get_template_directory() . '/inc/plugins/merchant/class-merchant-compatibility-assets.php';
+	require get_template_directory() . '/inc/plugins/merchant/class-merchant-overlaping-features.php';
+	require get_template_directory() . '/inc/plugins/merchant/class-merchant-overlaping-features-modal.php';
+	require get_template_directory() . '/inc/plugins/merchant/class-merchant-single-product-elements.php';
+	require get_template_directory() . '/inc/plugins/merchant/class-merchant-quick-view-elements.php';
+	require get_template_directory() . '/inc/plugins/merchant/class-merchant-side-cart-compatibility.php';
 }
 
 /**
@@ -463,6 +498,13 @@ if ( class_exists( 'WooCommerce' ) && class_exists( 'WC_Brands' ) ) {
  */
 if( defined( 'ELEMENTOR_VERSION' ) ) {
 	require get_template_directory() . '/inc/plugins/elementor/elementor.php';
+}
+
+/**
+ * Load Elementor Pro compatibility file.
+ */
+if( defined( 'ELEMENTOR_PRO_VERSION' ) ) {
+	require get_template_directory() . '/inc/plugins/elementor-pro/elementor-pro.php';
 }
 
 /**
@@ -494,6 +536,13 @@ if( class_exists( 'WC_EU_VAT_Compliance' ) && class_exists( 'Woocommerce' ) ) {
 }
 
 /**
+ * Load WP Rocket compatibility file.
+ */
+if ( defined( 'WP_ROCKET_VERSION' ) ) {
+	require get_template_directory() . '/inc/plugins/wp-rocket/wp-rocket.php';
+}
+
+/**
  * Upsell.
  */
 if( ! defined( 'BOTIGA_PRO_VERSION' ) ) {
@@ -510,17 +559,13 @@ require get_template_directory() . '/inc/classes/class-botiga-posts-archive.php'
 require get_template_directory() . '/inc/classes/class-botiga-svg-icons.php';
 require get_template_directory() . '/inc/classes/class-botiga-metabox.php';
 require get_template_directory() . '/inc/classes/class-botiga-custom-css.php';
+require get_template_directory() . '/inc/classes/class-botiga-backward-compatibility.php';
+require get_template_directory() . '/inc/classes/class-botiga-plugin-installer.php';
 
 /**
  * Theme ajax callbacks.
  */
 require get_template_directory() . '/inc/ajax-callbacks.php';
-
-/**
- * Legacy composer autoload.
- * Purpose is autoload only needed kirki-framework controls classes. 
- */
-require_once get_parent_theme_file_path( 'vendor-legacy/autoload.php' );
 
 /**
  * Theme dashboard.
@@ -531,6 +576,12 @@ require get_template_directory() . '/inc/dashboard/class-dashboard.php';
  * Theme dashboard settings.
  */
 require get_template_directory() . '/inc/dashboard/class-dashboard-settings.php';
+
+/**
+ * Usage Tracking.
+ */
+require get_template_directory() . '/inc/usage-tracking/class-botiga-usage-tracking.php';
+require get_template_directory() . '/inc/usage-tracking/class-botiga-send-usage-task.php';
 
 /**
  * Modules.
@@ -578,9 +629,24 @@ require get_template_directory() . '/inc/notices/class-botiga-review.php';
 require get_template_directory() . '/inc/notices/class-botiga-pro-upsell.php';
 
 /**
+ * Botiga campaign notice.
+ */
+require get_template_directory() . '/inc/notices/class-botiga-campaign.php';
+
+/**
+ * Patcher end-of-life notice.
+ */
+require get_template_directory() . '/inc/notices/class-botiga-patcher-eol.php';
+
+/**
  * Theme update migration functions.
  */
 require get_template_directory() . '/inc/theme-update.php';
+
+/**
+ * Register WP-CLI commands.
+ */
+require get_template_directory() . '/inc/classes/class-botiga-wp-cli.php';
 
 /**
  * Botiga custom get template part

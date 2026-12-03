@@ -15,7 +15,6 @@
   width: 23px;
   height: 23px;
 }
-
 .bhfb .customize-partial-edit-shortcut button svg,
 .bhfb-mobile_offcanvas .customize-partial-edit-shortcut button svg,
 .customize-partial-edit-shortcut button.bhfb-item-customizer-focus svg {
@@ -32,13 +31,11 @@
   -webkit-transition: ease opacity 300ms;
   transition: ease opacity 300ms;
 }
-
 .bhfb .customize-partial-edit-shortcut.bhfb-customize-partial-edit-column-shortcut,
 .bhfb-mobile_offcanvas .customize-partial-edit-shortcut.bhfb-customize-partial-edit-column-shortcut {
   right: -7px;
   left: auto;
 }
-
 .bhfb .bhfb-column:hover > .customize-partial-edit-shortcut,
 .bhfb .bhfb-builder-item:hover > .customize-partial-edit-shortcut,
 .bhfb-mobile_offcanvas .bhfb-column:hover > .customize-partial-edit-shortcut,
@@ -46,17 +43,14 @@
   opacity: 1;
   visibility: visible;
 }
-
 .bhfb .bhfb-builder-item,
 .bhfb-mobile_offcanvas .bhfb-builder-item {
   position: relative;
 }
-
 .bhfb .bhfb-builder-item .customize-partial-edit-shortcut,
 .bhfb-mobile_offcanvas .bhfb-builder-item .customize-partial-edit-shortcut {
   left: 30px;
 }
-
 .bhfb .bhfb-column > .customize-partial-edit-shortcut svg,
 .bhfb-mobile_offcanvas .bhfb-column > .customize-partial-edit-shortcut svg {
   width: 12px;
@@ -66,14 +60,21 @@
   top: -2px;
   position: relative;
 }
-
 .bhfb:hover .bhfb-mobile-offcanvas-rows > .customize-partial-edit-shortcut,
 .bhfb-mobile_offcanvas:hover .bhfb-mobile-offcanvas-rows > .customize-partial-edit-shortcut {
   opacity: 1;
   visibility: visible;
 }
 
-div[data-customize-partial-type="nav_menu_instance"] > .customize-partial-edit-shortcut,
+button.customize-partial-edit-shortcut-button {
+  background-color: #3582c4 !important;
+  color: #FFF !important;
+  line-height: 1 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+div[data-customize-partial-type=nav_menu_instance] > .customize-partial-edit-shortcut,
 #site-navigation .customize-partial-edit-shortcut-button,
 #site-navigation-mobile .customize-partial-edit-shortcut-button {
   display: none;
@@ -88,20 +89,17 @@ div[data-customize-partial-type="nav_menu_instance"] > .customize-partial-edit-s
   -webkit-transition: ease outline 300ms;
   transition: ease outline 300ms;
 }
-
 .bhfb-row-wrapper > .customize-partial-edit-shortcut,
 .bhfb-mobile_offcanvas > .customize-partial-edit-shortcut,
 .bhfb-column > .customize-partial-edit-shortcut {
   top: 0;
   left: 30px;
 }
-
 .bhfb-row-wrapper:hover,
 .bhfb-mobile_offcanvas:hover,
 .bhfb-column:hover {
   outline-color: #007cba;
 }
-
 .bhfb-row-wrapper:hover > .customize-partial-edit-shortcut,
 .bhfb-mobile_offcanvas:hover > .customize-partial-edit-shortcut,
 .bhfb-column:hover > .customize-partial-edit-shortcut {
@@ -115,12 +113,11 @@ div[data-customize-partial-type="nav_menu_instance"] > .customize-partial-edit-s
 }
 
 @media (max-width: 800px) {
-  .bhfb .bhfb-builder-item[class*="bhfb-component-"] .customize-partial-edit-shortcut button,
-  .bhfb .bhfb-builder-item[class*="bhfb-component-"] .widget .customize-partial-edit-shortcut button {
+  .bhfb .bhfb-builder-item[class*=bhfb-component-] .customize-partial-edit-shortcut button,
+  .bhfb .bhfb-builder-item[class*=bhfb-component-] .widget .customize-partial-edit-shortcut button {
     left: 0;
   }
 }
-
 .bhfb-hidden-widgets {
   display: none;
 }

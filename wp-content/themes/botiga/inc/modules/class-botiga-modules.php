@@ -13,8 +13,8 @@ if ( ! class_exists( 'Botiga_Modules' ) ) {
 		 * Constructor
 		 */
 		public function __construct() {
-			add_action( 'admin_init', array( $this, 'activate_modules' ) );
 			add_action( 'admin_init', array( $this, 'modules_default_status' ) );
+			add_filter( 'option_botiga-modules', array( $this, 'filter_botiga_modules_option' ) );
 		}
 
 		/**
@@ -26,59 +26,9 @@ if ( ! class_exists( 'Botiga_Modules' ) ) {
 
 			if ( array_key_exists( $module, $all_modules ) && true === $all_modules[$module] ) {
 				return true;
-			}
+		}
 		
 			return false;
-
-		}
-
-		/**
-		 * Activate modules on click
-		 */
-		public function activate_modules() {
-
-			if ( ! isset( $_GET['activate-module'] ) && ! isset( $_GET['deactivate-module'] ) ) {
-				return;
-			}
-
-     		$all_modules = get_option( 'botiga-modules' );
-			$all_modules = ( is_array( $all_modules ) ) ? $all_modules : (array) $all_modules;
-
-			if ( isset( $_GET['activate-module'] ) ) {
-
-				$module = sanitize_text_field( wp_unslash( $_GET['activate-module'] ) );
-
-				update_option( 'botiga-modules', array_merge( $all_modules, array( $module => true ) ) );
-
-			}
-
-			if ( isset( $_GET['deactivate-module'] ) ) {
-
-				$module = sanitize_text_field( wp_unslash( $_GET['deactivate-module'] ) );
-
-				update_option( 'botiga-modules', array_merge( $all_modules, array( $module => false ) ) );
-
-			}
-
-			$args    = array( 'page' => 'botiga-dashboard' );
-			$tab     = ( isset( $_GET['tab'] ) ) ? sanitize_text_field( wp_unslash( $_GET['tab'] ) ) : '';
-			$section = ( isset( $_GET['section'] ) ) ? sanitize_text_field( wp_unslash( $_GET['section'] ) ) : '';
-
-			if ( ! empty( $section ) ) {
-				$args = array_merge( $args, array( 'section' => $section ) );
-			}
-
-
-			if ( ! empty( $tab ) ) {
-				$args = array_merge( $args, array( 'tab' => $tab ) );
-			}
-
-			// Update Custom CSS
-			$custom_css = Botiga_Custom_CSS::get_instance();
-			$custom_css->update_custom_css_file();
-
-			wp_redirect( add_query_arg( $args, admin_url( 'admin.php' ) ) );
-
 		}
 
 		/**
@@ -90,10 +40,15 @@ if ( ! class_exists( 'Botiga_Modules' ) ) {
 		 * 
 		 */
 		public function modules_default_status() {
+			/**
+			 * Hook 'botiga_modules_default_status'
+			 *
+			 * @since 1.0.0
+			 */
 			$modules_default_status = apply_filters( 'botiga_modules_default_status', array(
 				'hf-builder'         => true,
 				'local-google-fonts' => true,
-				'adobe-typekit'      => true
+				'adobe-typekit'      => true,
 			) );
 
 			$all_modules = get_option( 'botiga-modules' );
@@ -104,9 +59,38 @@ if ( ! class_exists( 'Botiga_Modules' ) ) {
 					}
 				}
 			}
-
 		}
-	}	
+		
+		/**
+		 * Filter the botiga-modules option so only modules that exist for the current site remain.
+		 * - Lite only: keep Lite filesystem ids.
+		 * - Lite + Pro active: keep Lite + Pro filesystem ids.
+		 *
+		 * @param mixed $value Option value.
+		 *
+		 * @return mixed
+		 */
+		public function filter_botiga_modules_option( $value ) {
+			$value = is_array( $value ) ? $value : (array) $value;
+
+			if ( ! function_exists( 'botiga_get_available_modules_ids' ) ) {
+				return $value;
+			}
+
+			$modules_ids = botiga_get_available_modules_ids();
+
+			// Botiga Pro can become active after the available module IDs were cached earlier in the request.
+			if ( class_exists( 'Botiga_Pro' ) && ! in_array( 'shop-filters', $modules_ids, true ) ) {
+				return $value;
+			}
+
+			if ( empty( $modules_ids ) ) {
+				return array();
+			}
+
+			return array_intersect_key( $value, array_flip( $modules_ids ) );
+		}
+	}   
     
     new Botiga_Modules();
 }

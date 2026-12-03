@@ -13,6 +13,7 @@ $opts_to_move = array(
     'general' => array(
         'enable_sticky_header',
         'sticky_header_type',
+        'sticky_header_behaviour',
         'header_transparent',
         'header_transparent_display_rules_title',
         'header_transparent_display_on',
@@ -39,7 +40,7 @@ $wp_customize->add_control(
         array(
             'label' 				=> '',
             'section'       		=> 'botiga_section_hb_wrapper',
-            'controls_general'		=> json_encode(
+            'controls_general'		=> wp_json_encode(
 				array_merge(
 					array(
 						'#customize-control-botiga_section_hb_wrapper__header_builder_goto_sections',
@@ -49,7 +50,7 @@ $wp_customize->add_control(
 					array_map( function( $name ){ return "#customize-control-$name"; }, $opts_to_move[ 'general' ] )
 				)
             ),
-            'controls_design'		=> json_encode(
+            'controls_design'		=> wp_json_encode(
 				array(
 					'#customize-control-botiga_section_hb_wrapper__header_builder_background_color',
 					'#customize-control-botiga_section_hb_wrapper__header_builder_divider2',
@@ -147,6 +148,27 @@ $wp_customize->add_control(
         'priority'        => 26
 	) 
 );
+
+// Mobile breakpoint.
+$wp_customize->add_setting( 'mobile_breakpoint', array(
+	'default'           => 1024,
+	'sanitize_callback' => 'absint',
+) );            
+$wp_customize->add_control( new Botiga_Responsive_Slider( $wp_customize, 'mobile_breakpoint',
+	array(
+		'label'           => esc_html__( 'Mobile Breakpoint', 'botiga' ),
+		'section'         => 'botiga_section_hb_wrapper',
+		'is_responsive'   => 0,
+		'settings'        => array(
+			'size_desktop'      => 'mobile_breakpoint',
+		),
+		'input_attrs'     => array(
+			'min'   => 0,
+			'max'   => 2000,
+		),
+		'priority'        => 20,
+	)
+) );
 
 /**
  * Design (Tab Content)
@@ -413,10 +435,11 @@ if( ! defined( 'BOTIGA_AWL_ACTIVE' ) && ! defined( 'BOTIGA_PRO_VERSION' ) ) {
 					esc_html__( 'An extra HTML component', 'botiga' ),
 					esc_html__( 'A shortcode component', 'botiga' ),
 					esc_html__( 'A login button', 'botiga' ),
-					esc_html__( 'A Polylang/WPML language switcher', 'botiga' ),
 					esc_html__( 'Polylang/WPML language switcher component', 'botiga' )
 				),
 				'section'       => 'botiga_section_hb_wrapper',
+				'button_link' => botiga_upgrade_link( 'theme_customizer_deep', 'Header Builder Upgrade Button' ),
+				'all_features_link' => botiga_upgrade_link( 'theme_customizer_deep', 'Header Builder All Features Link', '#see-all-features' ),
 				'priority'      => 999
 			)
 		) 

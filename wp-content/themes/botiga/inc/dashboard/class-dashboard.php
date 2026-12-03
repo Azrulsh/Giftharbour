@@ -27,9 +27,6 @@ class Botiga_Dashboard
      * Constructor.
      */
     public function __construct() {
-        if ( defined('BOTIGA_AWL_ACTIVE') ) {
-            return;
-        }
 
         // Display conditions ajax callback needs to be loaded before. 
         if( defined( 'BOTIGA_PRO_VERSION' ) ) {
@@ -40,13 +37,32 @@ class Botiga_Dashboard
             return;
         }
 
+		// White Label active: hide the theme dashboard from the admin menu, but
+		// keep it reachable by direct URL (admin.php?page=botiga-dashboard) so the
+		// agency can still edit settings and switch White Label off. Register only
+		// the page, its assets, and the settings save handlers needed by the
+		// directly accessible dashboard.
+        if ( defined( 'BOTIGA_AWL_ACTIVE' ) ) {
+            if( $this->is_botiga_dashboard_page() ) {
+                add_action( 'init', array( $this, 'set_settings' ) );
+                add_action( 'admin_enqueue_scripts', array( $this, 'admin_enqueue_scripts' ) );
+            }
+
+            add_action( 'admin_menu', array( $this, 'add_menu_page' ) );
+            add_action( 'wp_ajax_botiga_white_label_save_handler', array( $this, 'ajax_white_label_save_handler' ) );
+			add_action( 'wp_ajax_botiga_option_switcher_handler', array( $this, 'ajax_option_switcher_handler' ) );
+
+            return;
+        }
+
         if( $this->is_themes_page() || $this->is_botiga_dashboard_page() ) {
-            add_action('init', array($this, 'set_settings'));
-            add_action('admin_enqueue_scripts', array($this, 'admin_enqueue_scripts'));
+            add_action('init', array( $this, 'set_settings' ));
+            add_action('admin_enqueue_scripts', array( $this, 'admin_enqueue_scripts' ));
         }
 
         if( $this->is_botiga_dashboard_page() ) {
             add_filter( 'admin_footer_text', array( $this, 'admin_footer_text' ) );
+            add_filter( 'submenu_file', array( $this, 'set_current_submenu_file' ), 10, 2 );
 
             if( defined( 'BOTIGA_PRO_VERSION' ) ) {
                 add_action( 'admin_footer', array( $this, 'templates_builder_display_conditions_script_template' ) );
@@ -55,15 +71,20 @@ class Botiga_Dashboard
 
         add_filter('woocommerce_enable_setup_wizard', '__return_false');
 
-        add_action('admin_menu', array($this, 'add_menu_page'));
-        add_action('admin_footer', array($this, 'add_admin_footer_internal_scripts'));
-        add_action('admin_notices', array($this, 'html_notice'));
+        add_action('admin_menu', array( $this, 'add_menu_page' ));
+        add_action('admin_head', array( $this, 'admin_menu_icon_style' ));
+        add_action('admin_footer', array( $this, 'add_admin_footer_internal_scripts' ));
+        add_action('admin_notices', array( $this, 'html_notice' ));
         
-        add_action('wp_ajax_botiga_notifications_read', array($this, 'ajax_notifications_read'));
+        add_action('wp_ajax_botiga_notifications_read', array( $this, 'ajax_notifications_read' ));
 
-        add_action('wp_ajax_botiga_plugin', array($this, 'ajax_plugin'));
-        add_action('wp_ajax_botiga_dismissed_handler', array($this, 'ajax_dismissed_handler'));
+        add_action('wp_ajax_botiga_plugin', array( $this, 'ajax_plugin' ));
+        add_action('wp_ajax_botiga_dismissed_handler', array( $this, 'ajax_dismissed_handler' ));
 
+        add_action( 'wp_ajax_botiga_option_switcher_handler', array( $this, 'ajax_option_switcher_handler' ) );
+
+        add_action( 'wp_ajax_botiga_white_label_save_handler', array( $this, 'ajax_white_label_save_handler' ) );
+        
         add_action( 'wp_ajax_botiga_module_activation_handler', array( $this, 'ajax_module_activation_handler' ) );
         add_action( 'wp_ajax_botiga_module_activation_all_handler', array( $this, 'ajax_module_activation_all_handler' ) );
 
@@ -74,9 +95,10 @@ class Botiga_Dashboard
             add_action( 'wp_ajax_edit_template_part_callback', array( $this, 'edit_template_part_callback' ) );
         }
 
-        add_action('switch_theme', array($this, 'reset_notices'));
-        add_action('after_switch_theme', array($this, 'reset_notices'));
-
+        add_action('switch_theme', array( $this, 'reset_notices' ));
+        add_action('after_switch_theme', array( $this, 'reset_notices' ));
+        
+        add_filter( 'botiga_dashboard_notification_changelog_content', array( $this, 'filter_fixed_changelog_content' ) );
     }
     
     /**
@@ -94,7 +116,69 @@ class Botiga_Dashboard
      */
     public function is_botiga_dashboard_page() {
         global $pagenow;
+
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
         return $pagenow === 'admin.php' && ( isset( $_GET[ 'page' ] ) && $_GET[ 'page' ] === 'botiga-dashboard' );
+    }
+
+    /**
+     * Set the active Botiga dashboard submenu item.
+     *
+     * @since 2.4.9
+     *
+     * @param string $submenu_file Current submenu file.
+     * @param string $parent_file  Current parent file.
+     *
+     * @return string
+     */
+    public function set_current_submenu_file( $submenu_file, $parent_file ) {
+        global $submenu;
+
+        if ( 'botiga-dashboard' !== $parent_file ) {
+            return $submenu_file;
+        }
+
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        $module_page = isset( $_GET['module-page'] ) ? sanitize_key( wp_unslash( $_GET['module-page'] ) ) : '';
+
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        $tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : '';
+
+        $query_key   = '';
+        $query_value = '';
+
+        if ( $module_page ) {
+            $query_key   = 'module-page';
+            $query_value = $module_page;
+        } elseif ( $tab ) {
+            $query_key   = 'tab';
+            $query_value = $tab;
+        }
+
+        if ( $query_key && ! empty( $submenu['botiga-dashboard'] ) ) {
+            foreach ( $submenu['botiga-dashboard'] as $submenu_item ) {
+                if ( empty( $submenu_item[2] ) ) {
+                    continue;
+                }
+
+                $query = wp_parse_url( $submenu_item[2], PHP_URL_QUERY );
+
+                if ( ! $query ) {
+                    continue;
+                }
+
+                parse_str( $query, $query_args );
+
+                if (
+                    isset( $query_args[ $query_key ] ) &&
+                    $query_value === sanitize_key( $query_args[ $query_key ] )
+                ) {
+                    return $submenu_item[2];
+                }
+            }
+        }
+
+        return get_admin_url() . 'admin.php?page=botiga-dashboard';
     }
 
     /**
@@ -102,8 +186,13 @@ class Botiga_Dashboard
      *
      * @param array $settings The settings.
      */
-    public function set_settings()
-    {
+    public function set_settings() {
+
+        /**
+         * Hook 'botiga_dashboard_settings'
+         *
+         * @since 1.0.0
+         */
         $this->settings = apply_filters('botiga_dashboard_settings', array());
     }
 
@@ -111,6 +200,8 @@ class Botiga_Dashboard
      * Add menu page
      */
     public function add_menu_page() {
+        $is_legacy_tb = get_option( 'botiga-legacy-templates-builder', false ) == true;
+        $is_templates_builder_v3 = get_option( 'botiga_templates_builder_v3', 'yes' ) === 'yes';
 
         // Add main 'Botiga' page
         add_menu_page( // phpcs:ignore WPThemeReview.PluginTerritory.NoAddAdminPages.add_menu_pages_add_menu_page
@@ -118,8 +209,8 @@ class Botiga_Dashboard
             esc_html__('Botiga', 'botiga'), 
             'manage_options', 
             isset( $this->settings['menu_slug'] ) ? $this->settings['menu_slug'] : 'botiga-dashboard', 
-            array($this, 'html_dashboard'),
-            get_template_directory_uri() . '/assets/img/admin/botiga-icon.svg',
+            array( $this, 'html_dashboard' ),
+            'none',
             58.9
         );
 
@@ -135,7 +226,7 @@ class Botiga_Dashboard
         );
 
         // Add 'Customize' link
-        $customize_url = add_query_arg( 'return', urlencode( remove_query_arg( wp_removable_query_args(), isset( $_SERVER['REQUEST_URI'] ) ? esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '' ) ), 'customize.php' );
+        $customize_url = add_query_arg( 'return', rawurlencode( remove_query_arg( wp_removable_query_args(), isset( $_SERVER['REQUEST_URI'] ) ? esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '' ) ), 'customize.php' );
         add_submenu_page( // phpcs:ignore WPThemeReview.PluginTerritory.NoAddAdminPages.add_menu_pages_add_submenu_page
             'botiga-dashboard',
             esc_html__('Customize', 'botiga'),
@@ -157,19 +248,86 @@ class Botiga_Dashboard
             2
         );
 
-        // Add 'Upgrade' link
-        if( ! defined( 'BOTIGA_PRO_VERSION' ) ) {
+        // Add 'Templates Builder' link
+        if ( ! $is_legacy_tb ) {
             add_submenu_page( // phpcs:ignore WPThemeReview.PluginTerritory.NoAddAdminPages.add_menu_pages_add_submenu_page
                 'botiga-dashboard',
-                esc_html__('Upgrade Botiga', 'botiga'),
-                esc_html__('Upgrade Botiga', 'botiga'),
+                esc_html__('Templates Builder', 'botiga'),
+                esc_html__('Templates Builder', 'botiga'),
                 'manage_options',
-                'https://athemes.com/botiga-upgrade?utm_source=theme_submenu_page&utm_medium=button&utm_campaign=Botiga',
+                $is_templates_builder_v3 ? get_admin_url() . 'admin.php?page=botiga-dashboard&tab=templates-builder' : get_admin_url() . 'admin.php?page=botiga-dashboard&tab=builder',
                 '',
                 3
             );
         }
+
+        // Add 'Product Filters' link
+        add_submenu_page( // phpcs:ignore WPThemeReview.PluginTerritory.NoAddAdminPages.add_menu_pages_add_submenu_page
+            'botiga-dashboard',
+            esc_html__('Product Filters', 'botiga'),
+            esc_html__('Product Filters', 'botiga'),
+            'manage_options',
+            get_admin_url() . 'admin.php?page=botiga-dashboard&tab=products-filter',
+            '',
+            4
+        );
+
+        // Add 'Upgrade' link
+        if( ! defined( 'BOTIGA_PRO_VERSION' ) ) {
+            add_submenu_page( // phpcs:ignore WPThemeReview.PluginTerritory.NoAddAdminPages.add_menu_pages_add_submenu_page
+                'botiga-dashboard',
+                esc_html__('Upgrade to Pro', 'botiga'),
+                esc_html__('Upgrade to Pro', 'botiga'),
+                'manage_options',
+                botiga_upgrade_link( 'theme_submenu_page' ),
+                '',
+                5
+            );
+        }
+
+        // White Label: keep the page registered (so admin.php?page=botiga-dashboard
+        // still works by direct URL) but drop it from the admin menu so clients
+        // don't see the Botiga branding. remove_menu_page() only hides the menu
+        // entry — the page callback and its capability check remain active.
+        if ( defined( 'BOTIGA_AWL_ACTIVE' ) ) {
+            $botiga_awl_menu_slug = isset( $this->settings['menu_slug'] ) ? $this->settings['menu_slug'] : 'botiga-dashboard';
+            remove_menu_page( $botiga_awl_menu_slug );
+        }
     }
+
+	/**
+	 * Paint the top-level menu icon.
+	 *
+	 * @return void
+	 */
+	public function admin_menu_icon_style() {
+		$menu_slug = isset( $this->settings['menu_slug'] ) ? $this->settings['menu_slug'] : 'botiga-dashboard';
+
+		// Percent-encoded copy of assets/img/admin/botiga-icon.svg.
+		$icon = 'data:image/svg+xml,%3Csvg%20width%3D%2220%22%20height%3D%2234%22%20viewBox%3D%220%205%2028%2034%22%20fill%3D%22none%22%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Cpath%20d%3D%22M26.8202%2014.2872L13.9437%205.25205L7.63218e-06%2012.5331L12.8765%2021.5683L26.8202%2014.2872Z%22%20fill%3D%22%23fff%22%2F%3E%3Cpath%20d%3D%22M27.5443%2016.0717L27.4676%2031.8017L13.4632%2038.9654L13.54%2023.2354L27.5443%2016.0717Z%22%20fill%3D%22%23fff%22%2F%3E%3C%2Fsvg%3E';
+		?>
+		<style id="botiga-admin-menu-icon">
+			#adminmenu .toplevel_page_<?php echo esc_attr( $menu_slug ); ?> div.wp-menu-image::before {
+				content: "";
+				width: 20px;
+				background-color: currentColor;
+				-webkit-mask-image: url("<?php echo esc_attr( $icon ); ?>");
+				mask-image: url("<?php echo esc_attr( $icon ); ?>");
+				-webkit-mask-repeat: no-repeat;
+				mask-repeat: no-repeat;
+				-webkit-mask-position: center;
+				mask-position: center;
+				-webkit-mask-size: contain;
+				mask-size: contain;
+			}
+			@media (forced-colors: active) {
+				#adminmenu .toplevel_page_<?php echo esc_attr( $menu_slug ); ?> div.wp-menu-image::before {
+					background-color: CanvasText;
+				}
+			}
+		</style>
+		<?php
+	}
 
     /**
      * Admin footer style.
@@ -182,14 +340,18 @@ class Botiga_Dashboard
             #adminmenu .toplevel_page_botiga-dashboard .wp-submenu a[href="admin.php?page=botiga-dashboard"] {
                 display: none;
             }
-            #adminmenu .toplevel_page_botiga-dashboard .wp-submenu a[href="https://athemes.com/botiga-upgrade?utm_source=theme_submenu_page&utm_medium=button&utm_campaign=Botiga"] {
+            #adminmenu .toplevel_page_botiga-dashboard .wp-submenu a[href*="/botiga-upgrade/"] {
                 background-color: green;
                 color: #FFF;
             }
         </style>
         <script type="text/javascript">
             document.addEventListener("DOMContentLoaded", function() {
-                const botigaUpsellMenuItem = document.querySelector( '#adminmenu .toplevel_page_botiga-dashboard .wp-submenu a[href="https://athemes.com/botiga-upgrade?utm_source=theme_submenu_page&utm_medium=button&utm_campaign=Botiga"]' );
+                const botigaUpsellMenuItem = document.querySelector( '#adminmenu .toplevel_page_botiga-dashboard .wp-submenu a[href*=\"/botiga-upgrade/\"]' );
+
+                if ( ! botigaUpsellMenuItem ) {
+                    return;
+                }
 
                 botigaUpsellMenuItem.addEventListener( 'click', function( e ){
                     e.preventDefault();
@@ -214,10 +376,12 @@ class Botiga_Dashboard
             wp_enqueue_style('botiga-dashboard-rtl', get_template_directory_uri() . '/assets/css/admin/botiga-dashboard-rtl.min.css', array(), BOTIGA_VERSION);
         }
 
-        wp_enqueue_script('botiga-dashboard', get_template_directory_uri() . '/assets/js/admin/botiga-dashboard.min.js', array('jquery', 'wp-util', 'jquery-ui-sortable'), BOTIGA_VERSION, true);
+        wp_enqueue_script('botiga-dashboard', get_template_directory_uri() . '/assets/js/admin/botiga-dashboard.min.js', array( 'jquery', 'wp-util', 'jquery-ui-sortable' ), BOTIGA_VERSION, true);
 
         wp_enqueue_script( 'botiga-select2-js', get_template_directory_uri() . '/assets/vendor/select2/select2.full.min.js', array( 'jquery' ), '4.0.6', true );
 		wp_enqueue_style( 'botiga-select2-css', get_template_directory_uri() . '/assets/vendor/select2/select2.min.css', array(), '4.0.6', 'all' );
+
+        wp_enqueue_style('wp-components');
 
         wp_localize_script('botiga-dashboard', 'botiga_dashboard', array(
             'ajax_url' => admin_url('admin-ajax.php'),
@@ -239,6 +403,40 @@ class Botiga_Dashboard
                 'failed_message' => esc_html__('Something went wrong, contact support.', 'botiga'),
             ),
         ));
+
+        // White Label section (Settings > White Label): dedicated assets.
+        $white_label_available = function_exists( 'botiga_white_label_is_available' ) ? botiga_white_label_is_available() : false;
+
+        $white_label_upgrade_url = function_exists( 'botiga_upgrade_link' )
+            ? botiga_upgrade_link( 'theme_dashboard', 'Settings > White Label Upsell', 'agency' )
+            : 'https://athemes.com/botiga-upgrade/';
+
+        $white_label_license_url = add_query_arg(
+            array(
+                'page'        => 'botiga-dashboard',
+                'tab'         => 'settings',
+                'current_tab' => 'general',
+            ),
+            admin_url( 'admin.php' )
+        );
+
+        wp_enqueue_style( 'botiga-white-label', get_template_directory_uri() . '/assets/css/admin/botiga-white-label.min.css', array( 'botiga-dashboard' ), BOTIGA_VERSION );
+
+        wp_enqueue_script( 'botiga-white-label', get_template_directory_uri() . '/assets/js/admin/botiga-white-label.min.js', array( 'jquery' ), BOTIGA_VERSION, true );
+
+        wp_localize_script( 'botiga-white-label', 'botigaWhiteLabel', array(
+            'ajax_url'     => admin_url( 'admin-ajax.php' ),
+            'nonce'        => wp_create_nonce( 'nonce-bt-dashboard' ),
+            'is_available' => (bool) $white_label_available,
+            'upgrade_url'  => esc_url_raw( $white_label_upgrade_url ),
+            'license_url'  => esc_url_raw( $white_label_license_url ),
+            'i18n'         => array(
+                'saving' => esc_html__( 'Saving...', 'botiga' ),
+                'saved'  => esc_html__( 'Saved!', 'botiga' ),
+                'save'   => esc_html__( 'Save Changes', 'botiga' ),
+                'error'  => esc_html__( 'Something went wrong, please try again.', 'botiga' ),
+            ),
+        ) );
     }
 
     /**
@@ -259,12 +457,11 @@ class Botiga_Dashboard
 
         if (!file_exists(WP_PLUGIN_DIR . '/' . $plugin_path)) {
             return 'not_installed';
-        } elseif (in_array($plugin_path, (array) get_option('active_plugins', array()), true) || is_plugin_active_for_network($plugin_path)) {
+        } elseif (in_array($plugin_path, (array) get_option('active_plugins', array())) || is_plugin_active_for_network($plugin_path)) {
             return 'active';
         } else {
             return 'inactive';
         }
-
     }
 
     /**
@@ -284,7 +481,6 @@ class Botiga_Dashboard
         }
 
         return get_plugin_data(WP_PLUGIN_DIR . '/' . $plugin_path);
-
     }
 
     /**
@@ -429,7 +625,7 @@ class Botiga_Dashboard
                 $this->install_plugin($plugin_slug);
                 $this->activate_plugin($plugin_path);
 
-            } else if ('inactive' === $this->get_plugin_status($plugin_path)) {
+            } elseif ('inactive' == $this->get_plugin_status($plugin_path)) {
 
                 $this->activate_plugin($plugin_path);
 
@@ -439,7 +635,7 @@ class Botiga_Dashboard
                 wp_send_json_success();
             }
 
-        } else if ($plugin_type === 'deactivate') {
+        } elseif ($plugin_type == 'deactivate') {
 
             $this->deactivate_plugin($plugin_path);
 
@@ -449,7 +645,7 @@ class Botiga_Dashboard
 
         }
 
-        wp_send_json_error(esc_html__('Failed to initialize or activate importer plugin.', 'botiga'));
+        wp_send_json_error(esc_html__('Failed to initialize or activate the plugin.', 'botiga'));
     }
 
     /**
@@ -464,7 +660,6 @@ class Botiga_Dashboard
         }
 
         wp_send_json_error();
-
     }
 
     /**
@@ -472,6 +667,111 @@ class Botiga_Dashboard
      */
     public function reset_notices() {
         delete_transient(sprintf('%s_hero_notice', get_template()));
+    }
+
+    /**
+     * Option switcher handler.
+     */
+    public function ajax_option_switcher_handler() {
+        check_ajax_referer( 'nonce-bt-dashboard', 'nonce' );
+
+        if( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error();
+        }
+
+        $option_id = ( isset( $_POST[ 'optionId' ] ) ) ? sanitize_text_field( wp_unslash( $_POST['optionId'] ) ) : '';
+        $activate  = ( isset( $_POST[ 'activate' ] ) ) ? sanitize_text_field( wp_unslash( $_POST['activate'] ) ) : '';
+
+        // Convert string to boolean
+        $activate = ( $activate === 'true' ) ? 'yes' : 'no';
+
+        if ( empty( $option_id ) ) {
+            wp_send_json_error();
+        }
+
+        update_option( $option_id, $activate );
+
+        wp_send_json_success();
+    }
+
+    /**
+     * White Label settings save handler (Settings > White Label, Agency tier).
+     *
+     * Writes the submitted values into the aThemes White Label plugin's own
+     * option ("athemes_white_label_settings") using its exact keys, so the
+     * plugin reads and applies them. This is only the in-dashboard input
+     * surface — it does not reimplement any white-labeling behaviour.
+     */
+    public function ajax_white_label_save_handler() {
+        check_ajax_referer( 'nonce-bt-dashboard', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( array( 'message' => esc_html__( 'You are not allowed to do this.', 'botiga' ) ) );
+        }
+
+        // Re-check eligibility server-side: only Agency-tier sites may save,
+        // regardless of what the client submits.
+        $is_available = function_exists( 'botiga_white_label_is_available' ) ? botiga_white_label_is_available() : false;
+        if ( ! $is_available ) {
+            wp_send_json_error( array( 'message' => esc_html__( 'White Label is available on the Agency plan.', 'botiga' ) ) );
+        }
+
+        // Preserve any keys the dashboard doesn't manage (e.g. per-plugin branding).
+        $stored = get_option( 'athemes_white_label_settings', array() );
+        if ( ! is_array( $stored ) ) {
+            $stored = array();
+        }
+
+        $text_fields = array( 'awl_agency_name', 'awl_theme_name' );
+        foreach ( $text_fields as $field ) {
+            if ( isset( $_POST[ $field ] ) ) {
+                $stored[ $field ] = sanitize_text_field( wp_unslash( $_POST[ $field ] ) );
+            }
+        }
+
+        $textarea_fields = array( 'awl_theme_description' );
+        foreach ( $textarea_fields as $field ) {
+            if ( isset( $_POST[ $field ] ) ) {
+                $stored[ $field ] = sanitize_textarea_field( wp_unslash( $_POST[ $field ] ) );
+            }
+        }
+
+        $url_fields = array( 'awl_agency_url', 'awl_theme_screenshot' );
+        foreach ( $url_fields as $field ) {
+            if ( isset( $_POST[ $field ] ) ) {
+                $stored[ $field ] = esc_url_raw( wp_unslash( $_POST[ $field ] ) );
+            }
+        }
+
+        $activate = ( isset( $_POST['activate_white_label'] ) && '1' === sanitize_text_field( wp_unslash( $_POST['activate_white_label'] ) ) );
+        if ( $activate ) {
+            $stored['activate_white_label'] = 1;
+        } else {
+            unset( $stored['activate_white_label'] );
+        }
+
+        /**
+         * Allow Botiga Pro (or other extensions) to sanitize and merge their own
+         * White Label fields (e.g. the per-plugin hide toggles). The request is
+         * already authorised above (nonce + manage_options + Agency re-check); the
+         * callback is responsible for sanitizing each field it reads.
+         *
+         * @param array $stored The settings about to be saved.
+         * @param array $posted The unslashed $_POST payload.
+         */
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- nonce verified via check_ajax_referer; extensions sanitize their own keys.
+        $stored = apply_filters( 'botiga_white_label_save_settings', $stored, wp_unslash( $_POST ) );
+
+        update_option( 'athemes_white_label_settings', $stored );
+
+        wp_send_json_success(
+            array(
+                // Enabling White Label defines BOTIGA_AWL_ACTIVE on the next load,
+                // which hides the theme dashboard — let the client warn the user.
+                'white_label_active' => $activate,
+                'message'            => esc_html__( 'Saved!', 'botiga' ),
+            )
+        );
     }
 
     /**
@@ -484,13 +784,13 @@ class Botiga_Dashboard
             wp_send_json_error();
         }
 
-        $module   = ( isset( $_POST[ 'module' ] ) ) ? sanitize_text_field( wp_unslash( $_POST['module'] ) ) : '';
+        $module   = isset( $_POST['module'] ) ? sanitize_key( wp_unslash( $_POST['module'] ) ) : '';
         $activate = ( isset( $_POST[ 'activate' ] ) ) ? sanitize_text_field( wp_unslash( $_POST['activate'] ) ) : '';
 
         // Convert string to boolean
         $activate = ( $activate === 'true' ) ? true : false;
 
-        if ( empty( $module ) ) {
+        if ( empty( $module ) || ! in_array( $module, botiga_get_available_modules_ids(), true ) ) {
             wp_send_json_error();
         }
 
@@ -498,6 +798,30 @@ class Botiga_Dashboard
         $modules[ $module ] = $activate;
 
         update_option( 'botiga-modules', $modules );
+
+        if ( $activate ) {
+
+            /**
+             * Hook 'botiga_admin_module_activated'.
+             * Fires after a module is activated.
+             * 
+             * @param string $module Module ID.
+             * 
+             * @since 2.2.1
+             */
+            do_action( 'botiga_admin_module_activated', $module );
+        } else {
+
+            /**
+             * Hook 'botiga_admin_module_deactivated'.
+             * Fires after a module is deactivated.
+             * 
+             * @param string $module Module ID.
+             * 
+             * @since 2.2.1
+             */
+            do_action( 'botiga_admin_module_deactivated', $module );
+        }
 
         wp_send_json_success();
     }
@@ -538,6 +862,31 @@ class Botiga_Dashboard
         // Update modules option
         update_option( 'botiga-modules', $modules );
 
+        if ( $activate ) {
+
+            /**
+             * Hook 'botiga_admin_all_modules_activated'.
+             * Fires after all modules are activated.
+             * 
+             * @param array $modules Modules list.
+             * 
+             * @since 2.2.1
+             */
+            do_action( 'botiga_admin_all_modules_activated', $modules );
+        } else {
+
+            /**
+             * Hook 'botiga_admin_all_modules_deactivated'.
+             * Fires after all modules are deactivated.
+             * 
+             * @param array $modules Modules list.
+             * 
+             * @since 2.2.1
+             */
+            do_action( 'botiga_admin_all_modules_deactivated', $modules );
+        }
+        
+
         wp_send_json_success();
     }
 
@@ -547,8 +896,8 @@ class Botiga_Dashboard
     public function admin_footer_text() {
         $text = sprintf(
 			/* translators: %s: https://wordpress.org/ */
-			__( 'Thank you for creating the website with <a href="%s" class="botiga-dashboard-footer-link" target="_blank">Botiga</a>.', 'botiga' ),
-			'https://athemes.com/botiga-upgrade/'
+			__( 'Thank you for creating your website with <a href="%s" class="botiga-dashboard-footer-link" target="_blank">Botiga</a>.', 'botiga' ),
+			'https://athemes.com/theme/botiga/'
 		);
 
         return $text;
@@ -589,12 +938,31 @@ class Botiga_Dashboard
             wp_send_json_error();
         }
 
-        $data = isset( $_POST[ 'data' ] ) ? stripslashes_deep( $_POST[ 'data' ] ) : array();
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+        $data = isset( $_POST[ 'data' ] ) ? $this->sanitize_array_deep($_POST['data']) : array();
     
         update_option('botiga_template_builder_data', $data);
     
         wp_send_json_success($data);
     } 
+
+    /**
+     * Sanitize array deep.
+     */
+    private function sanitize_array_deep( $array_data ) {
+        return array_map( array( $this, 'sanitize_recursive' ), $array_data );
+    }
+    
+    /**
+     * Sanitize recursive.
+     */
+    private function sanitize_recursive( $value ) {
+        if ( is_array( $value ) ) {
+            return $this->sanitize_array_deep( $value );
+        } else {
+            return sanitize_text_field( wp_unslash( $value ) );
+        }
+    }
 
     /**
      * Insert a new template
@@ -627,7 +995,7 @@ class Botiga_Dashboard
 
 			$post_title     = __( 'Botiga Template Part - ', 'botiga' ) . str_replace( 'botiga-template-', '', $key ) . '-' . sanitize_text_field( wp_unslash( $_POST['part_type'] ) );
 
-			$params = array(
+            $params = array(
 				'post_content' => '',
 				'post_type'    => 'athemes_hf',
 				'post_title'   => $post_title,
@@ -657,6 +1025,10 @@ class Botiga_Dashboard
 			'url'   => $edit_url,
 			'id'    => $post_id,
 			'title' => $post_title,
+            'author' => get_the_author_meta( 'display_name', get_post_field( 'post_author', $post_id ) ),
+            'author_image' => get_avatar_url( get_the_author_meta( 'ID', get_post_field( 'post_author', $post_id ) ), array( 'size' => 32 ) ),
+            'date' => get_the_date( '', $post_id ),
+            'preview_url' => get_permalink( $post_id ),
 		);
 
 		wp_send_json_success( $result );
@@ -702,9 +1074,9 @@ class Botiga_Dashboard
      */
     public function get_template_parts() {
         $args = array(
-            'numberposts' 	=> -1, // phpcs:ignore WPThemeReview.CoreFunctionality.PostsPerPage.posts_per_page_numberposts
-            'post_type'   	=> 'athemes_hf',
-        );	
+            'numberposts'   => -1, // phpcs:ignore WPThemeReview.CoreFunctionality.PostsPerPage.posts_per_page_numberposts
+            'post_type'     => 'athemes_hf',
+        );  
 
         $posts = get_posts( $args );
 
@@ -779,86 +1151,13 @@ class Botiga_Dashboard
      * HTML Dashboard
      */
     public function html_dashboard() {
-        $user_id             = get_current_user_id();
-        $current_user        = wp_get_current_user();
-        $notification_read   = $this->latest_notification_is_read();
-        $notifications_count = 1;
-
-        ?>
-      	<div class="botiga-dashboard botiga-dashboard-wrap">
-			<div class="botiga-dashboard-top-bar">
-				<a href="<?php echo esc_url($this->settings['upgrade_pro']); ?>" class="botiga-dashboard-top-bar-logo" target="_blank">
-					<svg width="96" height="24" viewBox="0 0 96 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-						<path fill-rule="evenodd" clip-rule="evenodd" d="M23.4693 1.32313L8.45381 14.3107L0.67962 4.82163L23.4693 1.32313Z" fill="#335EEA"/>
-						<path fill-rule="evenodd" clip-rule="evenodd" d="M23.2942 1.17329L8.23868 14.112L16.0129 23.601L23.2942 1.17329Z" fill="#BECCF9"/>
-						<path fill-rule="evenodd" clip-rule="evenodd" d="M54.4276 12.8764C54.4276 10.7582 52.94 9.55047 51.2709 9.55047C49.6019 9.55047 48.8399 10.8325 48.8399 10.8325V4.53369H46.6629V18.5807H48.8399V12.7835C48.8399 12.7835 49.4205 11.6315 50.5453 11.6315C51.4886 11.6315 52.2506 12.1703 52.2506 13.4338V18.5807H54.4276V12.8764ZM39.9463 18.5807V7.6924H36.4449V5.57421H45.6247V7.6924H42.1233V18.5807H39.9463ZM36.604 12.8392C36.604 10.8325 35.1527 9.55047 32.6854 9.55047C30.8894 9.55047 29.2929 10.3494 29.2929 10.3494L30.0004 12.1889C30.0004 12.1889 31.3248 11.5386 32.5766 11.5386C33.3385 11.5386 34.427 11.9102 34.427 13.0622V13.5639C34.427 13.5639 33.6107 12.9321 32.0323 12.9321C30.1637 12.9321 28.658 14.1585 28.658 15.8493C28.658 17.7259 30.1456 18.8036 31.7602 18.8036C33.7014 18.8036 34.5903 17.4658 34.5903 17.4658V18.5807H36.604V12.8392ZM34.427 15.9236C34.427 15.9236 33.7376 16.9456 32.4314 16.9456C31.7602 16.9456 30.8713 16.7412 30.8713 15.8121C30.8713 14.8645 31.7965 14.5672 32.4677 14.5672C33.6469 14.5672 34.427 15.0132 34.427 15.0132V15.9236ZM59.7836 9.55047C62.142 9.55047 64.1195 11.4271 64.1195 14.1399C64.1195 14.3071 64.1195 14.6416 64.1013 14.976H57.6791C57.8424 15.7564 58.7314 16.7598 60.092 16.7598C61.5978 16.7598 62.4504 15.8679 62.4504 15.8679L63.5389 17.5401C63.5389 17.5401 62.1783 18.8036 60.092 18.8036C57.4796 18.8036 55.4659 16.7598 55.4659 14.177C55.4659 11.5943 57.2982 9.55047 59.7836 9.55047ZM61.9425 13.3595H57.6792C57.7517 12.5791 58.3867 11.5758 59.7836 11.5758C61.2168 11.5758 61.9062 12.5977 61.9425 13.3595ZM72.3963 11.0926C72.3987 11.0875 73.1253 9.55047 75.1357 9.55047C76.8773 9.55047 78.1472 10.7954 78.1472 12.9136V18.5807H75.9702V13.4896C75.9702 12.2818 75.5167 11.6315 74.4282 11.6315C73.2852 11.6315 72.741 12.7649 72.741 12.7649V18.5807H70.564V13.4896C70.564 12.2818 70.1104 11.6315 69.0219 11.6315C67.879 11.6315 67.3347 12.7649 67.3347 12.7649V18.5807H65.1577V9.77343H67.1896V11.0555C67.1896 11.0555 67.9697 9.55047 69.7294 9.55047C71.7947 9.55047 72.3946 11.0884 72.3963 11.0926ZM87.8391 14.1399C87.8391 11.4271 85.8616 9.55047 83.5032 9.55047C81.0178 9.55047 79.1855 11.5943 79.1855 14.177C79.1855 16.7598 81.1992 18.8036 83.8116 18.8036C85.8979 18.8036 87.2585 17.5401 87.2585 17.5401L86.17 15.8679C86.17 15.8679 85.3174 16.7598 83.8116 16.7598C82.451 16.7598 81.562 15.7564 81.3988 14.976H87.8209C87.8391 14.6416 87.8391 14.3071 87.8391 14.1399ZM81.3988 13.3595H85.6621C85.6258 12.5977 84.9364 11.5758 83.5032 11.5758C82.1063 11.5758 81.4713 12.5791 81.3988 13.3595ZM89.5486 15.5892L88.3331 17.2057C88.3331 17.2057 89.6937 18.8036 92.2154 18.8036C94.4106 18.8036 95.9708 17.5959 95.9708 16.0909C95.9708 14.2699 94.7553 13.6939 93.0499 13.3223C91.5986 13.0065 91.0181 12.8764 91.0181 12.3376C91.0181 11.7987 91.7619 11.5014 92.5783 11.5014C93.7393 11.5014 94.719 12.2632 94.719 12.2632L95.8075 10.6281C95.8075 10.6281 94.5194 9.55047 92.5783 9.55047C90.2198 9.55047 88.8773 10.9254 88.8773 12.3004C88.8773 13.9727 90.365 14.7159 92.0703 15.0875C93.3765 15.3662 93.7756 15.4777 93.7756 16.0537C93.7756 16.5925 93.0318 16.8527 92.1429 16.8527C90.6915 16.8527 89.5486 15.5892 89.5486 15.5892Z" fill="#101517"/>
-					</svg>
-				</a>
-				<div class="botiga-dashboard-top-bar-infos">
-					<div class="botiga-dashboard-top-bar-info-item">
-						<div class="botiga-dashboard-theme-version">
-							<strong><?php echo esc_html( ( ! $this->settings[ 'has_pro' ] ) ? BOTIGA_VERSION : BOTIGA_PRO_VERSION ); ?></strong>
-							<span class="botiga-dashboard-badge<?php echo ( $this->settings[ 'has_pro' ] ) ? ' botiga-dashboard-badge-pro' : ''; ?>">
-                                <?php echo esc_html( ( ! $this->settings[ 'has_pro' ] ) ? __( 'FREE', 'botiga' ) : __( 'PRO', 'botiga' ) ); ?>
-                            </span>
-						</div>
-					</div>
-                    <div class="botiga-dashboard-top-bar-info-item">
-						<a href="#" class="botiga-dashboard-theme-notifications<?php echo ( $notification_read ) ? ' read' : ''; ?>" title="<?php echo esc_attr__( 'Theme News', 'botiga' ); ?>">
-                            <span class="botiga-dashboard-notifications-count"><?php echo absint( $notifications_count ); ?></span>
-                            <svg width="13" height="11" viewBox="0 0 10 8" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                <path d="M8.86194 0.131242C8.75503 0.0584347 8.63276 0.0143876 8.50589 0.0029728C8.37902 -0.00844195 8.25143 0.0131252 8.13433 0.0657785L4.29726 1.65655C4.20642 1.69547 4.10927 1.71548 4.01119 1.71547H1.55473C1.34856 1.71547 1.15083 1.80168 1.00505 1.95514C0.859264 2.1086 0.777363 2.31674 0.777363 2.53377V2.59923H0V4.56315H0.777363V4.64825C0.782235 4.86185 0.866281 5.06498 1.01154 5.21422C1.1568 5.36346 1.35175 5.44697 1.55473 5.44691L2.48756 7.52866C2.55073 7.66885 2.65017 7.78744 2.77448 7.87081C2.89878 7.95418 3.04291 7.99896 3.1903 8H3.58209C3.78718 7.99827 3.98331 7.9113 4.12775 7.75802C4.27219 7.60475 4.35324 7.3976 4.35323 7.1817V5.52547L8.13433 7.11624C8.22733 7.1552 8.32652 7.17519 8.42662 7.17515C8.58191 7.17252 8.73314 7.12249 8.86194 7.03114C8.96423 6.95843 9.0486 6.86114 9.10808 6.7473C9.16755 6.63347 9.20043 6.50636 9.20398 6.3765V0.80552C9.20341 0.672312 9.17196 0.541263 9.11235 0.423757C9.05274 0.30625 8.96678 0.205839 8.86194 0.131242ZM3.57587 2.53377V4.64825H1.55473V2.53377H3.57587ZM3.57587 7.1817H3.18408L2.41915 5.44691H3.57587V7.1817ZM4.58333 4.74645C4.5095 4.70672 4.4325 4.67387 4.35323 4.64825V2.48794C4.43174 2.47089 4.50872 2.4468 4.58333 2.41593L8.42662 0.80552V6.35686L4.58333 4.74645ZM9.22264 2.76289V4.39949C9.42881 4.39949 9.62653 4.31327 9.77232 4.15981C9.9181 4.00635 10 3.79821 10 3.58119C10 3.36416 9.9181 3.15602 9.77232 3.00256C9.62653 2.8491 9.42881 2.76289 9.22264 2.76289Z" fill="#1E1E1E"/>
-                            </svg>
-						</a>
-					</div>
-					<div class="botiga-dashboard-top-bar-info-item">
-						<a href="<?php echo esc_url( $this->settings['website_link'] ); ?>" class="botiga-dashboard-theme-website" target="_blank">
-							<?php echo esc_html__( 'Website', 'botiga' ); ?>
-							<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
-								<path fill-rule="evenodd" clip-rule="evenodd" d="M13.6 2.40002H7.20002L8.00002 4.00002H11.264L6.39202 8.88002L7.52002 10.008L12 5.53602V8.00002L13.6 8.80002V2.40002ZM9.60002 9.60002V12H4.00002V6.40002H7.20002L8.80002 4.80002H2.40002V13.6H11.2V8.00002L9.60002 9.60002Z" fill="#3858E9"/>
-							</svg>
-						</a>
-					</div>
-				</div>
-			</div>
-
-            <?php require get_template_directory() . '/inc/dashboard/html-notifications-sidebar.php'; // phpcs:ignore WPThemeReview.CoreFunctionality.FileInclude.FileIncludeFound ?>
-        
-			<div class="botiga-dashboard-container">
-                <?php require get_template_directory() . '/inc/dashboard/html-hero.php'; // phpcs:ignore WPThemeReview.CoreFunctionality.FileInclude.FileIncludeFound ?>
-
-				<div class="botiga-dashboard-row bt-p-relative bt-zindex-2">
-					<div class="botiga-dashboard-column">
-						<?php require get_template_directory() . '/inc/dashboard/html-tabs-nav-items.php'; // phpcs:ignore WPThemeReview.CoreFunctionality.FileInclude.FileIncludeFound ?>
-					</div>
-				</div>
-				<div class="botiga-dashboard-row">
-					<div class="botiga-dashboard-column">
-						<?php 
-						$section = ( isset( $_GET['tab'] ) ) ? sanitize_text_field( wp_unslash( $_GET['tab'] ) ) : '';
-
-						foreach( $this->settings[ 'tabs' ] as $nav_tab_id => $nav_tab_title ) : 
-							$nav_tab_active = (($nav_tab && $nav_tab === $nav_tab_id) || (!$section && $nav_tab_id === 'home')) ? ' active' : '';
-
-							?>	
-                            <div class="botiga-dashboard-tab-content-wrapper" data-tab-wrapper-id="main">					
-                                <div class="botiga-dashboard-tab-content<?php echo esc_attr( $nav_tab_active ); ?>" data-tab-content-id="<?php echo esc_attr( $nav_tab_id ); ?>">
-                                    <?php require get_template_directory() . '/inc/dashboard/html-'. $nav_tab_id .'.php'; // phpcs:ignore WPThemeReview.CoreFunctionality.FileInclude.FileIncludeFound ?>
-                                </div>
-                            </div>
-						<?php endforeach; ?>
-					</div>
-				</div>
-			</div>
-      	</div>
-    <?php
+        require get_template_directory() . '/inc/dashboard/html-dashboard.php';
 	}
 
     /**
      * HTML Notice
      */
-    public function html_notice()
-    {
+    public function html_notice() {
 
         global $pagenow;
 
@@ -868,19 +1167,111 @@ class Botiga_Dashboard
 
             $transient = sprintf('%s_hero_notice', get_template());
 
-            if (!get_transient($transient)) {
-                ?>
-          <div class="botiga-dashboard botiga-dashboard-notice">
-            <div class="botiga-dashboard-dismissable dashicons dashicons-dismiss" data-notice="<?php echo esc_attr($transient); ?>"></div>
-            <?php require get_template_directory() . '/inc/dashboard/html-hero.php'; // phpcs:ignore WPThemeReview.CoreFunctionality.FileInclude.FileIncludeFound ?>
-          </div>
-        <?php
-}
-
+            if (!get_transient($transient)) { ?>
+                <div class="botiga-dashboard botiga-dashboard-notice">
+                <div class="botiga-dashboard-dismissable dashicons dashicons-dismiss" data-notice="<?php echo esc_attr($transient); ?>"></div>
+                <?php require get_template_directory() . '/inc/dashboard/html-hero.php'; // phpcs:ignore WPThemeReview.CoreFunctionality.FileInclude.FileIncludeFound ?>
+                </div>
+            <?php
+            }
         }
-
     }
+    
+	/**
+	 * Default filter for dashboard changelog content.
+	 *
+	 * Removes <li> items that contain a "changelog-fixed" tag.
+	 * If only fixed items exist, returns an empty string so the caller can skip that notification.
+	 *
+	 * @param string $content Raw changelog HTML content.
+	 *
+	 * @return string
+	 */
+	public function filter_fixed_changelog_content( $content ) {
+		if ( '' === $content ) {
+			return '';
+		}
 
+		// If there is no "changelog-fixed" marker at all, return early and keep everything.
+		if ( false === strpos( $content, 'changelog-fixed' ) ) {
+			return $content;
+		}
+
+		// If DOM extension is not available, do not attempt to filter.
+		if ( ! class_exists( 'DOMDocument' ) ) {
+			return $content;
+		}
+
+		$dom_document          = new DOMDocument();
+		$libxml_previous_state = libxml_use_internal_errors( true );
+
+		// Wrap in a container so we can extract inner HTML cleanly later.
+		$dom_document->loadHTML(
+			'<?xml encoding="utf-8" ?><div id="botiga_changelog_root">' . $content . '</div>',
+			LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD
+		);
+
+		libxml_clear_errors();
+		libxml_use_internal_errors( $libxml_previous_state );
+
+		$xpath      = new DOMXPath( $dom_document );
+		$list_items = $xpath->query( '//li' );
+
+		// If we cannot find any list items, bail out and keep original.
+		if ( ! $list_items || 0 === $list_items->length ) {
+			return $content;
+		}
+
+		$has_non_fixed_items = false;
+
+		foreach ( $list_items as $list_item ) {
+			$is_fixed_item = false;
+
+			$spans = $xpath->query( './/span[contains(@class, "changelog-tag")]', $list_item );
+
+			if ( $spans && $spans->length > 0 ) {
+				foreach ( $spans as $span ) {
+					$class_attribute = $span->getAttribute( 'class' );
+
+					if ( false !== strpos( $class_attribute, 'changelog-fixed' ) ) {
+						$is_fixed_item = true;
+						break;
+					}
+				}
+			}
+
+			if ( $is_fixed_item ) {
+				$list_item->parentNode->removeChild( $list_item );
+				continue;
+			}
+
+			$has_non_fixed_items = true;
+		}
+
+		// If we removed all items (only Fixed existed), return empty so the template can skip this notification.
+		if ( ! $has_non_fixed_items ) {
+			return '';
+		}
+
+		$wrapper = $dom_document->getElementById( 'botiga_changelog_root' );
+
+		if ( ! $wrapper ) {
+			return '';
+		}
+
+		$filtered_content = '';
+
+		foreach ( $wrapper->childNodes as $child_node ) {
+			$filtered_content .= $dom_document->saveHTML( $child_node );
+		}
+
+		// If somehow everything became empty, return empty to skip the notification.
+		if ( '' === trim( wp_strip_all_tags( $filtered_content ) ) ) {
+			return '';
+		}
+
+		return $filtered_content;
+	}
 }
 
 new Botiga_Dashboard();

@@ -7,12 +7,22 @@
 
 /**
  * Enqueue quick view scripts 
+ * 
+ * @return void
  */
 function botiga_quick_view_scripts() {
 	global $post;
 
-	if( empty( $post ) ) {
-		return;
+	$has_search_popular_products = get_theme_mod( 'shop_search_enable_popular_products', 0 ) ? true : false;
+
+	if( empty( $post ) && ! is_404() ) {
+		if ( is_search() ) {
+			if ( ! $has_search_popular_products ) {
+				return;
+			}
+		} else {
+			return;
+		}
 	}
 
 	$quick_view_layout = get_theme_mod( 'shop_product_quickview_layout', 'layout1' );
@@ -20,11 +30,13 @@ function botiga_quick_view_scripts() {
 		return;
 	}
 
-	$product 					  = wc_get_product( $post->ID );
-	$shop_cart_show_cross_sell 	  = get_theme_mod( 'shop_cart_show_cross_sell', 1 );
-	$has_related_products 	   	  = is_singular( 'product' ) && get_theme_mod( 'single_related_products', 1 ) && ! empty( wc_get_related_products( $post->ID ) ) ? true : false;
+	$post_id = isset( $post->ID ) ? $post->ID : 0;
+
+	$product                      = wc_get_product( $post_id );
+	$shop_cart_show_cross_sell    = get_theme_mod( 'shop_cart_show_cross_sell', 1 );
+	$has_related_products         = is_singular( 'product' ) && get_theme_mod( 'single_related_products', 1 ) && ! empty( wc_get_related_products( $post_id ) ) ? true : false;
 	$has_recently_viewed_products = is_singular( 'product' ) && get_theme_mod( 'single_recently_viewed_products', 0 ) ? true : false;
-	$has_upsell_products 		  = is_singular( 'product' ) && get_theme_mod( 'single_upsell_products', 1 ) && $product->get_upsell_ids() ? true : false;
+	$has_upsell_products          = is_singular( 'product' ) && get_theme_mod( 'single_upsell_products', 1 ) && $product->get_upsell_ids() ? true : false;
 
 	if ( 
 		is_shop() || 
@@ -37,12 +49,13 @@ function botiga_quick_view_scripts() {
 		$shop_cart_show_cross_sell || 
 		$has_related_products || 
 		$has_recently_viewed_products || 
-		$has_upsell_products 
+		$has_upsell_products || 
+		is_search() && $has_search_popular_products
 	) {
 		botiga_quick_view_needed_scripts();
 	}
 }
-add_action( 'wp_enqueue_scripts', 'botiga_quick_view_scripts', 9 );
+add_action( 'wp_enqueue_scripts', 'botiga_quick_view_scripts', 11 );
 
 /**
  * Function to enqueue needed quick view scripts
@@ -51,23 +64,23 @@ add_action( 'wp_enqueue_scripts', 'botiga_quick_view_scripts', 9 );
  */
 function botiga_quick_view_needed_scripts() {
 	$register_scripts = array();
-			
+
 	if ( current_theme_supports( 'wc-product-gallery-slider' ) ) {
 		$register_scripts['flexslider'] = array(
 			'src'     => plugins_url( 'assets/js/flexslider/jquery.flexslider.min.js', WC_PLUGIN_FILE ),
-			'deps'    => array( 'jquery' )
+			'deps'    => array( 'jquery' ),
 		);
 	}
 	if ( current_theme_supports( 'wc-product-gallery-lightbox' ) ) {
 		$register_styles = array(
 			'photoswipe' => array(
 				'src'     => plugins_url( 'assets/css/photoswipe/photoswipe.min.css', WC_PLUGIN_FILE ),
-				'deps'    => array()
+				'deps'    => array(),
 			),
 			'photoswipe-default-skin' => array(
 				'src'     => plugins_url( 'assets/css/photoswipe/default-skin/default-skin.min.css', WC_PLUGIN_FILE ),
-				'deps'    => array( 'photoswipe' )
-			)
+				'deps'    => array( 'photoswipe' ),
+			),
 		);
 		foreach ( $register_styles as $name => $props ) {
 			wp_enqueue_style( $name, $props['src'], $props['deps'], BOTIGA_VERSION );
@@ -75,35 +88,35 @@ function botiga_quick_view_needed_scripts() {
 
 		$register_scripts['photoswipe'] = array(
 			'src'     => plugins_url( 'assets/js/photoswipe/photoswipe.min.js', WC_PLUGIN_FILE ),
-			'deps'    => array()
+			'deps'    => array(),
 		);
 		$register_scripts['photoswipe-ui-default'] = array(
 			'src'     => plugins_url( 'assets/js/photoswipe/photoswipe-ui-default.min.js', WC_PLUGIN_FILE ),
-			'deps'    => array( 'photoswipe' )
+			'deps'    => array( 'photoswipe' ),
 		);
 	}
 
 	$register_scripts['wc-single-product'] = array(
 		'src'     => plugins_url( 'assets/js/frontend/single-product.min.js', WC_PLUGIN_FILE ),
-		'deps'    => array( 'jquery' )
+		'deps'    => array( 'jquery' ),
 	);
 
 	if ( current_theme_supports( 'wc-product-gallery-zoom' ) ) {
 		$register_scripts['zoom'] = array(
 			'src'     => plugins_url( 'assets/js/zoom/jquery.zoom.min.js', WC_PLUGIN_FILE ),
-			'deps'    => array( 'jquery' )
+			'deps'    => array( 'jquery' ),
 		);
 	}
 
 	// Enqueue variation scripts.
 	$register_scripts['wc-add-to-cart-variation'] = array(
 		'src'     => plugins_url( 'assets/js/frontend/add-to-cart-variation.min.js', WC_PLUGIN_FILE ),
-		'deps'    => array( 'jquery', 'wp-util', 'jquery-blockui' )
+		'deps'    => array( 'jquery', 'wp-util', 'jquery-blockui' ),
 	);
 
 	$register_scripts['botiga-quick-view'] = array(
 		'src'     => get_template_directory_uri() . '/assets/js/botiga-quick-view.min.js',
-		'deps'    => array( 'jquery' )
+		'deps'    => array( 'jquery' ),
 	);
 
 	// Enqueue scripts.
@@ -116,17 +129,43 @@ function botiga_quick_view_needed_scripts() {
 }
 
 /**
+ * Check whether the current visitor may view a product in Quick View.
+ *
+ * @since 2.5.2
+ *
+ * @param WC_Product|false $product WooCommerce product.
+ * @return bool
+ */
+function botiga_quick_view_can_view_product( $product ) {
+	if ( ! $product instanceof WC_Product ) {
+		return false;
+	}
+
+	$product_id = $product instanceof WC_Product_Variation ? $product->get_parent_id() : $product->get_id();
+
+	if ( ! $product_id || post_password_required( $product_id ) ) {
+		return false;
+	}
+
+	return 'publish' === get_post_status( $product_id ) || current_user_can( 'read_post', $product_id );
+}
+
+/**
  * Quick view button
  * 
  * @param bool $product_id
- * @param bool $echo
+ * @param bool $do_echo
  * @param string $block_layout Layout from gutenberg and elementor blocks.
  * 
  * @return string
  */
-function botiga_quick_view_button( $product = false, $echo = true, $block_layout = 'layout1' ) {
+function botiga_quick_view_button( $product = false, $do_echo = true, $block_layout = 'layout1' ) {
 	if( $product == false ) {
 		global $product; 
+	}
+
+	if ( ! botiga_quick_view_can_view_product( $product ) ) {
+		return '';
 	}
 
 	$product_id        = $product->get_id(); 
@@ -136,8 +175,8 @@ function botiga_quick_view_button( $product = false, $echo = true, $block_layout
 			return '';
 		}
 	} 
-	
-	if( $echo == false ) {
+
+	if( $do_echo === false ) {
 		ob_start();
 	} ?>
 
@@ -145,20 +184,30 @@ function botiga_quick_view_button( $product = false, $echo = true, $block_layout
 		<?php esc_html_e( 'Quick View', 'botiga' ); ?>
 	</a>
 	<?php
-	if( $echo == false ) {
+	if( $do_echo === false ) {
 		$output = ob_get_clean();
 		return $output;
 	}
 }
 
 /**
- * Quick view popup
+ * Quick view popup.
+ * 
+ * @return void
  */
 function botiga_quick_view_popup() { 
 	global $post;
 
+	$has_search_popular_products = get_theme_mod( 'shop_search_enable_popular_products', 0 ) ? true : false;
+
 	if( empty( $post ) ) {
-		return;
+		if ( is_search() ) {
+			if ( ! $has_search_popular_products ) {
+				return;
+			}
+		} else {
+			return;
+		}
 	}
 	
 	?>
@@ -187,20 +236,29 @@ add_action( 'botiga_quick_view_after_add_to_cart_button', 'botiga_single_addtoca
 
 /**
  * Quick view ajax callback
+ * 
+ * @return void
  */
 function botiga_quick_view_content_callback_function() {
 	check_ajax_referer( 'botiga-qview-nonce', 'nonce' );
-	
-	if( !isset( $_POST['product_id'] ) ) {
-		return;
+
+	if ( ! isset( $_POST['product_id'] ) || ! is_scalar( $_POST['product_id'] ) ) {
+		wp_die();
+	}
+
+	$product_id = absint( $_POST['product_id'] );
+	$product    = wc_get_product( $product_id );
+
+	if ( ! botiga_quick_view_can_view_product( $product ) ) {
+		wp_die();
 	}
 
 	$args = array(
-		'product_id' => absint( $_POST['product_id'] )
+		'product_id' => $product_id,
 	);
-	
+
 	botiga_get_template_part( 'template-parts/content', 'quick-view', $args );
-	
+
 	wp_die();
 }
 add_action( 'wp_ajax_botiga_quick_view_content', 'botiga_quick_view_content_callback_function' );
@@ -208,21 +266,47 @@ add_action( 'wp_ajax_nopriv_botiga_quick_view_content', 'botiga_quick_view_conte
 
 /**
  * Quick View Summary Title
+ * 
+ * @param object $product
+ * 
+ * @return void
  */
 function botiga_quick_view_summary_title( $product = null ) { ?>
-	<?php do_action( 'botiga_quick_view_product_title_start' ); ?>
+	<?php 
+	/**
+	 * Hook 'botiga_quick_view_product_title_start'
+	 *
+	 * @since 1.0.0
+	 */
+	do_action( 'botiga_quick_view_product_title_start' ); ?>
 	<h2 class="product_title entry-title" <?php botiga_schema( 'headline' ); ?>>
 		<?php echo esc_html( get_the_title( $product->get_id() ) ); ?>
 	</h2>
-	<?php do_action( 'botiga_quick_view_product_title_end' ); ?>
+	<?php 
+	/**
+	 * Hook 'botiga_quick_view_product_title_end'
+	 *
+	 * @since 1.0.0
+	 */
+	do_action( 'botiga_quick_view_product_title_end' ); ?>
 <?php
 }
 
 /**
  * Quick View Summary Rating
+ * 
+ * @param object $product
+ * 
+ * @return void
  */
 function botiga_quick_view_summary_rating( $product = null ) { ?>
-	<?php do_action( 'botiga_quick_view_product_rating_start' ); ?>
+	<?php 
+	/**
+	 * Hook 'botiga_quick_view_product_rating_start'
+	 *
+	 * @since 1.0.0
+	 */
+	do_action( 'botiga_quick_view_product_rating_start' ); ?>
 	<?php if ( wc_review_ratings_enabled() ) :
 		$product_id   = $product->get_id();
 		$rating_count = $product->get_rating_count();
@@ -240,40 +324,115 @@ function botiga_quick_view_summary_rating( $product = null ) { ?>
 
 		<?php endif; ?>
 	<?php endif; ?>
-	<?php do_action( 'botiga_quick_view_product_rating_end' ); ?>
+	<?php 
+	/**
+	 * Hook 'botiga_quick_view_product_rating_end'
+	 *
+	 * @since 1.0.0
+	 */
+	do_action( 'botiga_quick_view_product_rating_end' ); ?>
 <?php
 }
 
 /**
  * Quick View Summary Price
+ * 
+ * @param object $product
+ * 
+ * @return void
  */
 function botiga_quick_view_summary_price( $product = null ) { ?>
-	<?php do_action( 'botiga_quick_view_product_price_start' ); ?>
-	<p class="<?php echo esc_attr( apply_filters( 'botiga_quick_view_product_price_class', 'price' ) ); ?>"><?php echo $product->get_price_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></p>
-	<?php do_action( 'botiga_quick_view_product_price_end' ); ?>
+	<?php 
+	/**
+	 * Hook 'botiga_quick_view_product_price_start'
+	 *
+	 * @since 1.0.0
+	 */
+	do_action( 'botiga_quick_view_product_price_start' ); 
+	
+	/**
+	 * Hook 'botiga_quick_view_product_price_class'
+	 *
+	 * @since 1.0.0
+	 */
+	$price_class = apply_filters( 'botiga_quick_view_product_price_class', 'price' );
+	?>
+	<p class="<?php echo esc_attr( $price_class ); ?>"><?php echo $product->get_price_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></p>
+	<?php 
+	/**
+	 * Hook 'botiga_quick_view_product_price_end'
+	 *
+	 * @since 1.0.0
+	 */
+	do_action( 'botiga_quick_view_product_price_end' ); ?>
 <?php
 }
 
 /**
  * Quick View Summary Description
+ * 
+ * @param object $product
+ * 
+ * @return void
  */
 function botiga_quick_view_summary_excerpt( $product = null ) {
+	/**
+	 * Hook 'botiga_quick_view_short_description'
+	 *
+	 * @since 1.0.0
+	 */
 	$short_description = apply_filters( 'botiga_quick_view_short_description', $product->get_short_description() );
 	if ( $short_description ) : ?>
-		<?php do_action( 'botiga_quick_view_product_excerpt_start' ); ?>
+		<?php 
+		/**
+		 * Hook 'botiga_quick_view_product_excerpt_start'
+		 *
+		 * @since 1.0.0
+		 */
+		do_action( 'botiga_quick_view_product_excerpt_start' ); ?>
 		<div class="woocommerce-product-details__short-description">
-			<p><?php echo wp_kses_post( $short_description ); ?></p>
+			<p><?php 
+			$allowed_html = array_merge(
+				wp_kses_allowed_html('post'),
+				array(
+					'style' => array(
+						'type' => true,
+						'id' => true,
+						'class' => true,
+						'media' => true,
+					),
+				),
+			);
+
+			echo wp_kses( do_shortcode( $short_description ), $allowed_html ); 
+			?></p>
 		</div>
-		<?php do_action( 'botiga_quick_view_product_excerpt_end' ); ?>
+		<?php 
+		/**
+		 * Hook 'botiga_quick_view_product_excerpt_end'
+		 *
+		 * @since 1.0.0
+		 */
+		do_action( 'botiga_quick_view_product_excerpt_end' ); ?>
 	<?php endif; ?>
 <?php
 }
 
 /**
  * Quick View Summary Add To Cart
+ * 
+ * @param object $product
+ * 
+ * @return void
  */
 function botiga_quick_view_summary_add_to_cart( $product = null ) {
+	/**
+	 * Hook 'botiga_quick_view_product_add_to_cart_start'
+	 *
+	 * @since 1.0.0
+	 */
 	do_action( 'botiga_quick_view_product_add_to_cart_start' );
+
 	switch ( $product->get_type() ) {
 		case 'grouped':
 			botiga_grouped_add_to_cart( $product, 'quick_view' );
@@ -291,11 +450,20 @@ function botiga_quick_view_summary_add_to_cart( $product = null ) {
 			botiga_simple_add_to_cart( $product, 'quick_view' );
 			break;
 	}
+	/**
+	 * Hook 'botiga_quick_view_product_add_to_cart_end'
+	 *
+	 * @since 1.0.0
+	 */
 	do_action( 'botiga_quick_view_product_add_to_cart_end' );
 }
 
 /**
  * Quick View Summary Wishlist
+ * 
+ * @param object $product
+ * 
+ * @return void
  */
 function botiga_quick_view_summary_wishlist( $product = null ) {
 	$wishlist_enable = Botiga_Modules::is_module_active( 'wishlist' );
@@ -308,14 +476,24 @@ function botiga_quick_view_summary_wishlist( $product = null ) {
 
 /**
  * Quick View Summary Meta
+ * 
+ * @param object $product
+ * 
+ * @return void
  */
 function botiga_quick_view_summary_meta( $product = null ) { ?>
 	<div class="product_meta">
-		<?php do_action( 'botiga_quick_view_product_meta_start' ); ?>
+		<?php 
+		/**
+		 * Hook 'botiga_quick_view_product_meta_start'
+		 *
+		 * @since 1.0.0
+		 */
+		do_action( 'botiga_quick_view_product_meta_start' ); ?>
 
 		<?php if ( wc_product_sku_enabled() && ( $product->get_sku() || $product->is_type( 'variable' ) ) ) : ?>
 
-			<span class="sku_wrapper"><?php esc_html_e( 'SKU:', 'botiga' ); ?> <span class="sku"><?php echo ( $sku = $product->get_sku() ) ? esc_html( $sku ) : esc_html__( 'N/A', 'botiga' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></span></span>
+			<span class="sku_wrapper"><?php esc_html_e( 'SKU:', 'botiga' ); ?> <span class="sku"><?php echo ( $product->get_sku() ) ? esc_html( $product->get_sku() ) : esc_html__( 'N/A', 'botiga' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></span></span>
 
 		<?php endif; ?>
 
@@ -323,15 +501,32 @@ function botiga_quick_view_summary_meta( $product = null ) { ?>
 
 		<?php echo wc_get_product_tag_list( $product->get_id(), ', ', '<span class="tagged_as">' . _n( 'Tag:', 'Tags:', count( $product->get_tag_ids() ), 'botiga' ) . ' ', '</span>' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 
-		<?php do_action( 'botiga_quick_view_product_meta_end' ); ?>
+		<?php 
+		/**
+		 * Hook 'botiga_quick_view_product_meta_end'
+		 *
+		 * @since 1.0.0
+		 */
+		do_action( 'botiga_quick_view_product_meta_end' ); ?>
 	</div>
 <?php
 }
 
 /**
  * Quick View Summary Share
+ * 
+ * @param object $product
+ * 
+ * @return void
  */
-function botiga_quick_view_summary_share( $product = null ) { ?>
-	<p class="<?php echo esc_attr( apply_filters( 'botiga_quick_view_product_price_class', 'price' ) ); ?>"><?php echo $product->get_price_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></p>
+function botiga_quick_view_summary_share( $product = null ) { 
+	/**
+	 * Hook 'botiga_quick_view_product_price_class'
+	 *
+	 * @since 1.0.0
+	 */
+	$price_class = apply_filters( 'botiga_quick_view_product_price_class', 'price' );
+	?>
+	<p class="<?php echo esc_attr( $price_class ); ?>"><?php echo $product->get_price_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></p>
 <?php
 }

@@ -44,7 +44,12 @@ add_filter( 'nav_menu_css_class', 'botiga_nav_menu_css_class', 10, 4 );
  * @return array $atts Updated attributes for the li element.
  */
 function botiga_nav_menu_link_attributes( $atts, $menu_item, $args, $depth ) {
-	$atts[ 'class' ] = 'botiga-dropdown-link';
+	if ( isset( $atts['class'] ) ) {
+		$atts['class'] .= ' botiga-dropdown-link';
+	} else {
+        $atts['class'] = 'botiga-dropdown-link';
+    }
+
 	return $atts;
 }
 add_filter( 'nav_menu_link_attributes', 'botiga_nav_menu_link_attributes', 10, 4 );
@@ -99,6 +104,11 @@ add_action( 'wp_head', 'botiga_pingback_header' );
  */
 function botiga_sidebar() {
 
+	/**
+	 * Hook 'botiga_sidebar'
+	 *
+	 * @since 1.0.0
+	 */
 	if ( !apply_filters( 'botiga_sidebar', true ) ) {
 		return;
 	}
@@ -107,22 +117,20 @@ function botiga_sidebar() {
 		return;
 	}
 	
-	get_sidebar();	
+	get_sidebar();  
 }
 add_action( 'botiga_do_sidebar', 'botiga_sidebar' );
 
 function botiga_page_post_sidebar() {
-
 	global $post;
 
 	if ( !isset( $post ) ) {
 		return;
 	}
 
-	$enable_post 	= get_theme_mod( 'sidebar_single_post', 0 );
-	$enable_page 	= get_theme_mod( 'sidebar_single_page', 0 );
-
-	$sidebar_layout	= get_post_meta( $post->ID, '_botiga_sidebar_layout', true );
+	$enable_post    = get_theme_mod( 'sidebar_single_post', 0 );
+	$enable_page    = get_theme_mod( 'sidebar_single_page', 0 );
+	$sidebar_layout = get_post_meta( $post->ID, '_botiga_sidebar_layout', true );
 
 	if ( 'no-sidebar' === $sidebar_layout ) {
 		add_filter( 'botiga_sidebar', '__return_false' );
@@ -141,7 +149,7 @@ add_action( 'wp', 'botiga_page_post_sidebar' );
  */
 function botiga_sidebar_position() {
 
-	$sidebar_archives_position 	= get_theme_mod( 'sidebar_archives_position', 'sidebar-right' );
+	$sidebar_archives_position  = get_theme_mod( 'sidebar_archives_position', 'sidebar-right' );
 
 	if ( !is_singular() ) {
 		$class = $sidebar_archives_position;
@@ -162,9 +170,9 @@ function botiga_sidebar_position() {
 		return;
 	}
 
-	$sidebar_layout				= get_post_meta( $post->ID, '_botiga_sidebar_layout', true );
-	$sidebar_post_position 		= get_theme_mod( 'sidebar_single_post_position', 'sidebar-right' );
-	$sidebar_page_position 		= get_theme_mod( 'sidebar_single_page_position', 'sidebar-right' );
+	$sidebar_layout             = get_post_meta( $post->ID, '_botiga_sidebar_layout', true );
+	$sidebar_post_position      = get_theme_mod( 'sidebar_single_post_position', 'sidebar-right' );
+	$sidebar_page_position      = get_theme_mod( 'sidebar_single_page_position', 'sidebar-right' );
 
 	if ( 'customizer' === $sidebar_layout || empty( $sidebar_layout ) ) {
 		if ( is_single() ) {
@@ -200,7 +208,7 @@ add_filter( 'walker_nav_menu_start_el', 'botiga_add_submenu_icons', 10, 4 );
 /**
  * Get SVG code for specific theme icon
  */
-function botiga_get_svg_icon( $icon, $echo = false, $wpkses = true ) {
+function botiga_get_svg_icon( $icon, $do_echo = false, $wpkses = true ) {
 	$svg_code = $wpkses ? wp_kses( //From TwentTwenty. Keeps only allowed tags and attributes
 		Botiga_SVG_Icons::get_svg_icon( $icon ),
 		array(
@@ -220,9 +228,9 @@ function botiga_get_svg_icon( $icon, $echo = false, $wpkses = true ) {
 				'fill-rule' => true,
 				'd'         => true,
 				'transform' => true,
-				'stroke'	=> true,
+				'stroke'    => true,
 				'stroke-width' => true,
-				'stroke-linejoin' => true
+				'stroke-linejoin' => true,
 			),
 			'polygon' => array(
 				'fill'      => true,
@@ -236,12 +244,23 @@ function botiga_get_svg_icon( $icon, $echo = false, $wpkses = true ) {
 				'y'      => true,
 				'width'  => true,
 				'height' => true,
-				'transform' => true
-			),				
+				'transform' => true,
+			),              
 		)
 	) : Botiga_SVG_Icons::get_svg_icon( $icon );
 
-	if ( $echo != false ) {
+	/**
+	 * Hook 'botiga_get_svg_icon_output'.
+	 * Filters the SVG code for a specific theme icon.
+	 * 
+	 * @param string $svg_code SVG code.
+	 * @param string $icon Icon name.
+	 * 
+	 * @since 2.2.3
+	 */
+	$svg_code = apply_filters( 'botiga_get_svg_icon_output', $svg_code, $icon );
+
+	if ( $do_echo !== false ) {
 		echo $svg_code; //phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 	} else {
 		return $svg_code;
@@ -255,17 +274,17 @@ function botiga_main_wrapper_start() {
 	global $post;
 
 	if ( isset( $post ) ) {
-		$page_builder_mode	= get_post_meta( $post->ID, '_botiga_page_builder_mode', true );
+		$page_builder_mode = botiga_get_page_builder_mode(); 
 
 		if ( $page_builder_mode && ! is_singular( 'product' ) ) {
 			echo '<div class="content-wrapper">';
 		} else {
 			echo '<div class="container content-wrapper">';
-			echo '<div class="row main-row">';			
+			echo '<div class="row main-row">';          
 		}
 	} else {
 		echo '<div class="container content-wrapper">';
-		echo '<div class="row main-row">';		
+		echo '<div class="row main-row">';      
 	}
 }
 add_action( 'botiga_main_wrapper_start', 'botiga_main_wrapper_start' );
@@ -277,17 +296,17 @@ function botiga_main_wrapper_end() {
 	global $post;
 
 	if ( isset( $post ) ) {
-		$page_builder_mode	= get_post_meta( $post->ID, '_botiga_page_builder_mode', true );
+		$page_builder_mode = botiga_get_page_builder_mode();
 
 		if ( $page_builder_mode && ! is_singular( 'product' ) ) {
 			echo '</div>';
 		} else {
 			echo '</div>';
-			echo '</div>';			
+			echo '</div>';          
 		}
 	} else {
 		echo '</div>';
-		echo '</div>';	
+		echo '</div>';  
 	}
 }
 add_action( 'botiga_main_wrapper_end', 'botiga_main_wrapper_end' );
@@ -296,21 +315,26 @@ add_action( 'botiga_main_wrapper_end', 'botiga_main_wrapper_end' );
  * Page builder mode filters
  */
 function botiga_page_builder_mode() {
-
 	global $post;
 
-	if( is_singular( 'product' ) ) {
+	if ( is_singular( 'product' ) ) {
 		return;
 	}
 
+	$first_theme_version = get_option( 'botiga-first-theme-version' );
+
 	if ( isset( $post ) && is_singular() ) {
-		$page_builder_mode	= get_post_meta( $post->ID, '_botiga_page_builder_mode', true );
+		$page_builder_mode  = botiga_get_page_builder_mode();
 
 		if ( $page_builder_mode ) {
 			add_filter( 'botiga_entry_header', '__return_false' );
 			add_filter( 'botiga_sidebar', '__return_false' );
 			add_filter( 'botiga_entry_footer', '__return_false' );
 			add_filter( 'body_class', function( $classes ) { $classes[] = 'no-sidebar botiga-page-builder-mode'; return $classes; } );
+
+			if ( $first_theme_version && version_compare( $first_theme_version, '2.2.13', '>=' ) && is_singular('post') ) {
+				remove_all_actions( 'botiga_after_single_post_content' );
+			}
 		}
 	}
 }
@@ -329,7 +353,7 @@ function botiga_page_options() {
 	}
 
 	if ( isset( $post ) && is_singular() ) {
-		$hide_page_title	= get_post_meta( $post->ID, '_botiga_hide_page_title', true );
+		$hide_page_title    = get_post_meta( $post->ID, '_botiga_hide_page_title', true );
 
 		if ( $hide_page_title ) {
 			add_filter( 'botiga_entry_header', '__return_false' );
@@ -343,7 +367,7 @@ add_action( 'wp', 'botiga_page_options' );
  */
 function botiga_get_social_network( $social ) {
 
-	$networks = array( 'facebook', 'twitter', 'instagram', 'github', 'linkedin', 'youtube', 'xing', 'flickr', 'dribbble', 'vk', 'weibo', 'vimeo', 'mix', 'behance', 'spotify', 'soundcloud', 'twitch', 'bandcamp', 'etsy', 'pinterest', 'tiktok', 'discord' );
+	$networks = array( 'facebook', 'twitter', 'x.com', 'threads', 'instagram', 'github', 'linkedin', 'youtube', 'xing', 'flickr', 'dribbble', 'vk', 'weibo', 'vimeo', 'mix', 'behance', 'spotify', 'soundcloud', 'twitch', 'bandcamp', 'etsy', 'pinterest', 'tiktok', 'discord', 'xiaohongshu' );
 
 	foreach ( $networks as $network ) {
 		$found = strpos( $social, $network );
@@ -387,17 +411,22 @@ function botiga_social_profile( $location ) {
 function botiga_header_builder_components() {
 
 	$components = array(
-		'social' 	=> 'botiga_header_component_social',
-		'search' 	=> 'botiga_header_component_search',
-		'menu' 		=> 'botiga_header_component_menu',
-		'menu-2' 	=> 'botiga_header_component_menu2',
-		'cart' 		=> 'botiga_header_component_cart',
-		'button-1' 	=> 'botiga_header_component_button1',
-		'HTML' 		=> 'botiga_header_component_html',
+		'social'    => 'botiga_header_component_social',
+		'search'    => 'botiga_header_component_search',
+		'menu'      => 'botiga_header_component_menu',
+		'menu-2'    => 'botiga_header_component_menu2',
+		'cart'      => 'botiga_header_component_cart',
+		'button-1'  => 'botiga_header_component_button1',
+		'HTML'      => 'botiga_header_component_html',
 		'shortcode' => 'botiga_header_component_shortcode',
-		'logo' 		=> 'title_tagline',
+		'logo'      => 'title_tagline',
 	);
 
+	/**
+	 * Hook 'botiga_header_builder_components'
+	 *
+	 * @since 1.0.0
+	 */
 	return apply_filters( 'botiga_header_builder_components', $components );
 }
 
@@ -407,18 +436,23 @@ function botiga_header_builder_components() {
 function botiga_mobile_header_builder_components() {
 
 	$components = array(
-		'social' 	=> 'botiga_header_component_social',
-		'search' 	=> 'botiga_header_component_search',
-		'menu' 		=> 'botiga_header_component_menu',
-		'menu-2' 	=> 'botiga_header_component_menu2',
-		'trigger' 	=> 'botiga_header_component_trigger',
-		'cart' 		=> 'botiga_header_component_cart',
-		'button-1' 	=> 'botiga_header_component_button1',
-		'HTML' 		=> 'botiga_header_component_html',
+		'social'    => 'botiga_header_component_social',
+		'search'    => 'botiga_header_component_search',
+		'menu'      => 'botiga_header_component_menu',
+		'menu-2'    => 'botiga_header_component_menu2',
+		'trigger'   => 'botiga_header_component_trigger',
+		'cart'      => 'botiga_header_component_cart',
+		'button-1'  => 'botiga_header_component_button1',
+		'HTML'      => 'botiga_header_component_html',
 		'shortcode' => 'botiga_header_component_shortcode',
-		'logo' 		=> 'title_tagline',
+		'logo'      => 'title_tagline',
 	);
 
+	/**
+	 * Hook 'botiga_mobile_header_builder_components'
+	 *
+	 * @since 1.0.0
+	 */
 	return apply_filters( 'botiga_mobile_header_builder_components', $components );
 }
 
@@ -427,7 +461,7 @@ function botiga_mobile_header_builder_components() {
  */
 function botiga_global_color_palettes() {
 	$palettes = array(
-		// 						1			2			3			4			5		6			7			8
+		//                      1           2           3           4           5       6           7           8
 		'palette1' => array( '#212121', '#757575', '#212121', '#212121', '#212121', '#f5f5f5', '#ffffff', '#ffffff' ),
 		'palette2' => array( '#438061', '#214E3A', '#214E3A', '#222222', '#757575', '#ECEEEC', '#FFFFFF', '#ffffff' ),
 		'palette3' => array( '#7877E6', '#4B49DE', '#000000', '#222222', '#4F4F4F', '#F4F4F3', '#ffffff', '#ffffff' ),
@@ -438,6 +472,11 @@ function botiga_global_color_palettes() {
 		'palette8' => array( '#0AA99D', '#066B63', '#0B0C0F', '#202833', '#C5C7C8', '#E9F3F2', '#FFFFFF', '#FFFFFF' ),
 	);
 
+	/**
+	 * Hook 'botiga_color_palettes'
+	 *
+	 * @since 1.0.0
+	 */
 	return apply_filters( 'botiga_color_palettes', $palettes );
 }
 
@@ -477,7 +516,7 @@ function botiga_single_post_thumbnail() {
 	$single_post_show_featured = get_theme_mod( 'single_post_show_featured', 1 );
 	if ( $single_post_show_featured ) {
 		botiga_post_thumbnail();
-	}	
+	}   
 }
 
 /**
@@ -485,21 +524,26 @@ function botiga_single_post_thumbnail() {
  */
 function botiga_get_default_header_components() {
 	$components = array(
-		'l1'		=> array( 'search', 'woocommerce_icons' ),
-		'l3left'	=> array( 'search' ),
-		'l3right'	=> array( 'woocommerce_icons' ),
-		'l4top'		=> array( 'search' ),
-		'l4bottom'	=> array( 'woocommerce_icons' ),
-		'l5topleft'	=> array(),
+		'l1'        => array( 'search', 'woocommerce_icons' ),
+		'l3left'    => array( 'search' ),
+		'l3right'   => array( 'woocommerce_icons' ),
+		'l4top'     => array( 'search' ),
+		'l4bottom'  => array( 'woocommerce_icons' ),
+		'l5topleft' => array(),
 		'l5topright'=> array( 'woocommerce_icons' ),
-		'l5bottom'	=> array( 'search' ),
+		'l5bottom'  => array( 'search' ),
 		'l7left'    => array( 'contact_info' ),
 		'l7right'   => array( 'search', 'woocommerce_icons', 'hamburger_btn' ),
 		'desktop_offcanvas' => array( 'search', 'woocommerce_icons' ),
-		'mobile'	=> array( 'mobile_woocommerce_icons' ),
-		'offcanvas'	=> array()
+		'mobile'    => array( 'mobile_woocommerce_icons' ),
+		'offcanvas' => array(),
 	);
 
+	/**
+	 * Hook 'botiga_default_header_components'
+	 *
+	 * @since 1.0.0
+	 */
 	return apply_filters( 'botiga_default_header_components', $components );
 }
 
@@ -507,29 +551,34 @@ function botiga_get_default_header_components() {
  * Header layouts
  */
 function botiga_header_layouts() {
-	$choices = array(			
+	$choices = array(           
 		'header_layout_1' => array(
 			'label' => esc_html__( 'Layout 1', 'botiga' ),
-			'url'   => '%s/assets/img/hl1.svg'
+			'url'   => '%s/assets/img/hl1.svg',
 		),
 		'header_layout_2' => array(
 			'label' => esc_html__( 'Layout 2', 'botiga' ),
-			'url'   => '%s/assets/img/hl2.svg'
-		),		
+			'url'   => '%s/assets/img/hl2.svg',
+		),      
 		'header_layout_3' => array(
 			'label' => esc_html__( 'Layout 3', 'botiga' ),
-			'url'   => '%s/assets/img/hl3.svg'
-		),				
+			'url'   => '%s/assets/img/hl3.svg',
+		),              
 		'header_layout_4' => array(
 			'label' => esc_html__( 'Layout 4', 'botiga' ),
-			'url'   => '%s/assets/img/hl4.svg'
+			'url'   => '%s/assets/img/hl4.svg',
 		),
 		'header_layout_5' => array(
 			'label' => esc_html__( 'Layout 5', 'botiga' ),
-			'url'   => '%s/assets/img/hl5.svg'
-		)
+			'url'   => '%s/assets/img/hl5.svg',
+		),
 	);
 
+	/**
+	 * Hook 'botiga_header_layout_choices'
+	 *
+	 * @since 1.0.0
+	 */
 	return apply_filters( 'botiga_header_layout_choices', $choices );
 }
 
@@ -537,21 +586,26 @@ function botiga_header_layouts() {
  * Mobile header layouts
  */
 function botiga_mobile_header_layouts() {
-	$choices = array(			
+	$choices = array(           
 		'header_mobile_layout_1' => array(
 			'label' => esc_html__( 'Layout 1', 'botiga' ),
-			'url'   => '%s/assets/img/mhl1.svg'
+			'url'   => '%s/assets/img/mhl1.svg',
 		),
 		'header_mobile_layout_2' => array(
 			'label' => esc_html__( 'Layout 2', 'botiga' ),
-			'url'   => '%s/assets/img/mhl2.svg'
-		),		
+			'url'   => '%s/assets/img/mhl2.svg',
+		),      
 		'header_mobile_layout_3' => array(
 			'label' => esc_html__( 'Layout 3', 'botiga' ),
-			'url'   => '%s/assets/img/mhl3.svg'
+			'url'   => '%s/assets/img/mhl3.svg',
 		),
 	);
 
+	/**
+	 * Hook 'botiga_mobile_header_layout_choices'
+	 *
+	 * @since 1.0.0
+	 */
 	return apply_filters( 'botiga_mobile_header_layout_choices', $choices );
 }
 
@@ -561,25 +615,35 @@ function botiga_mobile_header_layouts() {
 function botiga_header_elements() {
 
 	$elements = array(
-		'search' 			=> esc_html__( 'Search', 'botiga' ),
+		'search'            => esc_html__( 'Search', 'botiga' ),
 		'woocommerce_icons' => esc_html__( 'Cart &amp; account icons', 'botiga' ),
-		'button' 			=> esc_html__( 'Button', 'botiga' ),
-		'contact_info' 		=> esc_html__( 'Contact info', 'botiga' )
+		'button'            => esc_html__( 'Button', 'botiga' ),
+		'contact_info'      => esc_html__( 'Contact info', 'botiga' ),
 	);
 
+	/**
+	 * Hook 'botiga_header_elements'
+	 *
+	 * @since 1.0.0
+	 */
 	return apply_filters( 'botiga_header_elements', $elements );
 }
 
 function botiga_header_elements_layout_7_8() {
 
 	$elements = array(
-		'search' 			=> esc_html__( 'Search', 'botiga' ),
+		'search'            => esc_html__( 'Search', 'botiga' ),
 		'woocommerce_icons' => esc_html__( 'Cart &amp; account icons', 'botiga' ),
-		'button' 			=> esc_html__( 'Button', 'botiga' ),
-		'contact_info' 		=> esc_html__( 'Contact info', 'botiga' ),
-		'hamburger_btn'     => esc_html__( 'Hamburger button', 'botiga' )
+		'button'            => esc_html__( 'Button', 'botiga' ),
+		'contact_info'      => esc_html__( 'Contact info', 'botiga' ),
+		'hamburger_btn'     => esc_html__( 'Hamburger button', 'botiga' ),
 	);
 
+	/**
+	 * Hook 'botiga_header_elements_layout_7_8'
+	 *
+	 * @since 1.0.0
+	 */
 	return apply_filters( 'botiga_header_elements_layout_7_8', $elements );
 }
 
@@ -589,12 +653,17 @@ function botiga_header_elements_layout_7_8() {
 function botiga_mobile_header_elements() {
 
 	$elements = array(
-		'search' 				   => esc_html__( 'Search', 'botiga' ),
+		'search'                   => esc_html__( 'Search', 'botiga' ),
 		'mobile_woocommerce_icons' => esc_html__( 'Cart &amp; account icons', 'botiga' ),
-		'button' 				   => esc_html__( 'Button', 'botiga' ),
-		'contact_info' 			   => esc_html__( 'Contact info', 'botiga' )
+		'button'                   => esc_html__( 'Button', 'botiga' ),
+		'contact_info'             => esc_html__( 'Contact info', 'botiga' ),
 	);
 
+	/**
+	 * Hook 'botiga_mobile_header_elements'
+	 *
+	 * @since 1.0.0
+	 */
 	return apply_filters( 'botiga_mobile_header_elements', $elements );
 }
 
@@ -604,12 +673,17 @@ function botiga_mobile_header_elements() {
 function botiga_mobile_offcanvas_header_elements() {
 
 	$elements = array(
-		'search' 							 => esc_html__( 'Search', 'botiga' ),
+		'search'                             => esc_html__( 'Search', 'botiga' ),
 		'mobile_offcanvas_woocommerce_icons' => esc_html__( 'Cart &amp; account icons', 'botiga' ),
-		'button' 							 => esc_html__( 'Button', 'botiga' ),
-		'contact_info' 						 => esc_html__( 'Contact info', 'botiga' )
+		'button'                             => esc_html__( 'Button', 'botiga' ),
+		'contact_info'                       => esc_html__( 'Contact info', 'botiga' ),
 	);
 
+	/**
+	 * Hook 'botiga_mobile_offcanvas_header_elements'
+	 *
+	 * @since 1.0.0
+	 */
 	return apply_filters( 'botiga_mobile_offcanvas_header_elements', $elements );
 }
 
@@ -618,10 +692,15 @@ function botiga_mobile_offcanvas_header_elements() {
  */
 function botiga_get_default_topbar_components() {
 	$components = array(
-		'left'		=> array( 'contact_info' ),
-		'right'		=> array( 'text' ),
+		'left'      => array( 'contact_info' ),
+		'right'     => array( 'text' ),
 	);
 
+	/**
+	 * Hook 'botiga_default_topbar_components'
+	 *
+	 * @since 1.0.0
+	 */
 	return apply_filters( 'botiga_default_topbar_components', $components );
 }
 
@@ -631,12 +710,17 @@ function botiga_get_default_topbar_components() {
 function botiga_topbar_elements() {
 
 	$elements = array(
-		'social' 			=> esc_html__( 'Social', 'botiga' ),
-		'text' 				=> esc_html__( 'Text', 'botiga' ),
-		'secondary_nav' 	=> esc_html__( 'Secondary menu', 'botiga' ),
-		'contact_info' 		=> esc_html__( 'Contact info', 'botiga' ),
+		'social'            => esc_html__( 'Social', 'botiga' ),
+		'text'              => esc_html__( 'Text', 'botiga' ),
+		'secondary_nav'     => esc_html__( 'Secondary menu', 'botiga' ),
+		'contact_info'      => esc_html__( 'Contact info', 'botiga' ),
 	);
 
+	/**
+	 * Hook 'botiga_topbar_elements'
+	 *
+	 * @since 1.0.0
+	 */
 	return apply_filters( 'botiga_topbar_elements', $elements );
 }
 
@@ -646,12 +730,12 @@ function botiga_topbar_elements() {
 function botiga_header_transparent_choices() {
 
 	$choices = array(
-		'front-page' 		=> __( 'Front Page', 'botiga' ),
-		'pages' 		    => __( 'Pages', 'botiga' ),
-		'blog-archive'  	=> __( 'Blog Archive', 'botiga' ),
-		'blog-posts' 		=> __( 'Blog Posts', 'botiga' ),
-		'post-search' 		=> __( 'Posts Search Results', 'botiga' ),
-		'404' 				=> __( '404 Page', 'botiga' )
+		'front-page'        => __( 'Front Page', 'botiga' ),
+		'pages'             => __( 'Pages', 'botiga' ),
+		'blog-archive'      => __( 'Blog Archive', 'botiga' ),
+		'blog-posts'        => __( 'Blog Posts', 'botiga' ),
+		'post-search'       => __( 'Posts Search Results', 'botiga' ),
+		'404'               => __( '404 Page', 'botiga' ),
 	);
 
 	// Shop
@@ -672,6 +756,11 @@ function botiga_header_transparent_choices() {
 
 	}
 
+	/**
+	 * Hook 'botiga_header_transparent_choices'
+	 *
+	 * @since 1.0.0
+	 */
 	return apply_filters( 'botiga_header_transparent_choices', $choices );
 }
 
@@ -688,6 +777,11 @@ function botiga_masonry_data() {
 
 	$data = 'data-masonry=\'{ "itemSelector": "article", "horizontalOrder": true }\'';
 
+	/**
+	 * Hook 'botiga_masonry_data'
+	 *
+	 * @since 1.0.0
+	 */
 	echo apply_filters( 'botiga_masonry_data', wp_kses_post( $data ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 }
 
@@ -695,16 +789,16 @@ function botiga_masonry_data() {
  * Google Fonts URL
  */
 function botiga_google_fonts_url() {
-	$fonts_url 	= '';
-	$subsets 	= 'latin';
+	$fonts_url  = '';
+	$subsets    = 'latin';
 
-	$defaults = json_encode(
+	$defaults = wp_json_encode(
 		array(
-			'font' 			=> 'System default',
+			'font'          => 'System default',
 			'regularweight' => '400',
-			'category' 		=> 'sans-serif'
+			'category'      => 'sans-serif',
 		)
-	);	
+	);  
 
 	//Get and decode options
 	$body_font                       = get_theme_mod( 'botiga_body_font', $defaults );
@@ -727,7 +821,7 @@ function botiga_google_fonts_url() {
 
 	if ( $button_font_style === 'body' ) {
 		$button_font = $body_font;
-	} else if ( $button_font_style === 'heading' ) {
+	} elseif ( $button_font_style === 'heading' ) {
 		$button_font = $headings_font;
 	} else {
 		$button_font = json_decode( $button_font, true );
@@ -735,7 +829,7 @@ function botiga_google_fonts_url() {
 
 	if ( $loop_post_title_font_style === 'body' ) {
 		$loop_post_title_font = $body_font;
-	} else if ( $loop_post_title_font_style === 'heading' ) {
+	} elseif ( $loop_post_title_font_style === 'heading' ) {
 		$loop_post_title_font = $headings_font;
 	} else {
 		$loop_post_title_font = json_decode( $loop_post_title_font, true );
@@ -743,7 +837,7 @@ function botiga_google_fonts_url() {
 
 	if ( $single_post_title_font_style === 'body' ) {
 		$single_post_title_font = $body_font;
-	} else if ( $single_post_title_font_style === 'heading' ) {
+	} elseif ( $single_post_title_font_style === 'heading' ) {
 		$single_post_title_font = $headings_font;
 	} else {
 		$single_post_title_font = json_decode( $single_post_title_font, true );
@@ -751,7 +845,7 @@ function botiga_google_fonts_url() {
 
 	if ( $single_product_title_font_style === 'body' ) {
 		$single_product_title_font = $body_font;
-	} else if ( $single_product_title_font_style === 'heading' ) {
+	} elseif ( $single_product_title_font_style === 'heading' ) {
 		$single_product_title_font = $headings_font;
 	} else {
 		$single_product_title_font = json_decode( $single_product_title_font, true );
@@ -759,7 +853,7 @@ function botiga_google_fonts_url() {
 
 	if ( $shop_product_title_font_style === 'body' ) {
 		$shop_product_title_font = $body_font;
-	} else if ( $shop_product_title_font_style === 'heading' ) {
+	} elseif ( $shop_product_title_font_style === 'heading' ) {
 		$shop_product_title_font = $headings_font;
 	} else {
 		$shop_product_title_font = json_decode( $shop_product_title_font, true );
@@ -885,31 +979,31 @@ function botiga_custom_google_fonts_url() {
 
 	if ( $button_font_style === 'body' ) {
 		$button_custom_font = $body_custom_font;
-	} else if ( $button_font_style === 'heading' ) {
+	} elseif ( $button_font_style === 'heading' ) {
 		$button_custom_font = $headings_custom_font;
 	}
 
 	if ( $loop_post_title_font_style === 'body' ) {
 		$loop_post_title_custom_font = $body_custom_font;
-	} else if ( $loop_post_title_font_style === 'heading' ) {
+	} elseif ( $loop_post_title_font_style === 'heading' ) {
 		$loop_post_title_custom_font = $headings_custom_font;
 	}
 
 	if ( $single_post_title_font_style === 'body' ) {
 		$single_post_title_custom_font = $body_custom_font;
-	} else if ( $single_post_title_font_style === 'heading' ) {
+	} elseif ( $single_post_title_font_style === 'heading' ) {
 		$single_post_title_custom_font = $headings_custom_font;
 	}
 
 	if ( $single_product_title_font_style === 'body' ) {
 		$single_product_title_custom_font = $body_custom_font;
-	} else if ( $single_product_title_font_style === 'heading' ) {
+	} elseif ( $single_product_title_font_style === 'heading' ) {
 		$single_product_title_custom_font = $headings_custom_font;
 	}
 
 	if ( $shop_product_title_font_style === 'body' ) {
 		$shop_product_title_custom_font = $body_custom_font;
-	} else if ( $shop_product_title_font_style === 'heading' ) {
+	} elseif ( $shop_product_title_font_style === 'heading' ) {
 		$shop_product_title_custom_font = $headings_custom_font;
 	}
 
@@ -981,9 +1075,9 @@ function botiga_get_google_fonts() {
 	require_once ABSPATH . 'wp-admin/includes/class-wp-filesystem-base.php'; // phpcs:ignore WPThemeReview.CoreFunctionality.FileInclude.FileIncludeFound
 	require_once ABSPATH . 'wp-admin/includes/class-wp-filesystem-direct.php'; // phpcs:ignore WPThemeReview.CoreFunctionality.FileInclude.FileIncludeFound
 
-	$fontFile 		= get_parent_theme_file_path( '/inc/customizer/controls/typography/google-fonts-alphabetical.json' );
-	$file_system 	= new WP_Filesystem_Direct( false );
-	$content 		= json_decode( $file_system->get_contents( $fontFile ) );
+	$fontFile       = get_parent_theme_file_path( '/inc/customizer/controls/typography/google-fonts-alphabetical.json' );
+	$file_system    = new WP_Filesystem_Direct( false );
+	$content        = json_decode( $file_system->get_contents( $fontFile ) );
 
 	$fonts   = array();
 
@@ -1027,13 +1121,13 @@ function botiga_preconnect_google_fonts() {
 		return;
 	}
 
-	$defaults = json_encode(
+	$defaults = wp_json_encode(
 		array(
-			'font' 			=> 'System default',
+			'font'          => 'System default',
 			'regularweight' => '400',
-			'category' 		=> 'sans-serif'
+			'category'      => 'sans-serif',
 		)
-	);	
+	);  
 
 	$body_font                       = get_theme_mod( 'botiga_body_font', $defaults );
 	$headings_font                   = get_theme_mod( 'botiga_headings_font', $defaults );
@@ -1055,7 +1149,7 @@ function botiga_preconnect_google_fonts() {
 
 	if ( $button_font_style === 'body' ) {
 		$button_font = $body_font;
-	} else if ( $button_font_style === 'heading' ) {
+	} elseif ( $button_font_style === 'heading' ) {
 		$button_font = $headings_font;
 	} else {
 		$button_font = json_decode( $button_font, true );
@@ -1063,7 +1157,7 @@ function botiga_preconnect_google_fonts() {
 
 	if ( $loop_post_title_font_style === 'body' ) {
 		$loop_post_title_font = $body_font;
-	} else if ( $loop_post_title_font_style === 'heading' ) {
+	} elseif ( $loop_post_title_font_style === 'heading' ) {
 		$loop_post_title_font = $headings_font;
 	} else {
 		$loop_post_title_font = json_decode( $loop_post_title_font, true );
@@ -1071,7 +1165,7 @@ function botiga_preconnect_google_fonts() {
 
 	if ( $single_post_title_font_style === 'body' ) {
 		$single_post_title_font = $body_font;
-	} else if ( $single_post_title_font_style === 'heading' ) {
+	} elseif ( $single_post_title_font_style === 'heading' ) {
 		$single_post_title_font = $headings_font;
 	} else {
 		$single_post_title_font = json_decode( $single_post_title_font, true );
@@ -1079,7 +1173,7 @@ function botiga_preconnect_google_fonts() {
 
 	if ( $single_product_title_font_style === 'body' ) {
 		$single_product_title_font = $body_font;
-	} else if ( $single_product_title_font_style === 'heading' ) {
+	} elseif ( $single_product_title_font_style === 'heading' ) {
 		$single_product_title_font = $headings_font;
 	} else {
 		$single_product_title_font = json_decode( $single_product_title_font, true );
@@ -1087,7 +1181,7 @@ function botiga_preconnect_google_fonts() {
 
 	if ( $shop_product_title_font_style === 'body' ) {
 		$shop_product_title_font = $body_font;
-	} else if ( $shop_product_title_font_style === 'heading' ) {
+	} elseif ( $shop_product_title_font_style === 'heading' ) {
 		$shop_product_title_font = $headings_font;
 	} else {
 		$shop_product_title_font = json_decode( $shop_product_title_font, true );
@@ -1176,14 +1270,14 @@ function botiga_localize_carousel_options() {
 	$woo_columns_gap = get_theme_mod( 'shop_archive_columns_gap_desktop', 30 );
 	return array(
 		'margin_desktop' => $woo_columns_gap,
-		'autoplayTimeout' => 5000
+		'autoplayTimeout' => 5000,
 	);
 }
 
 /**
  * Botiga get image
  */
-function botiga_get_image( $image_id = '', $size = 'thumbnail', $echo = false ) {
+function botiga_get_image( $image_id = '', $size = 'thumbnail', $do_echo = false ) {
 	if( ! $image_id ) {
 		return '';
 	}
@@ -1201,7 +1295,7 @@ function botiga_get_image( $image_id = '', $size = 'thumbnail', $echo = false ) 
 		$output .= wp_get_attachment_image( $image_id, $size );
 	}
 
-	if ( $echo != false ) {
+	if ( $do_echo !== false ) {
 		echo $output; //phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 	} else {
 		return $output;
@@ -1211,7 +1305,7 @@ function botiga_get_image( $image_id = '', $size = 'thumbnail', $echo = false ) 
 /**
  * Get Header Search Icon
  */
-function botiga_get_header_search_icon( $echo = false ) {
+function botiga_get_header_search_icon( $do_echo = false ) {
 	$icon = get_theme_mod( 'search_icon', 'icon-search' );
 
 	$output = '';
@@ -1219,12 +1313,18 @@ function botiga_get_header_search_icon( $echo = false ) {
 		$output .= '<i class="ws-svg-icon icon-search active">' . botiga_get_svg_icon( $icon ) . '</i>';
 	} else {
 		$image_id = get_theme_mod( 'search_icon_custom_image', 0 );
+
+		/**
+		 * Hook 'botiga_header_icons_image_size'
+		 *
+		 * @since 1.0.0
+		 */
 		$output .= '<i class="ws-svg-icon icon-search active">' . botiga_get_image( $image_id, apply_filters( 'botiga_header_icons_image_size', 'botiga-header-icons' ) ) . '</i>';
 	}
 
 	$output .= '<i class="ws-svg-icon icon-cancel">' . botiga_get_svg_icon( 'icon-cancel' ) . '</i>';
 
-	if ( $echo != false ) {
+	if ( $do_echo !== false ) {
 		echo $output; //phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 	} else {
 		return $output;
@@ -1234,25 +1334,25 @@ function botiga_get_header_search_icon( $echo = false ) {
 /**
  * Get Header Icon
  */
-function botiga_get_header_icon( $identifier = '', $echo = false ) {
+function botiga_get_header_icon( $identifier = '', $do_echo = false ) {
 	if( ! $identifier ) {
 		return '';
 	}
 
 	switch ( $identifier ) {
 		case 'cart':
-			$icon     	  = get_theme_mod( 'cart_icon', 'icon-cart' );
-			$image_id 	  = get_theme_mod( 'cart_icon_custom_image', 0 );
+			$icon         = get_theme_mod( 'cart_icon', 'icon-cart' );
+			$image_id     = get_theme_mod( 'cart_icon_custom_image', 0 );
 			break;
 
 		case 'account':
-			$icon 	  	  = get_theme_mod( 'account_icon', 'icon-user' );
-			$image_id 	  = get_theme_mod( 'account_icon_custom_image', 0 );
+			$icon         = get_theme_mod( 'account_icon', 'icon-user' );
+			$image_id     = get_theme_mod( 'account_icon_custom_image', 0 );
 			break;
 
 		case 'wishlist':
-			$icon 	  	  = get_theme_mod( 'wishlist_icon', 'icon-wishlist' );
-			$image_id 	  = get_theme_mod( 'wishlist_icon_custom_image', 0 );
+			$icon         = get_theme_mod( 'wishlist_icon', 'icon-wishlist' );
+			$image_id     = get_theme_mod( 'wishlist_icon_custom_image', 0 );
 			break;
 		
 	}
@@ -1261,10 +1361,16 @@ function botiga_get_header_icon( $identifier = '', $echo = false ) {
 	if( $icon !== 'icon-custom' ) {
 		$output .= botiga_get_svg_icon( $icon );
 	} else {
+
+		/**
+		 * Hook 'botiga_header_icons_image_size'
+		 *
+		 * @since 1.0.0
+		 */
 		$output .= botiga_get_image( $image_id, apply_filters( 'botiga_header_icons_image_size', 'botiga-header-icons' ) );
 	}
 
-	if ( $echo != false ) {
+	if ( $do_echo !== false ) {
 		echo $output; //phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 	} else {
 		return $output;
@@ -1274,7 +1380,7 @@ function botiga_get_header_icon( $identifier = '', $echo = false ) {
 /**
  * Get Header Search Form Icon
  */
-function botiga_get_header_search_form_icon( $echo = false ) {
+function botiga_get_header_search_form_icon( $do_echo = false ) {
 	$icon = get_theme_mod( 'bhfb_search_form_button_icon', 'icon-search' );
 
 	$output = '';
@@ -1282,10 +1388,16 @@ function botiga_get_header_search_form_icon( $echo = false ) {
 		$output .= botiga_get_svg_icon( $icon );
 	} else {
 		$image_id = get_theme_mod( 'bhfb_search_form_button_icon_custom_image', 0 );
+
+		/**
+		 * Hook 'botiga_header_search_form_icon_image_size'
+		 *
+		 * @since 1.0.0
+		 */
 		$output .= botiga_get_image( $image_id, apply_filters( 'botiga_header_search_form_icon_image_size', 'botiga-header-icons' ) );
 	}
 
-	if ( $echo != false ) {
+	if ( $do_echo !== false ) {
 		echo $output; //phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 	} else {
 		return $output;
@@ -1375,7 +1487,6 @@ function botiga_get_custom_fonts() {
 	}
 
 	return $css;
-
 }
 
 /**
@@ -1400,6 +1511,11 @@ function botiga_get_permalink( $post = 0 ) {
 
 	// WPML
 	if ( has_filter( 'wpml_object_id' ) ) {
+		/**
+		 * Hook 'wpml_object_id'
+		 *
+		 * @since 1.0.0
+		 */
 		$post_id = apply_filters( 'wpml_object_id', $post->ID, get_post_type( $post->ID ), true ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
 	}
 
@@ -1407,17 +1523,20 @@ function botiga_get_permalink( $post = 0 ) {
 }
 
 /**
- * Display Conditions
+ * Display Conditions.
+ * This function will be deprecated in the future as the new 'botiga_get_enhanced_display_conditions' function is
+ * more accurate and reliable. For now it will be kept for backward compatibility and to avoid breaking changes. But we 
+ * should consider to replace this with the new function in the future.
  * 
  * @param array $maybe_rules The display conditions rules.
- * @param bool  $default     The default value.
+ * @param bool  $default_value     The default value.
  * @param string $mod_default The default value from the customizer.
  * 
  * @return bool True if the display conditions are met, false otherwise.
  */
-function botiga_get_display_conditions( $maybe_rules, $default = true, $mod_default = '[]' ) {
+function botiga_get_display_conditions( $maybe_rules, $default_value = true, $mod_default = '[]' ) {
 	$rules  = array();
-	$result = $default;
+	$result = $default_value;
 
 	if ( is_array( $maybe_rules ) && ! empty( $maybe_rules ) ) {
 		$rules = $maybe_rules;
@@ -1517,7 +1636,7 @@ function botiga_get_display_conditions( $maybe_rules, $default = true, $mod_defa
 					$result = $boolean;
 				}
 
-				if ( $condition === 'account-page' && is_account_page() ) {
+				if ( ( $condition === 'account-page' || $condition === 'my-account' ) && is_account_page() ) {
 					$result = $boolean;
 				}
 
@@ -1618,10 +1737,404 @@ function botiga_get_display_conditions( $maybe_rules, $default = true, $mod_defa
 
 	}
 
+	/**
+	 * Hook 'botiga_display_conditions_result'
+	 *
+	 * @since 1.0.0
+	 */
 	$result = apply_filters( 'botiga_display_conditions_result', $result, $rules );
 
 	return $result;
+}
 
+/**
+ * Enhanced display conditions.
+ * This is a modified version of the old display conditions (botiga_get_display_conditions). After some tests this new version
+ * seems to be much more accurate and reliable than the old one. For now this is only being used by the Templates Builder V3 on Botiga Pro.
+ * However, probably in the future this will be the default display conditions for all the theme. 
+ * 
+ * @param array $maybe_rules The display conditions rules.
+ * @param bool  $default_value     The default value.
+ * @param string $mod_default The default value from the customizer.
+ * 
+ * @return bool True if the display conditions are met, false otherwise.
+ */
+function botiga_get_enhanced_display_conditions( $maybe_rules, $default_value = true, $mod_default = '[]' ) {
+	$rules  = array();
+	$result = $default_value;
+
+	if ( is_array( $maybe_rules ) && ! empty( $maybe_rules ) ) {
+		$rules = $maybe_rules;
+	} else {
+		$option = empty( $maybe_rules ) ? get_theme_mod( '', $mod_default ) : get_theme_mod( $maybe_rules, $mod_default );
+		$rules  = json_decode( $option, true );
+	}
+
+	if ( ! empty( $rules ) ) {
+		$has_post_id_rules = false;
+		foreach( $rules as $rule ) {
+			if ( isset( $rule['condition'] ) && in_array( $rule['condition'], array( 'page-id', 'post-id', 'category-id', 'tag-id', 'product-id', 'product-category-id' ), true ) ) {
+				$has_post_id_rules = true;
+				break;
+			}
+		}
+
+		$has_cpt_rules = false;
+		foreach( $rules as $rule ) {
+			if ( isset( $rule['condition'] ) && in_array( $rule['condition'], array( 'cpt-post-id', 'cpt-taxonomy-id', 'cpt-term-id' ), true ) ) {
+				$has_cpt_rules = true;
+				break;
+			}
+		}
+
+		$has_user_rules = false;
+		foreach( $rules as $rule ) {
+			if ( isset( $rule['condition'] ) && in_array( $rule['condition'], array( 'logged-in', 'logged-out', 'author-id', 'user_role_administrator', 'user_role_editor', 'user_role_author', 'user_role_contributor', 'user_role_subscriber', 'user_role_customer', 'user_role_shop_manager' ), true ) ) {
+				$has_user_rules = true;
+				break;
+			}
+		}
+
+		foreach ( $rules as $rule ) {
+			$object_id = ( ! empty( $rule['id'] ) ) ? intval( $rule['id'] ) : 0;
+			$condition = ( ! empty( $rule['condition'] ) ) ? $rule['condition'] : '';
+			$boolean   = ( ! empty( $rule['type'] ) && $rule['type'] === 'include' ) ? true : false;
+
+			// Entrie Site
+			if ( $condition === 'all' ) {
+				$result = $boolean;
+			}
+
+			// Basic
+			if ( $condition === 'singular' && is_singular() ) {
+				$result = $boolean;
+			}
+
+			if ( $condition === 'archive' && is_archive() ) {
+				$result = $boolean;
+			}
+
+			// Posts
+			if ( $condition === 'single-post' && is_singular( 'post' ) ) {
+				$result = $boolean;
+			}
+
+			if ( $condition === 'post-archives' && is_archive() && ! is_post_type_archive( 'product' ) ) {
+				$result = $boolean;
+			}
+
+			if ( $condition === 'post-categories' && is_category() ) {
+				$result = $boolean;
+			}
+
+			if ( $condition === 'post-tags' && is_tag() ) {
+				$result = $boolean;
+			}
+
+			// Pages
+			if ( $condition === 'single-page' && is_page() ) {
+				$result = $boolean;
+			}
+
+			// WooCommerce
+			if ( class_exists( 'WooCommerce' ) ) {
+	
+				if ( $condition === 'single-product' && is_singular( 'product' ) ) {
+					$result = $boolean;
+				}
+	
+				if ( $condition === 'product-archives' && ( is_shop() || is_product_tag() || is_product_category() ) ) {
+					$result = $boolean;
+				}
+	
+				if ( $condition === 'product-categories' && is_product_category() ) {
+					$result = $boolean;
+				}
+	
+				if ( $condition === 'product-tags' && is_product_tag() ) {
+					$result = $boolean;
+				}
+
+				if ( $condition === 'cart' && is_cart() && ! WC()->cart->is_empty() ) {
+					$has_cart_empty = false;
+					foreach( $rules as $rule ) {
+						if ( isset( $rule['condition'] ) && $rule['condition'] === 'cart-empty' ) {
+							$has_cart_empty = true;
+							break;
+						}
+					}
+
+					if ( ! $has_cart_empty ) {
+						$result = $boolean;
+					}
+				}
+
+				if ( $condition === 'cart-empty' && ( is_cart() && WC()->cart->is_empty() ) ) {
+					$result = $boolean;
+				}
+
+				if ( ( $condition === 'checkout-page' || $condition === 'checkout' ) && is_checkout() ) {
+					$result = $boolean;
+				}
+
+				if ( ( $condition === 'account-page' || $condition === 'my-account' ) && is_account_page() ) {
+					$result = $boolean;
+				}
+
+				if ( $condition === 'view-order-page' && is_view_order_page() ) {
+					$result = $boolean;
+				}
+
+				if ( $condition === 'edit-account-page' && is_edit_account_page() ) {
+					$result = $boolean;
+				}
+				if ( $condition === 'order-received-page' && is_order_received_page() ) {
+					$result = $boolean;
+				}
+
+				if ( $condition === 'lost-password-page' && is_lost_password_page() ) {
+					$result = $boolean;
+				}
+				
+			}
+
+			// Others
+			if ( $condition === 'front-page' && is_front_page() ) {
+				$result = $boolean;
+			}
+
+			if ( $condition === 'blog' && is_home() ) {
+				$result = $boolean;
+			}
+
+			if ( $condition === '404' && is_404() ) {
+				$result = $boolean;
+			}
+
+			if ( $condition === 'search' && is_search() ) {
+				$result = $boolean;
+			}
+
+			if ( $condition === 'author' && is_author() ) {
+				$result = $boolean;
+			}
+
+			if ( $condition === 'privacy-policy-page' && is_page() ) {
+				$post_id    = get_the_ID();
+				$privacy_id = get_option( 'wp_page_for_privacy_policy' );
+
+				if ( intval( $post_id ) === intval( $privacy_id ) ) {
+					$result = $boolean;
+				}
+			}
+		}
+
+		if ( ! $result && $has_cpt_rules ) {
+			$cpt_result = false;
+
+			foreach ( $rules as $rule ) {
+				$object_id = ( ! empty( $rule['id'] ) ) ? intval( $rule['id'] ) : 0;
+				$condition = ( ! empty( $rule['condition'] ) ) ? $rule['condition'] : '';
+				$boolean   = ( ! empty( $rule['type'] ) && $rule['type'] === 'include' ) ? true : false;
+
+				// Custom Post Type - by post id.
+				if ( $condition === 'cpt-post-id' ) {
+					if ( get_queried_object_id() === $object_id ) {
+						$cpt_result = $boolean;
+					} elseif ( $rule['type'] === 'exclude' ){
+						$cpt_result = true;
+					}
+				}
+
+				// Custom Post Type - by taxonomy id.
+				if ( $condition === 'cpt-taxonomy-id' && is_tax( $object_id ) ) {
+					if ( get_queried_object_id() === $object_id ) {
+						$cpt_result = $boolean;
+					} elseif ( $rule['type'] === 'exclude' ){
+						$cpt_result = true;
+					}
+				}
+
+				// Custom Post Type - by taxonomy term id.
+				if ( $condition === 'cpt-term-id' ) {
+					if ( get_queried_object_id() === $object_id ) {
+						$cpt_result = $boolean;
+					} elseif ( $rule['type'] === 'exclude' ){
+						$cpt_result = true;
+					}
+				}
+			}
+			$result = $cpt_result === true ? true : false;
+		}
+		// If the above rules passed, check the post id rules.
+		if ( $result && $has_post_id_rules ) {
+			$post_id_result = false;
+
+			foreach ( $rules as $rule ) {
+				$object_id = ( ! empty( $rule['id'] ) ) ? intval( $rule['id'] ) : 0;
+				$condition = ( ! empty( $rule['condition'] ) ) ? $rule['condition'] : '';
+				$boolean   = ( ! empty( $rule['type'] ) && $rule['type'] === 'include' ) ? true : false;
+
+				// Pages - by page id.
+				if ( $condition === 'page-id' && is_page() ) {
+					if ( get_queried_object_id() === $object_id ) {
+						$post_id_result = $boolean;
+					} elseif ( $rule['type'] === 'exclude' ){
+						$post_id_result = true;
+					}
+				}
+
+				// Blog post - by post id.
+				if ( $condition === 'post-id' && is_singular( 'post' ) ) {
+					if ( get_queried_object_id() === $object_id ) {
+						$post_id_result = $boolean;
+					} elseif ( $rule['type'] === 'exclude' ){
+						$post_id_result = true;
+					}
+				}
+
+				// Blog archive - by page category id.
+				if ( $condition === 'category-id' && is_category() ) {
+					if ( get_queried_object_id() === $object_id ) {
+						$post_id_result = $boolean;
+					} elseif ( $rule['type'] === 'exclude' ){
+						$post_id_result = true;
+					}
+				}
+
+				// Blog single post - by post category id.
+				if ( $condition === 'category-id' && is_singular( 'post' ) ) {
+					$cats = get_terms( array(
+						'taxonomy' => 'category',
+						'object_ids' => get_queried_object_id(),
+						'fields' => 'ids',
+					) );
+
+					if ( ! empty( $cats ) && in_array( $object_id, $cats, true ) ) {
+						$post_id_result = $boolean;
+					} elseif ( $rule['type'] === 'exclude' ){
+						$post_id_result = true;
+					}
+				}
+	
+				// Blog archive - by tag id.
+				if ( $condition === 'tag-id' && is_tag() ) {
+					if ( get_queried_object_id() === $object_id ) {
+						$post_id_result = $boolean;
+					} elseif ( $rule['type'] === 'exclude' ){
+						$post_id_result = true;
+					}
+				}
+	
+				// Blog single post - by tag id.
+				if ( $condition === 'tag-id' && is_singular( 'post' ) ) {
+					$post_tags = get_the_tags();
+					$post_tags = array_map( function( $tag ) {
+						return $tag->term_id;
+					}, $post_tags );
+	
+					if ( ! empty( $post_tags ) && in_array( $object_id, $post_tags, true ) ) {
+						$post_id_result = $boolean;
+					} elseif ( $rule['type'] === 'exclude' ){
+						$post_id_result = true;
+					}
+				}
+
+				// Single product - by product id.
+				if ( $condition === 'product-id' && is_singular( 'product' ) ) {
+					if ( get_queried_object_id() === $object_id ) {
+						$post_id_result = $boolean;
+					} elseif ( $rule['type'] === 'exclude' ){
+						$post_id_result = true;
+					}
+				}
+
+				// Shop archive - by product category id.
+				if ( $condition === 'product-category-id' && is_product_category() ) {
+					if ( get_queried_object_id() === $object_id ) {
+						$post_id_result = $boolean;
+					} elseif ( $rule['type'] === 'exclude' ){
+						$post_id_result = true;
+					}
+				} 
+
+				// Single product - by product category id.
+				if ( $condition === 'product-category-id' && is_singular( 'product' ) ) {
+					$product_cats = get_the_terms( get_the_ID(), 'product_cat' );
+					$product_cats = array_map( function( $category ) {
+						return $category->term_id;
+					}, $product_cats );
+
+					if ( ! empty( $product_cats ) && in_array( $object_id, $product_cats, true ) ) {
+						$post_id_result = $boolean;
+					} elseif ( $rule['type'] === 'exclude' ){
+						$post_id_result = true;
+					}
+				}
+			}
+
+			$result = $post_id_result === true ? true : false;
+		} 
+
+		// If the above rules passed, check the user rules.
+		if ( $result && $has_user_rules ) {
+			$user_result = false;
+			
+			foreach ( $rules as $rule ) {
+				$object_id = ( ! empty( $rule['id'] ) ) ? intval( $rule['id'] ) : 0;
+				$condition = ( ! empty( $rule['condition'] ) ) ? $rule['condition'] : '';
+				$boolean   = ( ! empty( $rule['type'] ) && $rule['type'] === 'include' ) ? true : false;
+
+				// User Auth
+				if ( $condition === 'logged-in' && is_user_logged_in() ) {
+					$user_result = true;
+				}
+
+				if ( $condition === 'logged-out' && ! is_user_logged_in() ) {
+					$user_result = true;
+				}
+
+				// User Roles
+				if ( substr( $condition, 0, 10 ) === 'user_role_' && is_user_logged_in() ) {
+
+					$user_role  = str_replace( 'user_role_', '', $condition );
+					$user_id    = get_current_user_id();
+					$user_roles = get_userdata( $user_id )->roles;
+
+					if ( in_array( $user_role, $user_roles, true ) ) {
+						$user_result = true;
+					}
+
+				}
+
+				if ( $condition === 'author-id' ) {
+					global $post;
+	
+					$product_author_id = get_post_field( 'post_author', $post->ID );
+					if ( is_singular( 'product' ) && (int) $product_author_id === $object_id ) {
+						$result = $boolean;
+					}
+				}
+				
+				if ( $condition === 'author-id' && get_the_author_meta( 'ID' ) === $object_id ) {
+					$result = $boolean;
+				}
+
+			}
+
+			$result = $user_result === true ? true : false;
+		}
+
+	}
+
+	/**
+	 * Hook 'botiga_display_conditions_result'
+	 *
+	 * @since 1.0.0
+	 */
+	$result = apply_filters( 'botiga_display_conditions_result', $result, $rules );
+
+	return $result;
 }
 
 /**
@@ -1680,13 +2193,19 @@ function botiga_get_display_conditions_select_options( $term, $source ) {
 			if ( $source === 'product-category-id' ) {
 				$taxonomy = 'product_cat';
 			}
-
-			$query = new WP_Term_Query( array(
+			
+			$query_args = array(
 				'search'     => $term,
 				'taxonomy'   => $taxonomy,
 				'number'     => 25,
 				'hide_empty' => false,
-			) );
+			);
+			
+			if ( function_exists( 'pll_languages_list' ) ) {
+				$query_args['lang'] = '';
+			}
+
+			$query = new WP_Term_Query( $query_args );
 		
 			if ( ! empty( $query->terms ) ) {
 				foreach ( $query->terms as $term ) {
@@ -1777,6 +2296,7 @@ function botiga_get_display_conditions_select_options( $term, $source ) {
 					if ( in_array( $taxonomy_key, array( 'category', 'post_tag', 'post_format' ) ) ) {
 						continue;
 					}
+
 					if ( preg_match( '/'. strtolower( $term ) .'/', strtolower( $taxonomy->label ) ) ) {
 						$options[] = array(
 							'id'   => $taxonomy_key,
@@ -1853,11 +2373,11 @@ function botiga_get_display_condition_value_text( $value ) {
 }
 
 /**
- * Display conditions script template.
+ * Get display conditions options.
  * 
- * @return void The script template (including <script> tag).
+ * @return array The display conditions options.
  */
-function botiga_display_conditions_script_template() {
+function botiga_get_display_conditions_options() {
 	$settings = array();
 
 	$settings['types'][] = array(
@@ -1983,7 +2503,7 @@ function botiga_display_conditions_script_template() {
 				array(
 					'id'   => 'lost-password-page',
 					'text' => esc_html__( 'Lost Password', 'botiga' ),
-				)
+				),
 			),
 		);
 
@@ -2126,11 +2646,25 @@ function botiga_display_conditions_script_template() {
 		),
 	);
 
-	$settings = apply_filters( 'botiga_display_conditions_script_settings', $settings );
+	/**
+	 * Hook 'botiga_display_conditions_script_settings'
+	 *
+	 * @since 1.0.0
+	 */
+	return apply_filters( 'botiga_display_conditions_script_settings', $settings );
+}
+
+/**
+ * Display conditions script template.
+ * 
+ * @return void The script template (including <script> tag).
+ */
+function botiga_display_conditions_script_template() {
+	$settings = botiga_get_display_conditions_options();
 
 	?>
 		<script type="text/javascript">
-			var botigaDCSettings = <?php echo json_encode( $settings ); ?>;
+			var botigaDCSettings = <?php echo wp_json_encode( $settings ); ?>;
 		</script>
 		<script type="text/template" id="tmpl-botiga-display-conditions-template">
 			<div class="botiga-display-conditions-modal">
@@ -2251,3 +2785,66 @@ function botiga_display_conditions_script_template() {
 		</script>
 	<?php
 }
+
+/**
+ * Get the current Botiga editor color palette.
+ *
+ * @since 2.4.5
+ *
+ * @return array
+ */
+function botiga_get_editor_color_palette() {
+	$colors                = array();
+	$selected_palette      = get_theme_mod( 'color_palettes', 'palette1' );
+	$palettes              = botiga_global_color_palettes();
+	$custom_palette_toggle = get_theme_mod( 'custom_palette_toggle', 0 );
+
+	if ( ! isset( $palettes[ $selected_palette ] ) ) {
+		$selected_palette = 'palette1';
+	}
+
+	for ( $i = 0; $i < 8; $i++ ) {
+		$color = isset( $palettes[ $selected_palette ][ $i ] ) ? $palettes[ $selected_palette ][ $i ] : '#212121';
+
+		if ( $custom_palette_toggle ) {
+			$color = get_theme_mod( 'custom_color' . ( $i + 1 ), '#212121' );
+		}
+
+		$colors[] = array(
+			/* translators: %s: color palette number. */
+			'name'  => sprintf( esc_html__( 'Color %s', 'botiga' ), $i + 1 ),
+			'slug'  => 'color-' . $i,
+			'color' => $color,
+		);
+	}
+
+	return $colors;
+}
+
+/**
+ * Update theme.json color palette from Botiga Customizer palette.
+ *
+ * @since 2.4.5
+ *
+ * @param WP_Theme_JSON_Data $theme_json Theme JSON data.
+ * @return WP_Theme_JSON_Data
+ */
+function botiga_filter_theme_json_data_theme( $theme_json ) {
+	if ( ! method_exists( $theme_json, 'update_with' ) ) {
+		return $theme_json;
+	}
+
+	$theme_json->update_with(
+		array(
+			'version'  => 2,
+			'settings' => array(
+				'color' => array(
+					'palette' => botiga_get_editor_color_palette(),
+				),
+			),
+		)
+	);
+
+	return $theme_json;
+}
+add_filter( 'wp_theme_json_data_theme', 'botiga_filter_theme_json_data_theme' );

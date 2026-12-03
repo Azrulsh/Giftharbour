@@ -5,6 +5,40 @@
  * @package Botiga
  */
 
+
+/**
+ * Insert the opening anchor tag for products in the loop.
+ */
+function botiga_woocommerce_template_loop_product_link_open() {
+	global $product;
+
+	/**
+	 * Hook 'woocommerce_loop_product_link'
+	 * 
+	 * @since 1.0.0
+	 */
+	$link = apply_filters( 'woocommerce_loop_product_link', get_the_permalink(), $product );
+
+	echo '<a href="' . esc_url( $link ) . '" title="' .  esc_attr( $product->get_title() ) . '" class="woocommerce-LoopProduct-link woocommerce-loop-product__link">';
+}
+
+/**
+ * Default shop archive card elements.
+ */
+function botiga_get_default_shop_archive_card_elements() {
+	$elements = array( 'botiga_shop_loop_product_title', 'woocommerce_template_loop_price' );
+
+	/**
+	 * Hook 'botiga_default_shop_archive_card_elements'
+	 * Filters the default shop archive card elements from customizer settings.
+	 * 
+	 * @param array $elements Default elements.
+	 * 
+	 * @since 2.2.2
+	 */
+	return apply_filters( 'botiga_default_shop_archive_card_elements', $elements );
+}
+
 /**
  * Default single product components
  */
@@ -26,6 +60,11 @@ function botiga_get_default_single_product_components() {
 		$components[] = 'botiga_single_wishlist_button';
 	}
 
+	/**
+	 * Hook 'botiga_default_single_product_components'
+	 *
+	 * @since 1.0.0
+	 */
 	return apply_filters( 'botiga_default_single_product_components', $components );
 }
 
@@ -35,13 +74,13 @@ function botiga_get_default_single_product_components() {
 function botiga_single_product_elements() {
 
 	$elements = array(
-		'woocommerce_template_single_title' 	  => esc_html__( 'Product Title', 'botiga' ),
-		'woocommerce_template_single_rating' 	  => esc_html__( 'Rating', 'botiga' ),
-		'woocommerce_template_single_price'		  => esc_html__( 'Price', 'botiga' ),
-		'woocommerce_template_single_excerpt' 	  => esc_html__( 'Short Description', 'botiga' ),
+		'woocommerce_template_single_title'       => esc_html__( 'Product Title', 'botiga' ),
+		'woocommerce_template_single_rating'      => esc_html__( 'Rating', 'botiga' ),
+		'woocommerce_template_single_price'       => esc_html__( 'Price', 'botiga' ),
+		'woocommerce_template_single_excerpt'     => esc_html__( 'Short Description', 'botiga' ),
 		'woocommerce_template_single_add_to_cart' => esc_html__( 'Add to Cart', 'botiga' ),
 		'botiga_divider_output'                   => esc_Html__( 'Divider', 'botiga' ),
-		'woocommerce_template_single_meta' 		  => esc_html__( 'Meta', 'botiga' )
+		'woocommerce_template_single_meta'        => esc_html__( 'Meta', 'botiga' ),
 	);
 
 	$wishlist_enable = Botiga_Modules::is_module_active( 'wishlist' );
@@ -51,6 +90,11 @@ function botiga_single_product_elements() {
 		$elements[ 'botiga_single_wishlist_button' ] = esc_html__( 'Wishlist Button', 'botiga' );
 	}
 
+	/**
+	 * Hook 'botiga_single_product_elements'
+	 *
+	 * @since 1.0.0
+	 */
 	return apply_filters( 'botiga_single_product_elements', $elements );
 }
 
@@ -68,6 +112,11 @@ function botiga_get_quick_view_summary_components( $components = array() ) {
 		return $component;
 	}, $components );
 
+	/**
+	 * Hook 'botiga_quick_view_product_components'
+	 *
+	 * @since 1.0.0
+	 */
 	return apply_filters( 'botiga_quick_view_product_components', $components );
 }
 
@@ -308,6 +357,9 @@ function botiga_variable_add_to_cart( $product, $prefix = '', $remove_botiga_pre
 					do_action( "{$hook_prefix}before_single_variation" ); ?>
 
 					<div class="woocommerce-variation single_variation"></div>
+
+					<?php do_action( "{$hook_prefix}single_variation" ); ?>
+
 					<div class="woocommerce-variation-add-to-cart variations_button">
 						<?php do_action( "{$hook_prefix}before_add_to_cart_button" ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound ?> 
 
@@ -426,4 +478,120 @@ function botiga_single_product_shortcode() {
 	echo '<div class="shortcode-content">';
 		echo do_shortcode( $shortcode );
 	echo '</div>';
+}
+
+/**
+ * Render woocommerce breadcrumbs removing the trailing slash.
+ */
+function botiga_woocommerce_breadcrumbs() {
+	ob_start();
+	woocommerce_breadcrumb();
+	$breadcrumbs = ob_get_clean();
+
+	echo wp_kses_post( str_replace( array( '&nbsp;/&nbsp;</nav>', '&nbsp;&#47;&nbsp;</nav>' ), array( '</nav>', '</nav>' ), $breadcrumbs ) );
+}
+
+/**
+ * Render the product archive description.
+ * For some reason the default WooCommerce 'woocommerce_product_archive_description' function do not
+ * display the description whether the page has the 'paged' query_var. This function is a workaround
+ * to display the description in this case.
+ * 
+ * @since 2.2.6
+ * 
+ * @return void
+ */
+function botiga_woocommerce_product_archive_description() {
+	if ( is_search() ) {
+		return;
+	}
+
+	if ( is_post_type_archive( 'product' ) ) {
+		$shop_page = get_post( wc_get_page_id( 'shop' ) );
+		if ( $shop_page ) {
+
+			$allowed_html = wp_kses_allowed_html( 'post' );
+
+			// This is needed for the search product block to work.
+			$allowed_html = array_merge(
+				$allowed_html,
+				array(
+					'form'   => array(
+						'action'         => true,
+						'accept'         => true,
+						'accept-charset' => true,
+						'enctype'        => true,
+						'method'         => true,
+						'name'           => true,
+						'target'         => true,
+					),
+
+					'input'  => array(
+						'type'        => true,
+						'id'          => true,
+						'class'       => true,
+						'placeholder' => true,
+						'name'        => true,
+						'value'       => true,
+					),
+
+					'button' => array(
+						'type'  => true,
+						'class' => true,
+						'label' => true,
+					),
+
+					'svg'    => array(
+						'hidden'    => true,
+						'role'      => true,
+						'focusable' => true,
+						'xmlns'     => true,
+						'width'     => true,
+						'height'    => true,
+						'viewbox'   => true,
+					),
+					'path'   => array(
+						'd' => true,
+					),
+				)
+			);
+
+			$description = wc_format_content( wp_kses( $shop_page->post_content, $allowed_html ) );
+			if ( $description ) {
+				echo '<div class="page-description">' . $description . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+			}
+		}
+	}
+}
+
+/**
+ * Render the taxonomy archive description.
+ * For some reason the default WooCommerce 'woocommerce_taxonomy_archive_description' function do not
+ * display the description whether the page has the 'paged' query_var. This function is a workaround
+ * to display the description in this case.
+ * 
+ * @since 2.2.6
+ * 
+ * @return void
+ */
+function botiga_woocommerce_taxonomy_archive_description() {
+	if ( is_product_taxonomy() ) {
+		$term = get_queried_object();
+
+		if ( $term ) {
+			/**
+			 * Filters the archive's raw description on taxonomy archives.
+			 *
+			 * @since WooCommerce 6.7.0
+			 *
+			 * @param string  $term_description Raw description text.
+			 * @param WP_Term $term             Term object for this taxonomy archive.
+			 */
+			$term_description = apply_filters( 'woocommerce_taxonomy_archive_description_raw', $term->description, $term );
+
+			if ( ! empty( $term_description ) ) {
+				echo '<div class="term-description">' . wc_format_content( wp_kses_post( $term_description ) ) . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+			}
+		}
+	}
 }

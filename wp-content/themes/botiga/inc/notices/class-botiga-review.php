@@ -10,14 +10,13 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Class to display the theme review notice after certain period.
  *
-  */
+ */
 class Botiga_Theme_Review_Notice {
 
 	/**
 	 * Constructor
 	 */
 	public function __construct() {
-
 		if( defined( 'BOTIGA_AWL_ACTIVE' ) ) {
 			return;
 		}
@@ -55,18 +54,22 @@ class Botiga_Theme_Review_Notice {
 		$ignored_notice           = get_user_meta( $user_id, 'botiga_disable_review_notice', true );
 		$ignored_notice_partially = get_user_meta( $user_id, 'delay_botiga_disable_review_notice_partially', true );
 
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+
 		if ( ( get_option( 'botiga_theme_installed_time' ) > strtotime( '-14 day' ) ) || ( $ignored_notice_partially > strtotime( '-14 day' ) ) || ( $ignored_notice ) ) {
 			return;
 		}
 		
 		?>
-		<div class="botiga-notice botiga-notice-with-thumbnail notice" style="position:relative;">
+		<div class="botiga-notice notice" style="position:relative;">
 			<p>
 				<?php
 				printf(
 				    /* Translators: %1$s current user display name. */
 					esc_html__(
-						'Hi %1$s, it\'s so exciting to see that you\'ve made significant progress in building your website. We have a small request that would mean the world to us. Could you please take a moment to write a review for Botiga on WordPress.org? Your support will not only fuel our motivation but also help other users feel confident in choosing our theme. Thank you!', 
+						'Hi %1$s, we hope you\'re enjoying using Botiga. We have a small request that would mean a lot to us. Could you please leave a review for Botiga on WordPress.org? Your support will not only motivate us but also help other users feel confident in choosing our theme. Thank you!', 
 						'botiga'
 					),
 					'<strong>' . esc_html( $current_user->display_name ) . '</strong>'
@@ -87,6 +90,7 @@ class Botiga_Theme_Review_Notice {
 	 * Disable review notice permanently
 	 */
 	public function ignore_theme_review_notice() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, Universal.Operators.StrictComparisons.LooseEqual
 		if ( isset( $_GET['nag_botiga_disable_review_notice'] ) && '0' == $_GET['nag_botiga_disable_review_notice'] ) {
 			add_user_meta( get_current_user_id(), 'botiga_disable_review_notice', 'true', true );
 		}
@@ -96,6 +100,7 @@ class Botiga_Theme_Review_Notice {
 	 * Delay review notice
 	 */
 	public function ignore_theme_review_notice_partially() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, Universal.Operators.StrictComparisons.LooseEqual
 		if ( isset( $_GET['delay_botiga_disable_review_notice_partially'] ) && '0' == $_GET['delay_botiga_disable_review_notice_partially'] ) {
 			update_user_meta( get_current_user_id(), 'delay_botiga_disable_review_notice_partially', time() );
 		}

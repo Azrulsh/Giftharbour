@@ -17,22 +17,24 @@
  * @return void
  */
 function botiga_woocommerce_setup() {
-
-	$enable_zoom 	= get_theme_mod( 'single_zoom_effects', 1 );
+	$enable_zoom = get_theme_mod( 'single_zoom_effects', 1 );
 	$enable_gallery = get_theme_mod( 'single_gallery_slider', 1 );
+	$enable_lightbox = get_theme_mod( 'single_product_image_lightbox', 1 );
+	$thumbnail_image_width = get_theme_mod( 'shop_woocommerce_thumbnail_image_width', 420 );
+	$single_image_width = get_theme_mod( 'shop_woocommerce_single_image_width', 800 );
 
 	add_theme_support(
 		'woocommerce',
 		array(
-			'thumbnail_image_width' => 420,
-			'single_image_width'    => 800,
+			'thumbnail_image_width' => $thumbnail_image_width,
+			'single_image_width'    => $single_image_width,
 			'product_grid'          => array(
 				'default_rows'    => 3,
 				'min_rows'        => 1,
 				'default_columns' => 3,
 				'min_columns'     => 1,
 				'max_columns'     => 4,
-			)
+			),
 		)
 	);
 	
@@ -43,8 +45,10 @@ function botiga_woocommerce_setup() {
 	if ( $enable_gallery ) {
 		add_theme_support( 'wc-product-gallery-slider' );
 	}
-
-	add_theme_support( 'wc-product-gallery-lightbox' );
+	
+	if ( $enable_lightbox ) {
+		add_theme_support( 'wc-product-gallery-lightbox' );
+	}
 }
 add_action( 'after_setup_theme', 'botiga_woocommerce_setup' );
 
@@ -54,14 +58,26 @@ add_action( 'after_setup_theme', 'botiga_woocommerce_setup' );
  * @return void
  */
 function botiga_admin_woocommerce_scripts() {
+	if ( ! is_admin() ) {
+		return;
+	}
+	
 	$current_screen = get_current_screen();
 
-    if( method_exists( $current_screen, 'is_block_editor' ) && $current_screen->is_block_editor() ) {
-		wp_enqueue_style( 'botiga-woocommerce-style', get_template_directory_uri() . '/assets/css/woocommerce.min.css', array(), BOTIGA_VERSION );
+	if (
+		! $current_screen ||
+		! method_exists( $current_screen, 'is_block_editor' ) ||
+		! $current_screen->is_block_editor()
+	) {
+		return;
 	}
-}
-add_action( 'admin_enqueue_scripts', 'botiga_admin_woocommerce_scripts' );
 
+	wp_enqueue_style( 'botiga-woocommerce-style', get_template_directory_uri() . '/assets/css/woocommerce.min.css', array(), BOTIGA_VERSION );
+}
+add_action(
+	botiga_get_block_editor_content_assets_hook( 'admin_enqueue_scripts' ),
+	'botiga_admin_woocommerce_scripts'
+);
 /**
  * WooCommerce specific scripts & stylesheets.
  *
@@ -107,7 +123,7 @@ function botiga_woocommerce_scripts() {
 	// Sidebar
 	$shop_archive_sidebar = get_theme_mod( 'shop_archive_sidebar', 'no-sidebar' );
 
-	if( 'sidebar-slide' === $shop_archive_sidebar && ( is_shop() || is_product_category() || is_product_tag() || is_product_taxonomy() ) ) {
+	if( 'sidebar-slide' === $shop_archive_sidebar && ( is_shop() || is_product_category() || is_product_tag() || is_product_taxonomy() ) && ! botiga_is_page_loaded_by_builders() ) {
 		wp_register_script( 'botiga-sidebar', get_template_directory_uri() . '/assets/js/botiga-sidebar.min.js', array( 'botiga-custom' ), BOTIGA_VERSION, true );
 		wp_enqueue_script( 'botiga-sidebar' );
 	}
@@ -143,7 +159,7 @@ add_action( 'wp_enqueue_scripts', 'botiga_woocommerce_cart_fragments', 11 );
  */
 function botiga_woocommerce_active_body_class( $classes ) {
 	global $template;
-	$template_name = basename($template);
+	$template_name = ! empty( $template ) ? basename( $template ) : '';
 	
 	$single_breadcrumbs = get_theme_mod( 'single_breadcrumbs', 1 );
 	if( ! $single_breadcrumbs && is_single() ) {
@@ -177,10 +193,9 @@ remove_action( 'woocommerce_after_main_content', 'woocommerce_output_content_wra
  * Layout shop archive
  */
 function botiga_wc_archive_layout() {
-
-	$archive_sidebar 	    = get_theme_mod( 'shop_archive_sidebar', 'no-sidebar' );
+	$archive_sidebar        = get_theme_mod( 'shop_archive_sidebar', 'no-sidebar' );
 	$shop_categories_layout = get_theme_mod( 'shop_categories_layout', 'layout1' );
-	$shop_archive_sidebar_filter_in_desktop = get_theme_mod( 'shop_archive_sidebar_filter_in_desktop', 1 );
+	$shop_archive_sidebar_filter_in_desktop = ! get_theme_mod( 'shop_archive_sidebar_filter_in_desktop', 1 );
 
 	if ( $archive_sidebar === 'sidebar-slide' && $shop_archive_sidebar_filter_in_desktop ) {
 		$archive_sidebar .= ' sidebar-desktop';
@@ -198,7 +213,7 @@ function botiga_wc_archive_layout() {
 
 	$archive_sidebar .= ' product-category-item-' . $shop_categories_layout;
 	
-	$layout = get_theme_mod( 'shop_archive_layout', 'product-grid' );		
+	$layout = get_theme_mod( 'shop_archive_layout', 'product-grid' );       
 
 	return $archive_sidebar . ' ' . $layout;
 }
@@ -261,17 +276,30 @@ function botiga_wc_hooks() {
 	//Single product settings
 	if ( is_product() ) {
 		$single_breadcrumbs            = get_theme_mod( 'single_breadcrumbs', 1 );
-		$single_breadcrumbs_hide_title = get_theme_mod( 'single_breadcrumbs_hide_title', 0 );
+		$single_breadcrumbs_hide_title = get_theme_mod( 'single_breadcrumbs_hide_title', 1 );
 
 		//Content class
 		add_filter( 'botiga_content_class', 'botiga_wc_single_layout' );
 
+		// Trigger action before page header.
+		add_action( 'botiga_before_page_header', function() {
+			
+			/**
+			 * Hook: botiga_single_product_before_header.
+			 * 
+			 * @since 1.0.0
+			 */
+			do_action( 'botiga_single_product_after_header' );
+		} );
+
+		// Add to cart wrapper.
 		add_action( 'woocommerce_before_add_to_cart_button', 'botiga_single_addtocart_wrapper_open' );
 		add_action( 'woocommerce_after_add_to_cart_button', 'botiga_single_addtocart_wrapper_close' );
 
 		//Breadcrumbs
-		if ( !$single_breadcrumbs ) {
-			remove_action( 'woocommerce_before_main_content', 'woocommerce_breadcrumb', 20 );
+		remove_action( 'woocommerce_before_main_content', 'woocommerce_breadcrumb', 20 );
+		if ( $single_breadcrumbs ) {
+			add_action( 'woocommerce_before_main_content', 'botiga_woocommerce_breadcrumbs', 20 );
 		}
 
 		if( $single_breadcrumbs_hide_title ) {
@@ -289,14 +317,25 @@ function botiga_wc_hooks() {
 			remove_action( 'woocommerce_single_product_summary', 'woocommerce_template_single_meta', 40 );
 			remove_action( 'woocommerce_single_product_summary', 'woocommerce_template_single_sharing', 50 );
 	
-			$defaults 	= botiga_get_default_single_product_components();
+			$defaults   = botiga_get_default_single_product_components();
 			$components = get_theme_mod( 'single_product_elements_order', $defaults );
+
+			add_action( 'woocommerce_single_product_summary', function(){ 
+
+				/**
+				 * Hook 'botiga_before_render_single_product_elements'
+				 * Fires before rendering single product elements.
+				 * 
+				 * @since 2.2.1
+				 */
+				do_action( 'botiga_before_render_single_product_elements' );
+			}, 5 );
 
 			foreach ( $components as $component ) {
 				if( ! function_exists( $component ) ) {
 					continue;
 				}
-
+				
 				add_action( 'woocommerce_single_product_summary', $component, 5 );
 			}
 			
@@ -316,8 +355,8 @@ function botiga_wc_hooks() {
 	} );
 
 	//Results and sorting
-	$shop_results_count 	= get_theme_mod( 'shop_results_count', 1 );
-	$shop_product_sorting 	= get_theme_mod( 'shop_product_sorting', 1 );
+	$shop_results_count     = get_theme_mod( 'shop_results_count', 1 );
+	$shop_product_sorting   = get_theme_mod( 'shop_product_sorting', 1 );
 
 	if ( !$shop_product_sorting ) {
 		remove_action( 'woocommerce_before_shop_loop', 'woocommerce_catalog_ordering', 30 );
@@ -332,6 +371,10 @@ function botiga_wc_hooks() {
 
 	if( 'sidebar-slide' === $shop_archive_sidebar ) {
 		add_action( 'woocommerce_before_shop_loop', function() {
+			if ( botiga_is_page_loaded_by_builders() ) {
+				return;
+			}
+
 			$shop_archive_sidebar_open_button_text = get_theme_mod( 'shop_archive_sidebar_open_button_text', '' );
 			$shop_archive_sidebar_open_icon        = get_theme_mod( 'shop_archive_sidebar_open_icon', 1 );
 
@@ -348,7 +391,6 @@ function botiga_wc_hooks() {
 			echo '<div class="sidebar-open-wrapper'. ( $text ? ' has-text' : '' ) .'">';
 			echo '    <a href="#" role="button" class="sidebar-open" onclick="botiga.toggleClass.init(event, this, \'sidebar-slide-open\');" data-botiga-selector=".sidebar-slide+.widget-area" data-botiga-toggle-class="show">'. $icon . esc_html( $text ) .'</a>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 			echo '</div>';
-			
 		}, 19 );
 	}
 
@@ -361,7 +403,6 @@ function botiga_wc_hooks() {
 			echo '<div class="cart-totals-sticky"></div>'; 
 		}, 999 );
 	}
-
 }
 add_action( 'wp', 'botiga_wc_hooks' );
 
@@ -393,6 +434,11 @@ function botiga_shop_loop_product_title() {
 	the_title( '<h2 class="woocommerce-loop-product__title"><a class="botiga-wc-loop-product__title" href="'. esc_url( get_the_permalink( $post->ID ) ) .'">', '</a></h2>' );
 	$the_title = ob_get_clean();
 
+	/**
+	 * Hook 'botiga_shop_loop_product_title'
+	 *
+	 * @since 1.0.0
+	 */
 	echo wp_kses_post( apply_filters( 'botiga_shop_loop_product_title', $the_title, $post ) );
 }
 
@@ -423,7 +469,7 @@ add_action( 'woocommerce_after_quantity_input_field', 'botiga_woocommerce_after_
 function botiga_get_quantity_symbols_output( $type = 'plus' ) {
 	$qty_style = get_theme_mod( 'shop_general_quantity_style', 'style1' );
 
-	if( in_array( $qty_style, array( 'style1', 'style2', 'style4', 'style5', 'style6', 'style8' ) ) ) {
+	if( in_array( $qty_style, array( 'style1', 'style2', 'style4', 'style5', 'style6', 'style8' ), true ) ) {
 		if( $type === 'plus' ) {
 			return '+';
 		} else {
@@ -459,8 +505,14 @@ if ( ! function_exists( 'botiga_woocommerce_wrapper_before' ) ) {
 	 * @return void
 	 */
 	function botiga_woocommerce_wrapper_before() {
+		/**
+		 * Hook 'botiga_content_class'
+		 *
+		 * @since 1.0.0
+		 */
+		$content_class = apply_filters( 'botiga_content_class', '' );
 		?>
-			<main id="primary" class="site-main <?php echo esc_attr( apply_filters( 'botiga_content_class', '' ) ); ?>">
+			<main id="primary" class="site-main <?php echo esc_attr( $content_class ); ?>">
 		<?php
 	}
 }
@@ -590,7 +642,7 @@ function botiga_woocommerce_post_class( $classes, $product ) {
 	if( $product->get_manage_stock() ) {
 		$classes[] = 'has-manage-stock';
 
-		if( $product->get_stock_quantity() == 1 ) {
+		if( $product->get_stock_quantity() === 1 && $product->get_type() !== 'variable' ) {
 			$classes[] = 'has-only-one-instock';
 		}
 	}
@@ -622,16 +674,81 @@ add_filter( 'woocommerce_cart_item_quantity', 'botiga_cart_item_quantity', 10, 3
  */
 function botiga_remove_last_item_from_breadcrumb( $crumbs, $breadcrumb ) {
 	if( is_product() ) {
-		array_pop( $crumbs );
+		$last_index            = count( $crumbs ) - 1;
+		$crumbs[ $last_index ] = array( '', '' );
 	}
 
 	return $crumbs;
 }
 
 /**
+ * Display how many products are available before backorder.
+ * Currently we can do that only to simple products because the 'woocommerce_cart_item_backorder_notification' filter passes only the parent product id and not the variation ID.
+ * So we can't identify what is the variation added to cart. 
+ * 
+ * @param string $message The default message.
+ * @param int    $product_id The product ID.
+ * 
+ * @return string
+ */
+function botiga_cart_backorder_notification( $message, $product_id ){
+	$product             = wc_get_product( $product_id );
+	$new_default_message = sprintf( '<small class="bt-d-block bt-m-0">%1$s</small>', __( 'Available on backorder', 'botiga' ) );
+
+	if ( $product->get_type() !== 'simple' ) {
+		return $new_default_message;
+	}
+
+	$stock_quantity = $product->get_stock_quantity();
+	if ( $stock_quantity > 0 ) {
+		return sprintf( '<small class="bt-d-block bt-m-0">%1$s %2$s</small>', absint( $stock_quantity ), __( 'in stock. Remaining is available on backorder.', 'botiga' ) );
+	}
+
+	return $new_default_message;
+}
+add_filter( 'woocommerce_cart_item_backorder_notification', 'botiga_cart_backorder_notification', 10, 2 );
+
+/**
+ * Disable the ComingSoon block from being displayed in the widget areas.
+ * Since Woo 9.2.0+ the ComingSoon block is loaded in the widget areas such as the customizer. 
+ * Due to how the CSS is written in the block, the customizer is taking too much to load generating a bad user experience.
+ * 
+ * Note: There's a PR opened to fix this issue in the plugin here: https://github.com/woocommerce/woocommerce/pull/51058.
+ * Once it is approved we can remove this filter.
+ * 
+ * @param array $block_types The block types.
+ * 
+ * @since 2.2.7
+ * @return array
+ */
+function botiga_disable_coming_soon_block_from_widget_areas( $block_types ) {
+	global $pagenow;
+
+	if ( ! in_array( $pagenow, array( 'widgets.php', 'themes.php', 'customize.php' ), true ) ) {
+		return $block_types;
+	}
+
+	return array_diff(
+		$block_types,
+		array( 'ComingSoon' )
+	);
+}
+add_filter( 'woocommerce_get_block_types', 'botiga_disable_coming_soon_block_from_widget_areas' );
+
+/**
+ * Block patterns.
+ */
+require get_template_directory() . '/inc/plugins/woocommerce/block-patterns.php'; // phpcs:ignore WPThemeReview.CoreFunctionality.FileInclude.FileIncludeFound
+
+/**
+ * WooCommerce Blocks
+ */
+require get_template_directory() . '/inc/plugins/woocommerce/blocks/product-categories/class-botiga-woocommerce-block-product-categories.php'; // phpcs:ignore WPThemeReview.CoreFunctionality.FileInclude.FileIncludeFound
+
+/**
  * Real Time Ajax Search
  */
-require get_template_directory() . '/inc/plugins/woocommerce/features/real-time-ajax-search.php'; // phpcs:ignore WPThemeReview.CoreFunctionality.FileInclude.FileIncludeFound
+require get_template_directory() . '/inc/plugins/woocommerce/features/real-time-ajax-search/real-time-ajax-search.php'; // phpcs:ignore WPThemeReview.CoreFunctionality.FileInclude.FileIncludeFound
 
 /**
  * Header Mini Cart
@@ -717,3 +834,8 @@ require get_template_directory() . '/inc/plugins/woocommerce/woocommerce-templat
  * WooCommerce Ajax Callbacks
  */
 require get_template_directory() . '/inc/plugins/woocommerce/woocommerce-ajax-callbacks.php'; // phpcs:ignore WPThemeReview.CoreFunctionality.FileInclude.FileIncludeFound
+
+/**
+ * WooCommerce Variation Selection Notice.
+ */
+require get_template_directory() . '/inc/plugins/woocommerce/features/single-variation-selection-notice.php'; // phpcs:ignore WPThemeReview.CoreFunctionality.FileInclude.FileIncludeFound
