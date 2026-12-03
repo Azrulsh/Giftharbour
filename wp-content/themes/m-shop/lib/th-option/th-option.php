@@ -22,12 +22,15 @@ function menu_tab() {
 function admin_scripts( $hook ) {
     if ($hook === 'appearance_page_thunk_started'  ) {
     wp_enqueue_style( 'thunk-started-css', get_template_directory_uri() . '/lib/th-option/assets/css/started.css' );
-    wp_enqueue_script('m-shop-admin-load', get_template_directory_uri() . '/lib/th-option/assets/js/th-options.js',array( 'jquery', 'updates' ),'1', true);
+    wp_enqueue_script('m-shop-admin-load', get_template_directory_uri() . '/lib/th-option/assets/js/th-options.js',array( 'jquery', 'updates' ), filemtime( get_template_directory() . '/lib/th-option/assets/js/th-options.js' ), true);
 
     $data = apply_filters(
                         'th_option_localize_vars',
                         array(
                             'oneClickDemo' =>esc_url( admin_url( 'themes.php?page=themehunk-site-library' )),
+                            'homeNonce' => wp_create_nonce( 'm_shop_default_home' ),
+                            'activateNonce' => wp_create_nonce( 'm_shop_activate_plugin' ),
+                            'requestFailed' => __( 'The request failed. Please refresh the page and try again.', 'm-shop' ),
 
                             )
                     );
@@ -73,7 +76,21 @@ function tab_page() {
 
 // Home Page Setup
 
+private function verify_request( $capability, $nonce_action ) {
+    if ( ! current_user_can( $capability ) ) {
+        wp_send_json_error( array( 'message' => __( 'Permission denied.', 'm-shop' ) ), 403 );
+    }
+    if ( 'POST' !== ( isset( $_SERVER['REQUEST_METHOD'] ) ? $_SERVER['REQUEST_METHOD'] : '' ) ) {
+        wp_send_json_error( array( 'message' => __( 'POST request required.', 'm-shop' ) ), 405 );
+    }
+    $nonce = isset( $_POST['nonce'] ) && is_string( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '';
+    if ( ! wp_verify_nonce( $nonce, $nonce_action ) ) {
+        wp_send_json_error( array( 'message' => __( 'Invalid security token.', 'm-shop' ) ), 403 );
+    }
+}
+
 function default_home() {
+$this->verify_request( 'edit_theme_options', 'm_shop_default_home' );
 $pages = get_pages(array(
     'meta_key' => '_wp_page_template',
     'meta_value' => 'frontpage.php'
@@ -88,13 +105,16 @@ if(empty($pages)){
        'comment_status' => 'closed',   // if you prefer
        'ping_status' => 'closed',      // if you prefer
        'page_template' =>'frontpage.php', //Sets the template for the page.
-    ));
+    ), true );
   }
+      if ( is_wp_error( $post_id ) || ! $post_id ) {
+          wp_send_json_error( array( 'message' => __( 'Unable to set up the homepage.', 'm-shop' ) ), 500 );
+      }
       if($post_id){
         update_option( 'page_on_front', $post_id );
         update_option( 'show_on_front', 'page' );
     }
-    wp_die(); // this is required to terminate immediately and return a proper response
+    wp_send_json_success();
 }
 
 
@@ -117,16 +137,17 @@ function _check_homepage_setup(){
           * Setup Homepage
           */
         public function th_activeplugin(){
-      if ( ! current_user_can( 'install_plugins' ) || ! isset( $_POST['init'] ) || ! $_POST['init'] ) {
-        wp_send_json_error(
-          array(
-            'success' => false,
-            'message' => __( 'No plugin specified', 'm-shop' ),
-          )
-        );
+      $this->verify_request( 'install_plugins', 'm_shop_activate_plugin' );
+      if ( ! isset( $_POST['init'] ) || ! is_string( $_POST['init'] ) || '' === trim( $_POST['init'] ) ) {
+          wp_send_json_error( array( 'message' => __( 'No plugin specified.', 'm-shop' ) ), 400 );
       }
-
-      $plugin_init = ( isset( $_POST['init'] ) ) ? esc_attr( $_POST['init'] ) : '';
+      $plugin_init = sanitize_text_field( wp_unslash( $_POST['init'] ) );
+      if ( 0 !== validate_file( $plugin_init ) || plugin_basename( $plugin_init ) !== $plugin_init || is_wp_error( validate_plugin( $plugin_init ) ) ) {
+          wp_send_json_error( array( 'message' => __( 'Invalid plugin.', 'm-shop' ) ), 400 );
+      }
+      if ( ! current_user_can( 'activate_plugin', $plugin_init ) ) {
+          wp_send_json_error( array( 'message' => __( 'Permission denied.', 'm-shop' ) ), 403 );
+      }
 
       $activate = activate_plugin( $plugin_init);
 

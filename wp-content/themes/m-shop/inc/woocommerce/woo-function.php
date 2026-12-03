@@ -73,6 +73,9 @@ $args = array();
 
 if ( ! function_exists( 'm_shop_whishlist_url' ) ){ 
           function m_shop_whishlist_url(){
+          if ( function_exists( 'tinv_url_wishlist_default' ) ) {
+              return tinv_url_wishlist_default();
+          }
           $wishlist_page_id = '';
         if (class_exists( 'THWL_Wishlist' )) {
           $wishlist_page_id =  get_option( 'thwl_page_id' );

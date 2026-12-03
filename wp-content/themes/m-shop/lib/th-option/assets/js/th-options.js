@@ -38,12 +38,19 @@ function openTab(evt, tabName) {
         _homePageSetup: function() {
             // home page settings
             $class = jQuery('.default-home');
+            var originalLabel = $class.text();
             THoptionAdmin._loaderActive($class,"Home Page Setup");
             var data = {
                 'action': 'default_home',
-                'home': 'saved'
+                'home': 'saved',
+                'nonce': THAdmin.homeNonce
             };
             jQuery.post(ajaxurl, data, function(response) {
+                if (!response || !response.success) {
+                    $class.removeClass('updating-message disabled').text(originalLabel);
+                    window.alert(THAdmin.requestFailed);
+                    return;
+                }
                 setTimeout(function() {
 
                 $class.removeClass( 'updating-message disabled' )
@@ -52,6 +59,9 @@ function openTab(evt, tabName) {
                                // location.reload(true);
                 }, 1000);
 
+            }).fail(function() {
+                $class.removeClass('updating-message disabled').text(originalLabel);
+                window.alert(THAdmin.requestFailed);
             });
         },
       _pluginexists: function(slug) {
@@ -131,6 +141,7 @@ function openTab(evt, tabName) {
          */
         _activePluginHomepage: function($slug,$init){
             var $message = jQuery( '.'+$slug);
+            var originalLabel = $message.text();
                 $message.removeClass( 'install-now button-primary installed button-disabled updated-message' )
                 .addClass('updating-message')
                 .html($message.data('msg'));
@@ -142,7 +153,8 @@ function openTab(evt, tabName) {
                 data : {
                     action : 'th_activeplugin',
                     init   :  $init,
-                    slug   :  $slug
+                    slug   :  $slug,
+                    nonce  : THAdmin.activateNonce
                 }
             }).done(function ( response ){
             	if( response.success) {
@@ -153,10 +165,13 @@ function openTab(evt, tabName) {
 
 					} else {
 
-						$message.removeClass( 'updating-message' );
+						$message.removeClass( 'updating-message' ).text(originalLabel);
 
 					}
 
+            }).fail(function() {
+                $message.removeClass('updating-message').text(originalLabel);
+                window.alert(THAdmin.requestFailed);
             });
         },
         /**
