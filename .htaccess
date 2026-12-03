@@ -1,3 +1,10 @@
+# BEGIN GiftHarbour server protection
+Options -Indexes
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteRule (^|/)\.git(?:/|$) - [F,L,NC]
+</IfModule>
+# END GiftHarbour server protection
 
 # BEGIN WordPress
 # The directives (lines) between "BEGIN WordPress" and "END WordPress" are
