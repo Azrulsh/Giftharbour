@@ -20,8 +20,6 @@ if (!function_exists('clothing_apparel_shop_is_plugin_activated')) {
 // Hook into a custom action when the button is clicked
 add_action('wp_ajax_clothing_apparel_shop_install_and_activate_plugins', 'clothing_apparel_shop_install_and_activate_plugins');
 add_action('wp_ajax_nopriv_clothing_apparel_shop_install_and_activate_plugins', 'clothing_apparel_shop_install_and_activate_plugins');
-add_action('wp_ajax_clothing_apparel_shop_rplugin_activation', 'clothing_apparel_shop_rplugin_activation');
-add_action('wp_ajax_nopriv_clothing_apparel_shop_rplugin_activation', 'clothing_apparel_shop_rplugin_activation');
 
 // Function to install and activate the plugins
 
@@ -182,18 +180,28 @@ function update_install_and_activate_progress($plugin_name, $status) {
 add_action('wp_ajax_clothing_apparel_shop_dismissed_notice_handler', 'clothing_apparel_shop_ajax_notice_dismiss_function');
 
 function clothing_apparel_shop_ajax_notice_dismiss_function() {
-    if (!wp_verify_nonce($_POST['wpnonce'], 'clothing_apparel_shop_welcome_nonce')) {
-        wp_send_json_error('Invalid nonce');
-        exit;
+    if (!current_user_can('manage_options')) {
+        wp_send_json_error('Permission denied', 403);
     }
-    
-    if (isset($_POST['type'])) {
-        $type = sanitize_text_field(wp_unslash($_POST['type']));
-        update_option('dismissed-' . $type, true);
-        wp_send_json_success('Notice dismissed');
-    } else {
-        wp_send_json_error('Type not set');
+
+    $nonce = isset($_POST['wpnonce']) && is_string($_POST['wpnonce'])
+        ? sanitize_text_field(wp_unslash($_POST['wpnonce']))
+        : '';
+
+    if (!wp_verify_nonce($nonce, 'clothing_apparel_shop_welcome_nonce')) {
+        wp_send_json_error('Invalid nonce', 403);
     }
+
+    $type = isset($_POST['type']) && is_string($_POST['type'])
+        ? sanitize_key(wp_unslash($_POST['type']))
+        : '';
+
+    if ('get_started_notice' !== $type) {
+        wp_send_json_error('Invalid notice type', 400);
+    }
+
+    update_option('dismissed-get_started_notice', true);
+    wp_send_json_success('Notice dismissed');
 }
 
 // Function to show admin notice conditionally

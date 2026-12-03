@@ -145,3 +145,28 @@ function clothing_apparel_shop_add_upgrade_button( $clothing_apparel_shop_wp_adm
 
     $clothing_apparel_shop_wp_admin_bar->add_node( $clothing_apparel_shop_args );
 }
+
+/**
+ * Supply Elementor's frontend configuration when a block template queues its
+ * assets without rendering a complete Elementor document.
+ */
+function clothing_apparel_shop_elementor_frontend_config() {
+    if (!class_exists('Elementor\\Plugin') || !isset(\Elementor\Plugin::$instance->frontend)) {
+        return;
+    }
+
+    $handle = 'elementor-frontend';
+    if (!wp_script_is($handle, 'enqueued') || wp_script_is($handle, 'done')) {
+        return;
+    }
+
+    $before = wp_scripts()->get_data($handle, 'before');
+    $config = is_array($before) ? implode("\n", $before) : '';
+    $config .= (string) wp_scripts()->get_data($handle, 'data');
+    if (false !== strpos($config, 'elementorFrontendConfig')) {
+        return;
+    }
+
+    \Elementor\Plugin::$instance->frontend->enqueue_scripts();
+}
+add_action('wp_print_footer_scripts', 'clothing_apparel_shop_elementor_frontend_config', 0);

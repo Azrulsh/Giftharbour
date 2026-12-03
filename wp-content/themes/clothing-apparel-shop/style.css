@@ -1147,3 +1147,11 @@ footer li:hover a, footer li:hover::marker {
   display: block !important;
 }
 /*testimonial swiper css end*/
+/* Horizontal entrance animations must not widen the mobile viewport. */
+@media screen and (max-width: 781px) {
+    .wow.slideInLeft,
+    .wow.slideInRight {
+        -webkit-animation-name: fadeIn !important;
+        animation-name: fadeIn !important;
+    }
+}
