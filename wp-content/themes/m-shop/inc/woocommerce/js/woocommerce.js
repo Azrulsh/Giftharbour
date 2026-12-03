@@ -29,6 +29,15 @@
                     }
                 });
 
+                 // To append  ⇆ in products
+                 jQuery(function ($) {
+                    $('.page-template-frontpage .thunk-product-wrap .th-product-compare-btn').each(function () {
+                        if ($(this).text().trim() === '') {
+                            $(this).append('⇆');
+                        }
+                    });
+                });
+
            },
         listGridView: function (){
 
@@ -308,6 +317,7 @@
                                       data: {
                                         action :'m_shop_cat_filter_ajax',
                                         'data_cat_slug':data_term_id,
+                                        'nonce':mshop.mshopnonce,
                                        },
                                 dataType: 'html'
                               }).done( function( response ){
@@ -622,6 +632,7 @@
                                       data: {
                                         action :'m_shop_cat_filter_ajax',
                                         'data_cat_slug':data_term_id,
+                                        'nonce':mshop.mshopnonce,
                                        },
                                 dataType: 'html'
                               }).done( function( response ){

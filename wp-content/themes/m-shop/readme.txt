@@ -1,10 +1,9 @@
 == Theme: M Shop ==
 Contributors: ThemeHunk
 Tags: wide-blocks, block-patterns, block-styles, editor-style, e-commerce, blog, grid-layout, one-column, two-columns, three-columns, four-columns, left-sidebar, right-sidebar, custom-background, custom-colors, custom-header, custom-logo, custom-menu, add_editor_style, featured-image-header, featured-images, footer-widgets, full-width-template, sticky-post, theme-options, threaded-comments, translation-ready.
-Requires at least: WordPress 5.5
-Requires PHP: 5.6
-Tested up to: 6.2
-Stable tag: 1.2.8
+Requires PHP: 5.5
+Tested up to: 7.1
+Stable tag: 1.3.6
 License: GPLv3 or later
 License URL: https://www.gnu.org/licenses/gpl-3.0.en.html
 
@@ -24,9 +23,46 @@ Yes, this theme is tested with latest version of WordPress, you can use it for y
 
 == Changelog ==
 
+= 1.3.6 =
+ * Update: Style improved and tested with WordPress 7.1.
+ * New: Mobile Menu style option added in layout section.
+
+ = 1.3.5 =
+ * Update: Hooks added before & after of header and footer.
+ * Update: Woocommerce checkout page .woocommerce-checkout .thunk-content-wrap {
+    display: -webkit-flex;
+ * Update: Text Domain error resolved.
+} 
+
+ = 1.3.4 =
+ * Update: $attachment_ids = $product->get_gallery_image_ids() critical error issue resolved; 
+
+ = 1.3.3 =
+ * Update: Theme tested with WordPress 6.8.
+
+ = 1.3.2 =
+ * Update: Seo issues resolved.
+
+ = 1.3.1 =
+ * Update: Theme Option updated.
+* Update: New Wishlist added.
+* New: Vayu Blocks added in recommended plugins.
+* New: Theme added in new imprter.
+* Update: Welcome tab style issue updated.
+* New: Twitter share button added. 
+* Update: Video tab removed.
+* Update: Theme tested with new importer.
+* Fix: Security issue fixed.
+
+= 1.3.0 =
+* New: New theme.json version 3 added.
+
+= 1.2.9 =
+* Update: Remove quantity button when only 1 product remaining in stock;
+
 = 1.2.8 =
-Update : Style Improved.
-Update : text domain issue resolved.
+* Update : Style Improved.
+* Update : text domain issue resolved.
 
 = 1.2.7 =
 * Theme Review.
@@ -139,9 +175,12 @@ Update : text domain issue resolved.
 * Initial release
 
 == Upgrade Notice ==
-= 1.2.8 =
-Update : Style Improved.
-Update : text domain issue resolved.
+ = 1.3.5 =
+ * Update: Hooks added before & after of header and footer.
+ * Update: Woocommerce checkout page .woocommerce-checkout .thunk-content-wrap {
+    display: -webkit-flex;
+ * Update: Text Domain error resolved.
+} 
 
 == Resources ==
  

@@ -73,20 +73,26 @@ $args = array();
 
 if ( ! function_exists( 'm_shop_whishlist_url' ) ){ 
           function m_shop_whishlist_url(){
+          $wishlist_page_id = '';
+        if (class_exists( 'THWL_Wishlist' )) {
+          $wishlist_page_id =  get_option( 'thwl_page_id' );
+        }
+        elseif( class_exists( 'YITH_WCWL' ) ){
           $wishlist_page_id =  get_option( 'yith_wcwl_wishlist_page_id' );
-          $wishlist_permalink = get_the_permalink( $wishlist_page_id );
-          return $wishlist_permalink ;
-          }
+        }
+    $wishlist_permalink = get_the_permalink($wishlist_page_id);
+    return $wishlist_permalink;
+        }
     }
 
  if ( ! function_exists( 'm_shop_account' ) ){ 
 /** My Account Menu **/
 function m_shop_account(){
  if ( is_user_logged_in() ){
-  $return = '<a class="account" href="'.get_permalink( get_option('woocommerce_myaccount_page_id') ).'"><i class="th-icon th-icon-user" aria-hidden="true"></i><span class="tooltiptext">'.__('Account','m-shop').'</span></a>';
+  $return = '<a class="account" aria-label="account" href="'.get_permalink( get_option('woocommerce_myaccount_page_id') ).'"><i class="th-icon th-icon-user" aria-hidden="true"></i><span class="tooltiptext">'.__('Account','m-shop').'</span></a>';
   } 
  else {
-  $return = '<a class="account" href="'.get_permalink( get_option('woocommerce_myaccount_page_id') ).'"><i class="th-icon th-icon-lock1" aria-hidden="true"></i><span class="tooltiptext">'.__('Register','m-shop').'</span></a>';
+  $return = '<a class="account" aria-label="account" href="'.get_permalink( get_option('woocommerce_myaccount_page_id') ).'"><i class="th-icon th-icon-lock1" aria-hidden="true"></i><span class="tooltiptext">'.__('Register','m-shop').'</span></a>';
   }
  echo $return;
  }
@@ -144,3 +150,9 @@ add_filter( 'filter_wooscp_button_archive', function() {
 remove_action('woocommerce_init','th_compare_add_action_shop_list');
 //To disable th compare Pro button 
 remove_action('woocommerce_init', 'tpcp_add_action_shop_list');
+
+// To disable Wishlist button for loop button at shop page
+remove_action( 'wp', 'thwl_hook_wishlist_loop_button_position');
+
+// To disable Wishlist button for loop button at single page
+// remove_action( 'wp', 'thwl_hook_wishlist_single_button_position');

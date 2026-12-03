@@ -226,6 +226,10 @@ if ( ! class_exists( 'M_Shop_Pro_Woocommerce_Ext' ) ) :
 		 * @return array;
 		 */
 		function m_shop_post_class( $classes ){
+
+			 // Only run inside WooCommerce product loops (shop, archive, related, upsell, cross-sell)
+    if ( !( is_product() && function_exists( 'wc_get_loop_prop' ) && !wc_get_loop_prop( 'name' ) )) {
+
 			if (!m_shop_is_blog()|| is_shop() || is_product_taxonomy() || post_type_exists( 'product' )){
                 $classes[] = 'thunk-woo-product-list';
 				$qv_enable = get_theme_mod( 'm_shop_woo_quickview_enable',true);
@@ -261,7 +265,17 @@ if ( ! class_exists( 'M_Shop_Pro_Woocommerce_Ext' ) ) :
 			}
 			if ( 'swap' === $hover_style && !is_page_template('frontpage.php') && (!is_admin()) && !m_shop_is_blog()){
             global $product;
-			$attachment_ids = $product->get_gallery_image_ids();
+			$attachment_ids = array();
+
+				if (
+				    isset( $product ) &&
+				    is_object( $product ) &&
+				    is_a( $product, 'WC_Product' ) &&
+				    method_exists( $product, 'get_gallery_image_ids' )
+				) {
+				    $attachment_ids = $product->get_gallery_image_ids();
+				}
+
 			if(count($attachment_ids) > '0'){
                 $classes[] ='m-shop-swap-item-hover';
 			  }
@@ -270,7 +284,17 @@ if ( ! class_exists( 'M_Shop_Pro_Woocommerce_Ext' ) ) :
 		    }
 		     if('slide' === $hover_style && !is_page_template('frontpage.php') && (!is_admin()) && !m_shop_is_blog()){
             global $product;
-			$attachment_ids = $product->get_gallery_image_ids();
+			$attachment_ids = array();
+
+			if (
+			    isset( $product ) &&
+			    is_object( $product ) &&
+			    is_a( $product, 'WC_Product' ) &&
+			    method_exists( $product, 'get_gallery_image_ids' )
+			) {
+			    $attachment_ids = $product->get_gallery_image_ids();
+			}
+
 			if(count($attachment_ids) > '0'){
                 $classes[] ='m-shop-slide-item-hover';
 			  }
@@ -281,6 +305,7 @@ if ( ! class_exists( 'M_Shop_Pro_Woocommerce_Ext' ) ) :
                 $classes[] ='taiowc-fly-cart';
 			}
 
+			}
 			return $classes;
 		}
 		/**
@@ -369,6 +394,7 @@ if ( ! class_exists( 'M_Shop_Pro_Woocommerce_Ext' ) ) :
 				//category slider coloum
 				'm_shop_cat_item_no' => get_theme_mod('m_shop_cat_item_no','10'),
 				'm_shop_rtl' => (bool)get_theme_mod('m_shop_rtl'),
+				'mshopnonce' => wp_create_nonce( 'mshop_nonce' ),	
 
 	
 			);
@@ -638,11 +664,31 @@ if ( ! class_exists( 'M_Shop_Pro_Woocommerce_Ext' ) ) :
 		} 
 
 		function m_shop_display_quantity_minus(){
+			global $product;
+			 // Get the product ID
+    $product_id = $product->get_id();
+
+    // Check if stock management is enabled
+    $manage_stock = get_post_meta( $product_id, '_manage_stock', true );
+
+    // Check if the product has stock management and the quantity is greater than 1
+    if ( ( $manage_stock === 'no' ) || ( $manage_stock === 'yes' && $product->get_stock_quantity() > 1 ) ) {
 		    echo '<div class="m-shop-quantity"><button type="button" class="minus" >-</button>';
+		}
 		}
 
 	     function m_shop_display_quantity_plus(){
+	     	global $product;
+	     	 // Get the product ID
+    $product_id = $product->get_id();
+
+    // Check if stock management is enabled
+    $manage_stock = get_post_meta( $product_id, '_manage_stock', true );
+
+    // Check if the product has stock management and the quantity is greater than 1
+    if ( ( $manage_stock === 'no' ) || ( $manage_stock === 'yes' && $product->get_stock_quantity() > 1 ) ) {
 		    echo '<button type="button" class="plus" >+</button></div>';
+		}
 		}
 
 
@@ -765,7 +811,7 @@ if ( ! class_exists( 'M_Shop_Pro_Woocommerce_Ext' ) ) :
       $product_id = $product->get_id();
     if(class_exists('th_product_compare') || class_exists('Tpcp_product_compare')){
     echo '<div class="thunk-compare"><span class="compare-list"><div class="woocommerce product compare-button">
-          <a class="th-product-compare-btn compare button" data-th-product-id="'.$product_id.'"></a>
+          <a class="th-product-compare-btn compare button" data-th-product-id="'.$product_id.'">⇆</a>
           </div></span></div>';
 
            }
@@ -775,12 +821,59 @@ if ( ! class_exists( 'M_Shop_Pro_Woocommerce_Ext' ) ) :
 					/** wishlist **/
 					/**********************/
 					public function m_shop_whish_list($pid=''){
-					        if( shortcode_exists( 'yith_wcwl_add_to_wishlist' ) ){
-					        echo '<div class="thunk-wishlist"><span class="thunk-wishlist-inner">'.do_shortcode('[yith_wcwl_add_to_wishlist icon="th-icon th-icon-favorite" label='.__('wishlist','m-shop').'
-					         already_in_wishslist_text='.__('Already','m-shop').' browse_wishlist_text='.__('Added','m-shop').']' ).'</span></div>';
-					       }elseif( ( class_exists( 'WPCleverWoosw' ))){
-        		echo '<div class="thunk-wishlist"><span class="thunk-wishlist-inner">'.do_shortcode('[woosw id='.$pid.']').'</span></div>';
-       }
+						global $product;
+						$product_id = $product->get_id();
+				       if( shortcode_exists( 'thwl_add_to_wishlist' )){ ?>
+        <div class="thunk-wishlist">
+            <span class="thunk-wishlist-inner">
+                <?php 
+                    if( shortcode_exists( 'thwl_add_to_wishlist' )) {
+                        echo do_shortcode('[thwl_add_to_wishlist 
+                            product_id="' . esc_attr($product_id) . '" 
+                            add_icon="th-icon th-icon-heart1" 
+                            add_text="" 
+                            add_browse_icon="th-icon th-icon-favorite"
+                            browse_text=""
+                            theme_style="yes"
+                            icon_style="icon_only_no_style"
+                            custom_class="th-wishlist-integrated"
+                        ]');
+                    }
+                    elseif (shortcode_exists('yith_wcwl_add_to_wishlist')) {
+                    	 echo do_shortcode('[yith_wcwl_add_to_wishlist 
+                    product_id="' . esc_attr($pid) . '" 
+                    icon="th-icon th-icon-heart1" 
+                    label="' . esc_attr__('wishlist', 'm-shop') . '" 
+                    already_in_wishslist_text="' . esc_attr__('Already', 'm-shop') . '" 
+                    browse_wishlist_text="' . esc_attr__('Added', 'm-shop') . '"
+                ]'); 
+                    }
+                ?>
+            </span>
+        </div>
+
+   <?php    }
+   	elseif (shortcode_exists('yith_wcwl_add_to_wishlist')) { ?>
+   <div class="thunk-wishlist">
+    <span class="thunk-wishlist-inner">
+        <div 
+            th-tooltip="<?php echo esc_attr__('Wishlist', 'm-shop'); ?>" 
+            class="wishlist-tooltip"
+        >
+            <?php 
+                echo do_shortcode('[yith_wcwl_add_to_wishlist 
+                    product_id="' . esc_attr($pid) . '" 
+                    icon="th-icon th-icon-heart1" 
+                    label="' . esc_attr__('wishlist', 'm-shop') . '" 
+                    already_in_wishslist_text="' . esc_attr__('Already', 'm-shop') . '" 
+                    browse_wishlist_text="' . esc_attr__('Added', 'm-shop') . '"
+                ]'); 
+            ?>
+        </div>
+    </span>
+</div>
+
+ <?php	}
 					 }
 
                  function m_shop_not_a_shop_page() {

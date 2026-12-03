@@ -920,7 +920,7 @@ aside.m-shop-sidebar {
     border-right: 1px solid #e3e9ef;
     width: 100%;
     max-width: 22rem;
-   z-index:9;
+    z-index: 10000009;
     background-color: #fff;
     -webkit-transition: left .2s ease-in-out;
     -moz-transition: left .2s ease-in-out;
@@ -1214,6 +1214,7 @@ opacity: 1;
     line-height: 1.3rem;
     text-align: left;
     position: relative;
+    list-style-type: none;
 }
 
 .m-shop-menu > li {
@@ -4622,9 +4623,15 @@ content: "\f004";
     width: 45px;
     background: 0 0;
     text-align: center;
-    margin-left: 10px;
+    margin-left: 9px;
     font-weight: 400;
     min-width: auto;
+}
+.woocommerce .entry-summary a.th-product-compare-btn .icon{
+  display: none;
+}
+.woocommerce .entry-summary a.th-product-compare-btn .text{
+  display: none;
 }
 .woocommerce .entry-summary .th-product-compare-btn.btn_type.th-added-compare, .woocommerce .entry-summary a.th-product-compare-btn:before,
 .woocommerce .entry-summary a.th-product-compare-btn.btn_type:before {
@@ -4632,7 +4639,6 @@ content: "\f004";
     font-family: th-icon!important;
     display: block;
     color: #9c9c9c;
-    font-size: 0;
     padding: 0;
 }
 .woocommerce table.shop_table tbody.wishlist-items-wrapper img{
@@ -4665,11 +4671,14 @@ top:0em!important;
     text-transform: uppercase;
     letter-spacing: .1em;
     width:200px;
-        border-radius: 3px;
+    border-radius: 3px;
+    margin: 0;
 }
 /*compare style*/
-.woocommerce .entry-summary a.th-product-compare-btn.btn_type{
-border: 1px solid;
+.woocommerce .entry-summary a.th-product-compare-btn.btn_type,
+.summary .yith-wcwl-add-to-wishlist-button,
+.summary .thw-add-to-wishlist-button{
+border: 1px solid #9c9c9c;
     border-radius: 0;
     color: #9c9c9c;
     display: inline-block;
@@ -4679,9 +4688,19 @@ border: 1px solid;
     width: 45px;
     background: transparent;
     text-align: center;
-    margin-left:0.5rem;
+    margin-left: 9px;
     font-weight: normal;
     min-width: auto;
+    display: inline-flex;
+}
+.summary .thw-to-add-text,
+.summary .thw-to-browse-text{
+  display: none;
+}
+.summary .thw-add-to-wishlist-button-wrap.th-wishlist-single,
+.summary  .thunk-compare{
+  float: left;
+  margin-left: 0;
 }
 .woocommerce .entry-summary a.th-product-compare-btn.btn_type{
   line-height: 45px;
@@ -5358,6 +5377,7 @@ border-radius:3px 0px 0px 3px;
     display: block;
     font-weight: 300;
         color: #fff;
+        text-decoration: none;
 }
 .woocommerce-MyAccount-navigation ul li:last-child {
 border:0;
@@ -7045,15 +7065,6 @@ color:#fff;
 .header-support-icon .thunk-icon{
     text-align: initial;
 }
-.header-support-icon .thunk-icon .cart-count-item{
-    background: #ddd;
-    height: 25px;
-    width: 25px;
-    line-height: 25px;
-    color: #111;
-    text-align: center;
-    font-size: 0.7rem;
-}
 
 /*cart style*/
 .cart-plugin-active-msg{
@@ -7079,6 +7090,144 @@ display: block;
     margin: 0;
     display: flex;
     padding: 0;
+}
+input[type='submit'].dokan-btn-theme, 
+a.dokan-btn-theme, .dokan-btn-theme{
+  text-decoration: none;
+}
+.store-data-container .store-data{
+  margin-top: 21px;
+}
+#dokan-seller-listing-wrap ul.dokan-seller-wrap li.no-banner-img .store-content .store-data h2 a{
+  font-size: 15px;
+}
+.thunk-single-product-slide-section .th-product-compare-btn-wrap{
+  display: none;
+}
+.thunk-single-product-slide-section .th-product-compare-btn,
+.thunk-single-product-slide-section .thunk-compare{
+  margin: 0!important;
+}
+/* New Wishlist 2025  */
+.summary .yith-wcwl-add-to-wishlist-button,
+.summary .thw-add-to-wishlist-button{
+  font-size: initial;
+}
+.summary .thw-add-to-wishlist-button svg{
+  width: 18px;
+}
+.summary .yith-wcwl-add-to-wishlist-button__label{
+  display: none;
+}
+.summary .yith-wcwl-add-to-wishlist-button:before{
+    content: "\e912";
+    font-family: th-icon;
+    justify-content: center;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    position: absolute;
+    height: 100%;
+}
+.summary .yith-wcwl-add-to-wishlist-button--added:before{
+    content: "\e909";
+}
+.summary .yith-add-to-wishlist-button-block--single{
+    margin: 0;
+    float: left;
+}
+.theme-m-shop .yith-wcwl-add-to-wishlist-button svg{
+    display: none;
+}
+.theme-m-shop .yith-wcwl-add-to-wishlist-button:before{
+     content: "\e912";
+    font-family: th-icon;
+}
+.theme-m-shop .yith-wcwl-add-to-wishlist-button--added:before{
+   content: "\e909";
+}
+.theme-m-shop .yith-wcwl-add-to-wishlist-button--added .yith-wcwl-add-to-wishlist-button__label{
+    display: none;
+}
+.theme-m-shop .yith-wcwl-add-to-wishlist-button__label{
+  display: none;
+}
+.theme-m-shop .yith-add-to-wishlist-button-block{
+  margin: 0;
+  margin-left: 9px;
+}
+.thunk-wishlist-inner{
+     display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    font-size: 14px;
+   padding: 0;
+    position: relative;
+    height: 2rem;
+    width: 2rem;
+    line-height: 2rem;
+    border-radius: 100%;
+    border: medium none;
+    letter-spacing: initial;
+    color: #000;
+    background: #ecf1f5;
+    text-align: center;
+    font-weight: normal;
+}
+.thunk-wishlist .thw-add-to-wishlist-button.no-style .thw-icon{
+  font-size: 16px;
+}
+.thunk-wishlist-inner a{
+  font-size: inherit!important;
+}
+.wc-block-cart p,
+.wc-block-checkout p{
+  font-size: 1.2em;
+}
+.wc-block-product a,
+.wc-block-cart-item__wrap a,
+.wc-block-components-button{
+  text-decoration: none!important;
+}
+.theme-m-shop .thunk-product .yith-add-to-wishlist-button-block{
+  margin: 0!important;
+}
+  .wp-theme-m-shop .thunk-compare .compare-button a.compare.button:before, 
+  .wp-theme-m-shop .woocommerce ul.products li .thunk-compare a.compare.button:before,
+    .wp-theme-m-shop .thunk-compare .compare-button a.compare.button:after, 
+  .wp-theme-m-shop .woocommerce ul.products li .thunk-compare a.compare.button:after{
+    display: none;
+ }
+   .wp-theme-m-shop .thunk-compare .compare-button a.compare.button, 
+  .wp-theme-m-shop .woocommerce ul.products li .thunk-compare a.compare.button{
+    font-size: 18px!important;
+  }
+  .th-wishlist-icon-svg{
+    width: 18px!important;
+  }
+.wp-theme-m-shop li .thw-add-to-wishlist-button::after,
+.wp-theme-m-shop li .thw-add-to-wishlist-button::before,
+.thunk-woo-product-list .thw-add-to-wishlist-button::after,
+.thunk-woo-product-list .thw-add-to-wishlist-button::before{
+    display: none!important;
+  }
+  .header-icon{
+    display: flex;
+    align-items: center;
+  }
+  .wc-block-components-button{
+    color: #FFF!important;
+  }
+  .th-product-compare-btn.compare.button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.th-product-compare-btn.compare.button::before {
+    content: "⇆"!important;
+    font-size: 18px;
+    line-height: 1;
 }
 @media screen and (max-width: 1250px){
   #search-box #search-button {
@@ -7548,15 +7697,19 @@ margin-right:0;
 .woocommerce div.entry-summary form.cart button[type=submit]{
 height: 2rem;
 line-height: 2rem;
-margin-right:0.5rem;
-    width: 100px;
+margin-right: 0;
+    width: 90px;
+    min-width: initial;
+    font-size: 0.425rem;
 }
 
 .summary .yith-wcwl-add-button a, .summary .yith-wcwl-wishlistaddedbrowse a, 
 .summary .yith-wcwl-wishlistexistsbrowse a,
 .woocommerce .entry-summary a.compare.button,
 .woocommerce .entry-summary a.th-product-compare-btn,
-.woocommerce .entry-summary a.th-product-compare-btn.btn_type{
+.woocommerce .entry-summary a.th-product-compare-btn.btn_type,
+.summary .yith-wcwl-add-to-wishlist-button,
+.summary .thw-add-to-wishlist-button{
  height: 2rem;
     line-height: 2rem;
     width: 2rem;
@@ -7607,10 +7760,24 @@ aside.m-shop-sidebar{
   display: none;
 }
 
-.summary .yith-wcwl-add-to-wishlist .add_to_wishlist::before, .summary .yith-wcwl-add-to-wishlist .yith-wcwl-wishlistaddedbrowse a::before, .summary .yith-wcwl-add-to-wishlist .yith-wcwl-wishlistexistsbrowse a::before,.woocommerce .entry-summary .th-product-compare-btn.btn_type.th-added-compare, .woocommerce .entry-summary a.th-product-compare-btn:before,
+.summary .yith-wcwl-add-to-wishlist .add_to_wishlist::before, .summary .yith-wcwl-add-to-wishlist .yith-wcwl-wishlistaddedbrowse a::before, .summary .yith-wcwl-add-to-wishlist .yith-wcwl-wishlistexistsbrowse a::before,.woocommerce .entry-summary .th-product-compare-btn.btn_type.th-added-compare,
 .woocommerce .entry-summary a.th-product-compare-btn.btn_type:before{
 
   font-size: 13px;
 }
+.dokan-store-products-filter-area .orderby-search{
+  margin-top: 20px;
+}
 
+}
+
+header .pan-icon:before {
+    display: none;
+}
+.ra-mobile-menu-icon{
+  margin-left: 9px;
+}
+
+body.side-pan-active{
+  overflow: hidden;
 }
