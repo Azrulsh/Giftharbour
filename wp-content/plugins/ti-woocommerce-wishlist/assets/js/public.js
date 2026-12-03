@@ -1377,7 +1377,7 @@ function _typeof(o) { "@babel/helpers - typeof"; return _typeof = "function" == 
       var hasProducts = $('a.tinvwl_add_to_wishlist_button').filter(function () {
         return !!$(this).data('tinv-wl-product');
       }).length;
-      if (('refresh' === refresh || hasProducts || $('.wishlist_products_counter_number').length) && (tinvwl_add_to_wishlist.user_interacted || force)) {
+      if (('refresh' === refresh || hasProducts || $('.wishlist_products_counter_number, .theme-item-count.wishlist-item-count').length) && (tinvwl_add_to_wishlist.user_interacted || force)) {
         var readRevision = wishlistRevision;
         var readSequence = ++latestRead;
         var fullRefreshSequence = 'refresh' === refresh ? ++latestFullRefresh : 0;
